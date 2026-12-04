@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-04
+
 ### Added
 - **`thorndyke` Grounded Medical & Legal Advisory Skill (Compliance category)**:
   - New curated gallery skill that forces online-source verification (`websearch`/`webfetch`) before any medical or legal answer, with inline citations and a source-quality ladder.
@@ -731,3 +733,5 @@ a browser-based autonomous AI IDE (there is no TUI / terminal CLI).
 [0.5.3]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.5.3
 
 [0.6.0]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.6.0
+
+[0.6.2]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.6.2

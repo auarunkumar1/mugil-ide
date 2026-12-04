@@ -69,9 +69,11 @@ console.log(`  vendored ${fontCount} woff2 fonts`);
 // Modern View renderer (plain JS, outside the tsc build — see diffWorker.js).
 const rendererSrc = join(pkgRoot, 'src', 'server', 'modernView.js');
 copyFileSync(rendererSrc, join(outDir, 'modernView.js'));
-embeddedWeb['modernView.js'] = readFileSync(rendererSrc, 'utf8');
 mkdirSync(join(pkgRoot, 'dist', 'server'), { recursive: true });
 copyFileSync(rendererSrc, join(pkgRoot, 'dist', 'server', 'modernView.js'));
+// Normalise line endings so the generated embedded map is identical on
+// Windows (CRLF working tree) and Linux (LF checkout).
+embeddedWeb['modernView.js'] = readFileSync(rendererSrc, 'utf8').replace(/\r\n/g, '\n');
 console.log(`  vendored modernView.js <- ${rendererSrc}`);
 
 // Merge into the generated embeddedVendor.ts (written by vendor-xterm.mjs).
