@@ -621,12 +621,6 @@ export function getWebUiHtml(): string {
       .ribbon-btn-text {
         display: none !important;
       }
-      /* Session Setup and Kill Server also live in the ☰ Menu; drop the
-         duplicate ribbon buttons before the row has to wrap. */
-      button[onclick="openSessionSetupModal()"],
-      #kill-server-btn {
-        display: none !important;
-      }
     }
     @media (max-width: 1200px) {
       .ribbon-btn-secondary {
@@ -1213,7 +1207,7 @@ export function getWebUiHtml(): string {
         gap: 4px !important;
       }
       .logo-badge, .version-badge, .update-badge, #logo-model-sub,
-      #metrics-pill, #session-ledger {
+      #metrics-pill, #session-ledger, #kill-server-btn {
         display: none !important;
       }
       #header-engine-btn {
@@ -2106,6 +2100,11 @@ export function getWebUiHtml(): string {
         </select>
       </div>
 
+      <!-- Stop the backend process entirely (closes the terminal session too) -->
+      <button class="btn btn-kill" id="kill-server-btn" onclick="openKillServerModal()" title="Stop the Mugil IDE server process">
+        <span aria-hidden="true">⚠</span> Kill Server
+      </button>
+
       <!-- Collapsible Menu: most ribbon actions live here to keep one clean line -->
       <div class="menu-dropdown">
         <button class="btn" onclick="toggleMenuDropdown(event)" id="header-menu-btn" title="Tools & Options Menu">
@@ -2203,7 +2202,7 @@ export function getWebUiHtml(): string {
             <span>🧹 Clear Screen</span>
           </button>
           <div class="menu-divider"></div>
-          <button class="menu-item-btn" id="kill-server-btn" onclick="closeMenuDropdown(); openKillServerModal();" style="color:var(--red);" title="Stop the Mugil IDE server process">
+          <button class="menu-item-btn" onclick="closeMenuDropdown(); openKillServerModal();" style="color:var(--red);" title="Stop the Mugil IDE server process">
             <span aria-hidden="true">⚠</span> Kill Server
           </button>
         </div>
