@@ -614,19 +614,6 @@ export function getWebUiHtml(): string {
       flex-shrink: 0;
       margin-left: auto;
     }
-    .ribbon-btn-secondary {
-      white-space: nowrap;
-    }
-    @media (max-width: 1400px) {
-      .ribbon-btn-text {
-        display: none !important;
-      }
-    }
-    @media (max-width: 1200px) {
-      .ribbon-btn-secondary {
-        display: none !important;
-      }
-    }
     @media (max-width: 990px) {
       #session-spent,
       #session-ledger,
@@ -1207,8 +1194,26 @@ export function getWebUiHtml(): string {
         gap: 4px !important;
       }
       .logo-badge, .version-badge, .update-badge, #logo-model-sub,
-      #metrics-pill, #session-ledger, #kill-server-btn {
+      #session-ledger, #kill-server-btn {
         display: none !important;
+      }
+      /* Keep the savings figure reachable on phones; the popover becomes a
+         fixed sheet so the breakdown is still available. */
+      #metrics-pill {
+        max-width: 124px;
+      }
+      #metrics-pill #token-savings {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #savings-popover {
+        position: fixed !important;
+        left: 8px !important;
+        right: 8px !important;
+        top: 52px !important;
+        width: auto !important;
+        max-height: calc(100vh - 72px);
+        overflow-y: auto;
       }
       #header-engine-btn {
         max-width: 46vw !important;
@@ -1433,10 +1438,6 @@ export function getWebUiHtml(): string {
         display: flex !important;
         justify-content: flex-end !important;
       }
-      .quick-input-actions > div:first-child {
-        display: none !important;
-      }
-
       /* Hide Desktop Status Bar on Mobile */
       .status-bar {
         display: none !important;
@@ -2006,6 +2007,10 @@ export function getWebUiHtml(): string {
               <span>💰 <b>Est. Spent</b> (session):</span>
               <span id="popover-spent" style="color:var(--green, #3fb950); font-family:monospace;">$0.0000</span>
             </div>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span>🔢 <b>Tokens Used</b> (session):</span>
+              <span id="popover-used" style="color:var(--accent, #58a6ff); font-family:monospace;">0 tok</span>
+            </div>
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
               <span>📒 <b>Last Turn</b>:</span>
               <span id="popover-ledger" style="color:var(--text-dim, #8b949e); font-family:monospace; font-size:10px; text-align:right; word-break:break-word;">—</span>
@@ -2114,6 +2119,9 @@ export function getWebUiHtml(): string {
           <button class="menu-item-btn" onclick="closeMenuDropdown(); openModelModal();">
             <span>🤖 Switch Model</span> (<span id="header-active-model" style="color:var(--accent);">Detecting...</span>)
           </button>
+          <button class="menu-item-btn" id="menu-update-item" style="display:none; color:var(--yellow);" onclick="closeMenuDropdown(); if (this.dataset.url) window.open(this.dataset.url, '_blank', 'noopener');">
+            ⬆ Update available
+          </button>
           <div class="menu-divider"></div>
           <button class="menu-item-btn" id="header-btn-image-gen" onclick="closeMenuDropdown(); openImageGenModal();">
             <span>🖼️ Generate Image</span>
@@ -2201,10 +2209,14 @@ export function getWebUiHtml(): string {
           <button class="menu-item-btn" onclick="closeMenuDropdown(); sendAgentCmd('/clear');">
             <span>🧹 Clear Screen</span>
           </button>
+          <button class="menu-item-btn" onclick="closeMenuDropdown(); toggleAgentViewMode();">
+            <span>🖥️ Switch Modern / Raw View</span>
+          </button>
           <div class="menu-divider"></div>
           <button class="menu-item-btn" onclick="closeMenuDropdown(); openKillServerModal();" style="color:var(--red);" title="Stop the Mugil IDE server process">
             <span aria-hidden="true">⚠</span> Kill Server
           </button>
+          <div style="font-size:10px; color:var(--text-dim); padding:6px 10px; border-top:1px solid var(--border);">Mugil IDE v${VERSION}</div>
         </div>
       </div>
     </div>
@@ -3691,6 +3703,11 @@ export function getWebUiHtml(): string {
     let currentAssistantBubble = null;
     let currentIsLocalEngine = false;
 
+    /** Menu fallback for the Modern/Raw toggle (hidden on mobile). */
+    function toggleAgentViewMode() {
+      switchAgentViewMode(agentViewMode === 'modern' ? 'terminal' : 'modern');
+    }
+
     function switchAgentViewMode(mode) {
       agentViewMode = mode;
       const modernBtn = document.getElementById('view-toggle-modern');
@@ -4853,6 +4870,8 @@ export function getWebUiHtml(): string {
             }
             if (msg.stats) {
               document.getElementById('status-tokens').textContent = 'Used: ' + msg.stats.totalTokens + ' tok';
+              const popoverUsed = document.getElementById('popover-used');
+              if (popoverUsed) popoverUsed.textContent = msg.stats.totalTokens + ' tok';
               const cost = typeof msg.stats.estimatedCost === 'number' ? msg.stats.estimatedCost : 0;
               const costText = 'Est. Spent: $' + cost.toFixed(4);
               const headerSpent = document.getElementById('session-spent');
@@ -7774,6 +7793,14 @@ export function getWebUiHtml(): string {
         badge.setAttribute('aria-label', badge.title);
         if (data.releaseUrl) badge.href = data.releaseUrl;
         badge.style.display = 'inline-flex';
+        // The header badge is hidden on phones — mirror it in the ☰ Menu.
+        const menuUpdate = document.getElementById('menu-update-item');
+        if (menuUpdate) {
+          menuUpdate.textContent = '⬆ Update available: v' + data.latest;
+          menuUpdate.title = badge.title;
+          menuUpdate.dataset.url = data.releaseUrl || '';
+          menuUpdate.style.display = 'flex';
+        }
       } catch {
         // Offline or registry unreachable — no badge.
       }

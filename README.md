@@ -399,8 +399,9 @@ v0.6.2 is the **Grounded Compliance & Modern View** release: two sourcing-first 
 
 ### Responsive top bar
 
-- One line at 1440, 1024 and 390 px: logo/model (ellipsis), one compact metrics pill (Savings · Spent · ledger; full breakdown on click), the Engine selector, and a single **☰ Menu**.
-- The menu holds Generate Image, Stream, Local GGUF, theme selection, zoom, Session Setup and Kill Server.
+- One line at 1440, 1024 and 390 px: logo/model (ellipsis), one compact metrics pill (Savings · Spent · ledger; full breakdown on click), the Engine selector, a **⚠ Kill Server** button and a single **☰ Menu**.
+- The menu holds Generate Image, Stream, Local GGUF, theme selection, zoom, Session Setup, the Modern/Raw toggle and Kill Server (also reachable on phones, where the header button hides).
+- On phones the savings pill stays visible and its popover becomes a full-width sheet with spend, tokens used and the last-turn ledger; update notices and the app version are mirrored in the menu.
 - Verified by the smoke test: no overlapping header elements and no horizontal scrolling at any of the three widths.
 
 ### Quality gate

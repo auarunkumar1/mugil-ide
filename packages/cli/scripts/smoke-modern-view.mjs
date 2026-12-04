@@ -303,6 +303,10 @@ const HEADER_LAYOUT_PROBE = `(() => {
       const el = document.getElementById('metrics-pill');
       return !el || getComputedStyle(el).display === 'none';
     })(),
+    metricsWidth: (() => {
+      const el = document.getElementById('metrics-pill');
+      return el ? Math.round(el.getBoundingClientRect().width) : 0;
+    })(),
   };
 })()`;
 
@@ -455,7 +459,11 @@ async function runScenario() {
     assertTrue(mobile.rowOverflow <= 1, 'mobile header row does not scroll horizontally', mobile);
     assertTrue(mobile.headerOverflow <= 1, 'mobile header does not scroll horizontally', mobile);
     assertTrue(mobile.headerHeight <= 48, 'mobile header stays single-line and compact', mobile);
-    assertTrue(mobile.metricsHidden, 'mobile header hides the metrics pill', mobile);
+    assertTrue(
+      !mobile.metricsHidden && mobile.metricsWidth <= 132,
+      'mobile header keeps a compact savings pill',
+      mobile,
+    );
     await cdp.send('Emulation.clearDeviceMetricsOverride');
 
     console.log('  ✓ Modern View: markdown, tables, KaTeX, OSC 8 anchors, XSS guard');

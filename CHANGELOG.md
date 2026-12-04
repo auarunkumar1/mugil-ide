@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Terminal escape garbage removed** — real ANSI CSI/OSC bytes are stripped (the previous filter matched only the literal `\x1b` text, not ESC bytes); OSC 8 hyperlinks become real `<a>` links.
 - **Offline assets** — `marked`, KaTeX and its woff2 fonts are vendored exactly like xterm (including into standalone binaries) and served from `/vendor/web/`; no CDN at page load.
 - **Single-line responsive top bar** — logo/active-model shrink with ellipsis; Savings, Est. Spent and the last-turn ledger share one compact pill (full breakdown in its popover); the Engine selector stays visible; Generate Image, Stream, Local GGUF, themes, zoom, Session Setup and Kill Server moved into one ☰ Menu.
+- **Nothing becomes unreachable when the header compacts** — Kill Server also stays as a one-click header button on desktop; on phones the savings pill remains visible (popover becomes a full-width sheet with spend, tokens used and last-turn ledger), and the update notice, Modern/Raw toggle and version are mirrored in the ☰ Menu.
 
 ### Changed
 
