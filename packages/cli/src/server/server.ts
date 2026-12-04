@@ -41,6 +41,18 @@ function vendorAssetPath(name: string): string | null {
   return null;
 }
 
+/** Resolves a vendored Modern View asset (marked / KaTeX / renderer). */
+function webVendorAssetPath(name: string): string | null {
+  const candidates = [
+    fileURLToPath(new URL(`../vendor/web/${name}`, import.meta.url)), // dist (packaged app)
+    fileURLToPath(new URL(`../../dist/vendor/web/${name}`, import.meta.url)), // src (tests)
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
 // Diff-viewer safety bounds for /api/diffs: the `diff` package's worst case is
 // O(N·M) in lines — two large, dissimilar files can stall the event loop for
 // tens of seconds (the browser fetch then hangs: connection accepted, no
@@ -457,6 +469,49 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
         return;
       }
       const file = vendorAssetPath(name);
+      if (file && fs.existsSync(file)) {
+        fs.createReadStream(file).pipe(res);
+        return;
+      }
+      res.writeHead(404);
+      res.end('not found');
+      return;
+    }
+
+    // Vendored Modern View assets: marked, KaTeX (+ woff2 fonts) and the
+    // sanitizer/renderer module. Embedded for standalone binaries; disk copy
+    // is the dev/test fallback.
+    if (url.pathname.startsWith('/vendor/web/')) {
+      const name = url.pathname.slice('/vendor/web/'.length);
+      const isFont = /^fonts\/[A-Za-z0-9_.-]+\.woff2$/.test(name);
+      const ALLOWED = new Set([
+        'marked.min.js',
+        'katex.min.js',
+        'katex.min.css',
+        'modernView.js',
+        'marked.LICENSE',
+        'katex.LICENSE',
+      ]);
+      if (!isFont && !ALLOWED.has(name)) {
+        res.writeHead(404);
+        res.end('not found');
+        return;
+      }
+      const type = name.endsWith('.css')
+        ? 'text/css; charset=utf-8'
+        : name.endsWith('.woff2')
+          ? 'font/woff2'
+          : name.endsWith('.LICENSE')
+            ? 'text/plain; charset=utf-8'
+            : 'application/javascript; charset=utf-8';
+      res.writeHead(200, { 'Content-Type': type });
+      const embedded = EMBEDDED_VENDOR_ASSETS[name];
+      if (embedded !== undefined) {
+        // Fonts are embedded as base64; everything else is UTF-8 text.
+        res.end(isFont ? Buffer.from(embedded, 'base64') : embedded);
+        return;
+      }
+      const file = webVendorAssetPath(name);
       if (file && fs.existsSync(file)) {
         fs.createReadStream(file).pipe(res);
         return;

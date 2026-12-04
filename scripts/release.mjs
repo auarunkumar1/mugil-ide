@@ -5,6 +5,7 @@
  *   node scripts/release.mjs [patch|minor|major]      → dry-run plan (default)
  *   node scripts/release.mjs minor --bump             → bump + pack + git commit/tag
  *   node scripts/release.mjs major --publish          → bump + pack + commit/tag + npm publish
+ *   node scripts/release.mjs --to 0.6.2 --bump        → bump to an explicit version
  *
  * Bumps the version in every package.json, the core VERSION constant and the
  * module registry, sets all `@mugil-ide/*` deps to the new version, then
@@ -19,6 +20,12 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const bumpArg = process.argv.find((a) => ['patch', 'minor', 'major'].includes(a)) ?? 'patch';
+const toIndex = process.argv.indexOf('--to');
+const toVersion = toIndex >= 0 ? String(process.argv[toIndex + 1] || '') : '';
+if (toVersion && !/^\d+\.\d+\.\d+$/.test(toVersion)) {
+  console.error(`✗ --to expects a semver like 0.6.2 (got "${toVersion}")`);
+  process.exit(1);
+}
 const mode = process.argv.includes('--publish')
   ? 'publish'
   : process.argv.includes('--bump')
@@ -44,7 +51,7 @@ function bumpVersion(v, kind) {
 }
 
 const rootPkg = readJson('package.json');
-const newVersion = bumpVersion(rootPkg.version, bumpArg);
+const newVersion = toVersion || bumpVersion(rootPkg.version, bumpArg);
 
 // --- git state check (skipped in dry-run)
 const isGit = existsSync(path.join(root, '.git'));
@@ -65,7 +72,7 @@ if (isGit && mode !== 'dry-run' && !force) {
 
 // --- print the plan
 console.log(`\n📦 Mugil IDE release plan [${mode}]\n`);
-console.log(`  · version: ${rootPkg.version} -> ${newVersion} (${bumpArg})`);
+console.log(`  · version: ${rootPkg.version} -> ${newVersion} (${toVersion ? 'explicit' : bumpArg})`);
 console.log('  · bump: package.json, packages/*/package.json, branding.ts VERSION, registry.json');
 console.log('  · pack: npm run pack (regenerates dist-packages/)');
 console.log('  · changelog: [Unreleased] → [newVersion] - date');

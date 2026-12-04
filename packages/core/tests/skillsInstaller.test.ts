@@ -46,7 +46,7 @@ describe('Skills Gallery & Installer', () => {
   });
 
   it('catalog exposes curated open-source skills with full metadata', () => {
-    expect(CURATED_GALLERY_SKILLS.length).toBeGreaterThanOrEqual(14);
+    expect(CURATED_GALLERY_SKILLS.length).toBeGreaterThanOrEqual(19);
     for (const skill of CURATED_GALLERY_SKILLS) {
       expect(skill.id).toBeTruthy();
       expect(skill.name).toBeTruthy();
@@ -55,7 +55,29 @@ describe('Skills Gallery & Installer', () => {
       expect(skill.license).toBeTruthy();
       expect(skill.category).toBeTruthy();
       expect(skill.content).toContain('---');
+      // Frontmatter name must match the catalog id — the installer writes
+      // SKILL.md verbatim, so a mismatch would install under the wrong name.
+      const fmName = skill.content.match(/^name:\s*(\S+)\s*$/m)?.[1];
+      expect(fmName).toBe(skill.id);
     }
+  });
+
+  it('ships the grounded Compliance skills (thorndyke, e-c-g-sudarshan)', () => {
+    const thorndyke = CURATED_GALLERY_SKILLS.find((s) => s.id === 'thorndyke');
+    expect(thorndyke).toBeDefined();
+    expect(thorndyke!.name).toBe('Thorndyke');
+    expect(thorndyke!.category).toBe('Compliance');
+    expect(thorndyke!.tools).toEqual(expect.arrayContaining(['websearch', 'webfetch']));
+    expect(thorndyke!.content).toContain('Not professional advice');
+    expect(thorndyke!.content).toContain('websearch');
+
+    const sudarshan = CURATED_GALLERY_SKILLS.find((s) => s.id === 'e-c-g-sudarshan');
+    expect(sudarshan).toBeDefined();
+    expect(sudarshan!.name).toBe('E-C-G-Sudarshan');
+    expect(sudarshan!.category).toBe('Compliance');
+    expect(sudarshan!.tools).toEqual(expect.arrayContaining(['websearch', 'webfetch', 'run_command']));
+    expect(sudarshan!.content).toContain('Not professional or academic assessment');
+    expect(sudarshan!.content).toContain('CODATA');
   });
 
   it('installs a skill from gallery into workspace tier (.mugil/skills)', async () => {
@@ -93,6 +115,26 @@ describe('Skills Gallery & Installer', () => {
 
     const overwritten = await installFromGallery(root, 'api-designer', { overwrite: true });
     expect(overwritten.ok).toBe(true);
+  });
+
+  it('installs both Compliance skills and discovers them with parsed frontmatter', async () => {
+    for (const id of ['thorndyke', 'e-c-g-sudarshan']) {
+      const res = await installFromGallery(root, id, { target: 'workspace' });
+      expect(res.ok).toBe(true);
+      expect(res.name).toBe(id);
+      expect(fs.existsSync(res.file)).toBe(true);
+    }
+
+    const discovered = discoverSkills(root);
+    const thorndyke = discovered.find((s) => s.name === 'thorndyke');
+    expect(thorndyke).toBeDefined();
+    expect(thorndyke!.source).toBe('workspace');
+    expect(thorndyke!.triggers).toContain('medical question');
+
+    const sudarshan = discovered.find((s) => s.name === 'e-c-g-sudarshan');
+    expect(sudarshan).toBeDefined();
+    expect(sudarshan!.source).toBe('workspace');
+    expect(sudarshan!.triggers).toContain('prove that');
   });
 
   it('installs from raw content with frontmatter parsing', () => {

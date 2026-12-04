@@ -2404,7 +2404,7 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
       const galleryJson = (await galleryRes.json()) as {
         gallery: Array<{ id: string; name: string; installed: boolean }>;
       };
-      expect(galleryJson.gallery.length).toBeGreaterThanOrEqual(14);
+      expect(galleryJson.gallery.length).toBeGreaterThanOrEqual(19);
       // The list payload must not ship every SKILL.md body.
       expect(
         (galleryJson.gallery as unknown as Array<{ content?: string }>).every(
@@ -2415,6 +2415,29 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
       expect(playwright).toBeDefined();
       // A fresh workspace: nothing is "installed" from the gallery.
       expect(playwright!.installed).toBe(false);
+
+      // Compliance category filter returns exactly the two grounded skills.
+      const complianceRes = await fetch(`${server.url}/api/skills/gallery?category=compliance`);
+      expect(complianceRes.status).toBe(200);
+      const complianceJson = (await complianceRes.json()) as {
+        gallery: Array<{ id: string; category: string }>;
+      };
+      expect(complianceJson.gallery.map((g) => g.id).sort()).toEqual([
+        'e-c-g-sudarshan',
+        'thorndyke',
+      ]);
+      expect(complianceJson.gallery.every((g) => g.category === 'Compliance')).toBe(true);
+
+      // Detail endpoints serve both grounded skills with their bodies.
+      for (const id of ['thorndyke', 'e-c-g-sudarshan']) {
+        const detailRes = await fetch(`${server.url}/api/skills/gallery/${id}`);
+        expect(detailRes.status).toBe(200);
+        const detailJson = (await detailRes.json()) as {
+          skill: { id: string; content: string };
+        };
+        expect(detailJson.skill.id).toBe(id);
+        expect(detailJson.skill.content).toContain('---');
+      }
 
       const galleryDetailRes = await fetch(`${server.url}/api/skills/gallery/playwright-e2e`);
       expect(galleryDetailRes.status).toBe(200);
@@ -2441,7 +2464,7 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
         skills: Array<{ name: string; installed: boolean }>;
         coreModules: unknown[];
       };
-      expect(creditsJson.skills.length).toBeGreaterThanOrEqual(14);
+      expect(creditsJson.skills.length).toBeGreaterThanOrEqual(19);
       expect(creditsJson.coreModules.length).toBeGreaterThanOrEqual(5);
 
       // Uninstall via DELETE /api/skills/:name

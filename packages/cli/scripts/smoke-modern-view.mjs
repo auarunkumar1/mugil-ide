@@ -1,0 +1,542 @@
+#!/usr/bin/env node
+/**
+ * Browser smoke — Modern View (markdown + LaTeX + ANSI/OSC 8) and top bar.
+ *
+ * Boots the real web server + a real headless Chrome, drives the page over the
+ * Chrome DevTools Protocol (raw `ws` — no new deps) and verifies:
+ *
+ *   1. A canned agent payload (SGR colours, OSC 8 citation, LaTeX, markdown,
+ *      injected <script>) renders as real DOM: .katex, <strong>, <h2>, real
+ *      <a href>, no `[]8;;` garbage and no script element.
+ *   2. The header does not overlap at 1440 px and 1024 px (logo, badges and
+ *      controls), and never scrolls horizontally.
+ *   3. The gallery advertises `Skills Gallery (19)` and the Compliance filter
+ *      yields exactly the two shipped skills.
+ *
+ * Usage:  npm run smoke:modern-view   (in packages/cli — builds first)
+ *         or: node scripts/smoke-modern-view.mjs (after `npm run build`)
+ *
+ * Exit code 0 = all paths pass; non-zero = a path failed.
+ */
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import WebSocket from 'ws';
+
+import { startIdeServer } from '../dist/server/server.js';
+import {
+  SmartCache,
+  MemoryBackend,
+  LexicalEmbedding,
+  HandoffManager,
+  Pipeline,
+  loadConfig,
+} from '@mugil-ide/core';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Minimal scripted engine (mirrors packages/cli/tests/server.test.ts). */
+function scriptedEngine() {
+  const client = {
+    mock: false,
+    complete: async () => {
+      throw new Error('smoke: no model call expected');
+    },
+  };
+  const cache = new SmartCache({
+    backend: new MemoryBackend(),
+    ttlSeconds: 0,
+    embedding: new LexicalEmbedding(),
+  });
+  const handoff = new HandoffManager({ client, models: [] });
+  const pipeline = new Pipeline({ cache, handoff });
+  const engine = {
+    cache,
+    handoff,
+    pipeline,
+    backend: { close: async () => {} },
+    config: loadConfig(),
+    get client() {
+      return client;
+    },
+    reconfigure: () => engine,
+  };
+  return engine;
+}
+
+// ---------------------------------------------------------------- Chrome
+
+function findChrome() {
+  const env = process.env;
+  const candidates = [
+    env.CHROME_PATH,
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    env.LOCALAPPDATA
+      ? join(env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe')
+      : undefined,
+    // Chromium-based Edge works too (same CDP surface).
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  ].filter(Boolean);
+  return candidates.find((p) => existsSync(p));
+}
+
+async function launchChrome(chromePath) {
+  const profile = mkdtempSync(join(tmpdir(), 'mugil-smoke-'));
+  const flagSets = [
+    [
+      '--headless=new',
+      '--disable-gpu',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--remote-debugging-port=0',
+    ],
+    [
+      '--headless',
+      '--disable-gpu',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--remote-debugging-port=0',
+    ],
+  ];
+  for (const flags of flagSets) {
+    const proc = spawn(chromePath, [...flags, `--user-data-dir=${profile}`, 'about:blank'], {
+      stdio: 'ignore',
+    });
+    const portFile = join(profile, 'DevToolsActivePort');
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline && !existsSync(portFile) && proc.exitCode === null) {
+      await sleep(100);
+    }
+    if (existsSync(portFile)) {
+      const [port] = readFileSync(portFile, 'utf-8').trim().split('\n');
+      return { proc, profile, port };
+    }
+    proc.kill();
+    await sleep(200);
+  }
+  throw new Error(
+    'Chrome did not start (no DevToolsActivePort). Is Chrome installed? Set CHROME_PATH if needed.',
+  );
+}
+
+function killChrome(proc, profile) {
+  try {
+    if (process.platform === 'win32') {
+      spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
+    } else {
+      proc.kill('SIGKILL');
+    }
+  } catch {
+    // best-effort
+  }
+  try {
+    rmSync(profile, { recursive: true, force: true });
+  } catch {
+    // best-effort
+  }
+}
+
+// ------------------------------------------------------- CDP (over `ws`)
+
+class Cdp {
+  constructor(url) {
+    this.ws = new WebSocket(url);
+    this.seq = 0;
+    this.pending = new Map();
+    this.eventHandlers = new Map();
+    this.ws.on('message', (raw) => {
+      const msg = JSON.parse(raw.toString());
+      if (msg.id !== undefined) {
+        const p = this.pending.get(msg.id);
+        if (!p) return;
+        this.pending.delete(msg.id);
+        if (msg.error) p.reject(new Error(`${msg.error.message} (${msg.error.code ?? ''})`));
+        else p.resolve(msg.result);
+      } else if (msg.method) {
+        for (const h of this.eventHandlers.get(msg.method) ?? []) h(msg.params);
+      }
+    });
+  }
+  onEvent(method, handler) {
+    const list = this.eventHandlers.get(method) ?? [];
+    list.push(handler);
+    this.eventHandlers.set(method, list);
+  }
+  async open() {
+    if (this.ws.readyState === WebSocket.OPEN) return;
+    await new Promise((resolve, reject) => {
+      this.ws.once('open', resolve);
+      this.ws.once('error', reject);
+    });
+  }
+  send(method, params = {}) {
+    const id = ++this.seq;
+    this.ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+  }
+  close() {
+    try {
+      this.ws.close();
+    } catch {
+      // already closed
+    }
+  }
+  async evaluate(expression) {
+    const r = await this.send('Runtime.evaluate', {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    if (r.exceptionDetails) {
+      throw new Error(
+        `page eval failed: ${r.exceptionDetails.text} ${r.exceptionDetails.exception?.description ?? ''}`,
+      );
+    }
+    return r.result?.value;
+  }
+  /** Polls `expr` until truthy; returns its value. Throws on timeout. */
+  async waitFor(expression, { timeout = 20000, interval = 150, label = expression } = {}) {
+    const deadline = Date.now() + timeout;
+    let lastErr;
+    while (Date.now() < deadline) {
+      try {
+        const value = await this.evaluate(expression);
+        if (value) return value;
+      } catch (err) {
+        lastErr = err; // navigation mid-flight etc. — keep polling
+      }
+      await sleep(interval);
+    }
+    throw new Error(
+      `timed out waiting for: ${label}${lastErr ? ` (last error: ${lastErr.message})` : ''}`,
+    );
+  }
+}
+
+async function connectPage(port) {
+  const target = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, {
+    method: 'PUT',
+  }).then((r) => r.json());
+  const cdp = new Cdp(target.webSocketDebuggerUrl);
+  await cdp.open();
+  await cdp.send('Page.enable');
+  await cdp.send('Runtime.enable');
+  await cdp.send('Log.enable');
+  await cdp.send('Network.enable');
+  const diagnostics = { console: [], exceptions: [] };
+  cdp.onEvent('Runtime.consoleAPICalled', (p) => {
+    diagnostics.console.push(p.args.map((a) => a.value ?? a.description ?? '').join(' '));
+  });
+  cdp.onEvent('Runtime.exceptionThrown', (p) => {
+    diagnostics.exceptions.push(
+      p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text ?? 'unknown',
+    );
+  });
+  cdp.onEvent('Log.entryAdded', (p) => {
+    diagnostics.console.push(`[log:${p.entry.level}] ${p.entry.text}`);
+  });
+  return { cdp, diagnostics };
+}
+
+// ----------------------------------------------------------------- Smoke
+
+function assertEq(actual, expected, label) {
+  if (actual !== expected) {
+    throw new Error(
+      `${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+    );
+  }
+}
+
+function assertTrue(actual, label, detail) {
+  if (!actual) {
+    throw new Error(`${label} failed${detail === undefined ? '' : `: ${JSON.stringify(detail)}`}`);
+  }
+}
+
+const HEADER_LAYOUT_PROBE = `(() => {
+  const visible = (el) => el && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
+  const intersects = (a, b) => {
+    const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+    const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+    return overlapX > 2 && overlapY > 2;
+  };
+  const label = (el) => el.id || (typeof el.className === 'string' ? el.className.split(' ')[0] : 'node');
+  const row = document.querySelector('header > div:first-child');
+  const header = document.querySelector('header');
+  const logo = document.querySelector('.logo-container');
+  const logoRect = logo.getBoundingClientRect();
+  const badges = Array.from(logo.children).filter(visible);
+  const controls = Array.from(document.querySelector('.controls').children).filter(visible);
+  const problems = [];
+  for (const b of badges) {
+    const r = b.getBoundingClientRect();
+    if (r.right > logoRect.right + 2 || r.bottom > logoRect.bottom + 2) {
+      problems.push('badge overflows logo container: ' + label(b));
+    }
+  }
+  const controlRects = controls.map((el) => ({ name: label(el), rect: el.getBoundingClientRect() }));
+  for (const c of controlRects) {
+    if (intersects(logoRect, c.rect)) problems.push('logo overlaps control: ' + c.name);
+  }
+  for (let i = 0; i < controlRects.length; i += 1) {
+    for (let j = i + 1; j < controlRects.length; j += 1) {
+      if (intersects(controlRects[i].rect, controlRects[j].rect)) {
+        problems.push('controls overlap: ' + controlRects[i].name + ' / ' + controlRects[j].name);
+      }
+    }
+  }
+  return {
+    problems,
+    rowOverflow: row.scrollWidth - row.clientWidth,
+    headerOverflow: header.scrollWidth - header.clientWidth,
+    headerHeight: Math.round(header.getBoundingClientRect().height),
+    metricsHidden: (() => {
+      const el = document.getElementById('metrics-pill');
+      return !el || getComputedStyle(el).display === 'none';
+    })(),
+  };
+})()`;
+
+async function runScenario() {
+  const engine = scriptedEngine();
+  const server = await startIdeServer({ engine, port: 0 });
+
+  const chrome = await launchChrome(findChrome());
+  const { cdp, diagnostics } = await connectPage(chrome.port);
+  try {
+    const pageUrl = server.tokenUrl;
+    const htmlRes = await fetch(pageUrl);
+    const htmlText = await htmlRes.text();
+    if (htmlRes.status !== 200 || !htmlText.includes('id="chat-input"')) {
+      throw new Error(`server did not serve the app HTML (${pageUrl}, status ${htmlRes.status})`);
+    }
+    for (const asset of [
+      '/vendor/web/marked.min.js',
+      '/vendor/web/katex.min.js',
+      '/vendor/web/katex.min.css',
+      '/vendor/web/modernView.js',
+      '/vendor/web/fonts/KaTeX_Main-Regular.woff2',
+    ]) {
+      const res = await fetch(`${server.url}${asset}`);
+      assertEq(res.status, 200, `vendor asset ${asset}`);
+    }
+
+    await cdp.send('Page.navigate', { url: pageUrl });
+    await cdp.waitFor(
+      `location.href.indexOf(${JSON.stringify(server.url)}) === 0 && ` +
+        `typeof ws !== 'undefined' && ws.readyState === WebSocket.OPEN && ` +
+        `typeof renderModernStreamChunk === 'function' && ` +
+        `typeof MugilModernView !== 'undefined' && ` +
+        `typeof marked !== 'undefined' && typeof katex !== 'undefined'`,
+      { timeout: 30000, label: 'page WS + Modern View vendor scripts ready' },
+    );
+
+    // 1. Render a canned agent payload through the real streaming entrypoint.
+    //    Wait for the connect banner first, then reset the stream so the payload
+    //    owns a fresh bubble (the heading must start the markdown block).
+    await cdp.waitFor(
+      `document.getElementById('modern-chat-stream').textContent.includes('Credited Modules')`,
+      { timeout: 30000, label: 'connect banner rendered' },
+    );
+    await cdp.evaluate(
+      `document.getElementById('modern-chat-stream').innerHTML = ''; currentAssistantBubble = null; true`,
+    );
+    const payload = [
+      '## Grounded answer',
+      '',
+      'A **bold** claim with a citation ',
+      '\u001b]8;;https://example.com/paper\u001b\\[1]\u001b]8;;\u001b\\',
+      ' and \u001b[32mgreen\u001b[0m text.',
+      '',
+      '\\[ n=\\frac{1}{2} \\]',
+      '',
+      '- first item',
+      '- second item',
+      '',
+      '1. step one',
+      '2. step two',
+      '',
+      '| Law | Statement |',
+      '|---|---|',
+      '| First | Inertia |',
+      '| Second | F = ma |',
+      '',
+      '`inline code`',
+      '',
+      '```js',
+      'const x = 1;',
+      '```',
+      '',
+      '<script>window.__mvPwned = 1</script>',
+    ].join('\n');
+    await cdp.evaluate(`renderModernStreamChunk(${JSON.stringify(payload)}); true`);
+
+    const dom = await cdp.evaluate(`(() => {
+      const view = document.getElementById('modern-chat-stream');
+      const html = view.innerHTML;
+      return {
+        hasGarbage: view.textContent.includes('[]8;;'),
+        hasAnsiEscape: html.includes('\\u001b['),
+        hasKatex: view.querySelector('.katex') !== null,
+        hasFraction: view.querySelector('.katex .mfrac') !== null,
+        hasStrong: view.querySelector('strong') !== null,
+        hasH2: view.querySelector('h2') !== null,
+        hasList: view.querySelector('ol') !== null && view.querySelector('ul') !== null,
+        hasTable: view.querySelector('table') !== null,
+        hasTh: view.querySelector('table th') !== null,
+        hasCode: view.querySelector('pre code') !== null && view.querySelector('code') !== null,
+        anchorHref: (view.querySelector('a') || {}).getAttribute ? view.querySelector('a').getAttribute('href') : null,
+        scriptCount: view.querySelectorAll('script').length,
+        pwned: typeof window.__mvPwned !== 'undefined',
+      };
+    })()`);
+    assertTrue(!dom.hasGarbage, 'no []8;; garbage in Modern View', dom);
+    assertTrue(!dom.hasAnsiEscape, 'no raw ESC bytes in Modern View', dom);
+    assertTrue(dom.hasKatex, 'KaTeX element rendered', dom);
+    assertTrue(dom.hasFraction, 'KaTeX fraction rendered', dom);
+    assertTrue(dom.hasStrong, 'markdown <strong> rendered', dom);
+    assertTrue(dom.hasH2, 'markdown <h2> rendered', dom);
+    assertTrue(dom.hasList, 'markdown list rendered', dom);
+    assertTrue(dom.hasTable, 'markdown table rendered', dom);
+    assertTrue(dom.hasTh, 'markdown table header rendered', dom);
+    assertTrue(dom.hasCode, 'markdown code rendered', dom);
+    assertEq(dom.anchorHref, 'https://example.com/paper', 'OSC 8 citation is a real anchor');
+    assertEq(dom.scriptCount, 0, 'injected model HTML created no <script>');
+    assertEq(dom.pwned, false, 'injected model script did not execute');
+
+    // 2. Header layout at two desktop widths.
+    for (const width of [1440, 1024]) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', {
+        width,
+        height: 900,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      await sleep(300);
+      const layout = await cdp.evaluate(HEADER_LAYOUT_PROBE);
+      assertEq(
+        layout.problems.length,
+        0,
+        `header has no overlapping elements at ${width}px (${layout.problems.join('; ')})`,
+      );
+      assertTrue(
+        layout.rowOverflow <= 1,
+        `header row does not scroll horizontally at ${width}px`,
+        layout,
+      );
+      assertTrue(
+        layout.headerOverflow <= 1,
+        `header does not scroll horizontally at ${width}px`,
+        layout,
+      );
+    }
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 1,
+      mobile: true,
+    });
+    await sleep(300);
+    const mobile = await cdp.evaluate(HEADER_LAYOUT_PROBE);
+    assertEq(
+      mobile.problems.length,
+      0,
+      `mobile header has no overlapping elements (${mobile.problems.join('; ')})`,
+    );
+    assertTrue(mobile.rowOverflow <= 1, 'mobile header row does not scroll horizontally', mobile);
+    assertTrue(mobile.headerOverflow <= 1, 'mobile header does not scroll horizontally', mobile);
+    assertTrue(mobile.headerHeight <= 48, 'mobile header stays single-line and compact', mobile);
+    assertTrue(mobile.metricsHidden, 'mobile header hides the metrics pill', mobile);
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+
+    console.log('  ✓ Modern View: markdown, tables, KaTeX, OSC 8 anchors, XSS guard');
+    console.log('  ✓ Header: single line, no overlap at 1440 / 1024 / 390 px');
+
+    // 3. Gallery: total count + Compliance filter.
+    await cdp.evaluate(`openExtensionsModal(); switchExtTab('gallery'); true`);
+    await cdp.waitFor(
+      `document.getElementById('exttab-gallery').textContent === 'Skills Gallery (19)'`,
+      { timeout: 30000, label: 'gallery tab shows Skills Gallery (19)' },
+    );
+    await cdp.evaluate(`switchGalleryCategory('Compliance'); true`);
+    const cards = await cdp.evaluate(`(() => {
+      const list = document.getElementById('gallery-list');
+      const items = Array.from(list.children).filter((el) => el.tagName === 'DIV' && el.querySelector('button'));
+      return {
+        count: items.length,
+        text: list.textContent,
+        thorndyke: list.textContent.includes('thorndyke'),
+        sudarshan: list.textContent.includes('e-c-g-sudarshan'),
+        chipActive: document.getElementById('cat-compliance').className.includes('btn-primary'),
+      };
+    })()`);
+    assertEq(cards.count, 2, 'Compliance filter shows exactly 2 gallery cards');
+    assertTrue(cards.thorndyke, 'thorndyke card present', cards);
+    assertTrue(cards.sudarshan, 'e-c-g-sudarshan card present', cards);
+    assertTrue(cards.chipActive, 'Compliance chip is active', cards);
+
+    console.log('  ✓ Gallery: Skills Gallery (19), Compliance → 2 cards');
+
+    const rendererErrors = diagnostics.exceptions.filter((e) =>
+      /MugilModernView|katex|marked|renderModernStreamChunk/.test(e),
+    );
+    assertEq(rendererErrors.length, 0, `no renderer exceptions (${rendererErrors.join(' | ')})`);
+  } catch (err) {
+    if (process.env.MUGIL_SMOKE_DEBUG) {
+      const safeEval = async (expr) => {
+        try {
+          return await cdp.evaluate(expr);
+        } catch (e) {
+          return `(eval failed: ${e.message})`;
+        }
+      };
+      console.error(
+        'DEBUG modern chat HTML:',
+        await safeEval(`document.getElementById('modern-chat-stream').innerHTML.slice(0, 3000)`),
+      );
+      console.error('DEBUG console/exceptions:', JSON.stringify(diagnostics.console, null, 2));
+      console.error('DEBUG exceptions:', JSON.stringify(diagnostics.exceptions, null, 2));
+    }
+    throw err;
+  } finally {
+    cdp.close();
+    killChrome(chrome.proc, chrome.profile);
+    await server.close();
+    await engine.backend.close();
+  }
+}
+
+async function main() {
+  // Sandbox: never read the developer's real sessions or keys.
+  const sandbox = mkdtempSync(join(tmpdir(), 'mugil-smoke-env-'));
+  process.env.MUGIL_IDE_CACHE_DIR = join(sandbox, 'cache');
+  process.env.MUGIL_IDE_ENV_FILE = join(sandbox, 'user.env');
+
+  const chromePath = findChrome();
+  if (!chromePath) {
+    console.error('No Chrome found. Install Chrome or set CHROME_PATH.');
+    process.exit(2);
+  }
+  console.log(`Chrome: ${chromePath}`);
+  console.log('Smoke: Modern View + top bar (real browser)\n');
+
+  await runScenario();
+  console.log('\nAll modern-view smoke paths passed ✔');
+}
+
+main().then(
+  () => process.exit(0),
+  (err) => {
+    console.error('\nSmoke FAILED:', err.message);
+    process.exit(1);
+  },
+);

@@ -13,7 +13,8 @@ export type SkillCategory =
   | 'DevOps'
   | 'Git & Workflow'
   | 'Performance'
-  | 'Business Logic';
+  | 'Business Logic'
+  | 'Compliance';
 
 export interface GallerySkill {
   /** Unique slug identifier (lowercase, e.g. `playwright-e2e`). */

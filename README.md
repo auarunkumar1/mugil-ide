@@ -6,7 +6,7 @@
 
 [![GitHub Release](https://img.shields.io/github/v/release/auarunkumar1/mugil-ide?label=release&color=1f6feb&style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![CI](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml/badge.svg)](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml)
-[![Tests: 784 Passing](https://img.shields.io/badge/tests-784%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
+[![Tests: 804 Passing](https://img.shields.io/badge/tests-804%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platforms: Windows · macOS · Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![Node: 20 | 22](https://img.shields.io/badge/node-20%20%7C%2022-339933.svg?style=flat-square)](https://nodejs.org/)
@@ -36,6 +36,7 @@ It is designed for developers who want **cloud-model capability without cloud-on
 - [Compatibility](#compatibility)
 - [Configuration](#configuration)
 - [CLI and MCP](#cli-and-mcp)
+- [What is new in v0.6.2](#what-is-new-in-v062)
 - [What is new in v0.6.0](#what-is-new-in-v060)
 - [FAQ](#faq)
 - [Contributing](#contributing)
@@ -378,6 +379,17 @@ mugil-ide-mcp
 ```
 
 ---
+
+## What is new in v0.6.2
+
+v0.6.2 is the **Grounded Compliance & Modern View** release:
+
+- **Grounding-first advisory skills:** a new **Compliance** gallery category with `thorndyke` (medical & legal) and `e-c-g-sudarshan` (science & mathematics). Both force online-source verification, cite sources inline, refuse to invent statutes/dosages/constants, and always print their "not professional assessment or advice" disclaimer.
+- **Modern View rendering:** assistant output now renders markdown — headings, lists, **tables**, code and links — and LaTeX via offline-vendored `marked` + KaTeX. Unparseable formulas fall back to a styled box instead of raw `\frac`.
+- **Clean transcripts:** real ANSI CSI/OSC bytes are stripped, and OSC 8 terminal hyperlinks become clickable links — no more `[]8;;` artifacts.
+- **Single-line responsive top bar:** logo, metrics and Engine selector stay visible while tools, themes, zoom, session setup and kill server live in one ☰ Menu, so the header never wraps or overlaps on desktop or mobile.
+
+See [CHANGELOG.md](CHANGELOG.md) for details.
 
 ## What is new in v0.6.0
 

@@ -18,7 +18,17 @@ describe('Open Source Credits & Attributions', () => {
     const credits = getCredits(root);
     expect(credits.coreModules.length).toBeGreaterThanOrEqual(8);
     expect(credits.libraries.length).toBeGreaterThanOrEqual(3);
-    expect(credits.skills.length).toBeGreaterThanOrEqual(14);
+    expect(credits.skills.length).toBeGreaterThanOrEqual(19);
+
+    const thorndyke = credits.skills.find((s) => s.name === 'Thorndyke');
+    expect(thorndyke).toBeDefined();
+    expect(thorndyke!.license).toContain('MIT');
+    expect(thorndyke!.installed).toBe(false);
+
+    const sudarshan = credits.skills.find((s) => s.name === 'E-C-G-Sudarshan');
+    expect(sudarshan).toBeDefined();
+    expect(sudarshan!.license).toContain('MIT');
+    expect(sudarshan!.installed).toBe(false);
 
     const caveman = credits.coreModules.find((m) => m.name.includes('Caveman'));
     expect(caveman).toBeDefined();

@@ -11,6 +11,10 @@ export function getWebUiHtml(): string {
   <script src="/vendor/xterm/xterm.js"></script>
   <script src="/vendor/xterm/addon-fit.js"></script>
   <script src="/vendor/xterm/addon-web-links.js"></script>
+  <link rel="stylesheet" href="/vendor/web/katex.min.css" />
+  <script src="/vendor/web/marked.min.js"></script>
+  <script src="/vendor/web/katex.min.js"></script>
+  <script src="/vendor/web/modernView.js"></script>
   <style>
     :root {
       color-scheme: dark;
@@ -516,7 +520,22 @@ export function getWebUiHtml(): string {
       color: var(--accent);
       user-select: none;
       white-space: nowrap;
-      flex-shrink: 0;
+      flex-shrink: 1;
+      min-width: 0;
+      overflow: hidden;
+    }
+    .logo-container > span:first-child {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .logo-badge,
+    .version-badge,
+    .update-badge,
+    #logo-model-sub {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .shimmer-logo {
       background: linear-gradient(
@@ -593,15 +612,19 @@ export function getWebUiHtml(): string {
       align-items: center;
       gap: 6px;
       flex-shrink: 0;
-    }
-    .zoom-controls {
-      flex-shrink: 0;
+      margin-left: auto;
     }
     .ribbon-btn-secondary {
       white-space: nowrap;
     }
     @media (max-width: 1400px) {
       .ribbon-btn-text {
+        display: none !important;
+      }
+      /* Session Setup and Kill Server also live in the ☰ Menu; drop the
+         duplicate ribbon buttons before the row has to wrap. */
+      button[onclick="openSessionSetupModal()"],
+      #kill-server-btn {
         display: none !important;
       }
     }
@@ -611,7 +634,9 @@ export function getWebUiHtml(): string {
       }
     }
     @media (max-width: 990px) {
-      .metric-pill#session-spent {
+      #session-spent,
+      #session-ledger,
+      .metric-pill-merged .metric-sep {
         display: none !important;
       }
     }
@@ -642,6 +667,116 @@ export function getWebUiHtml(): string {
       font-size: calc(11.5px * var(--font-scale));
       font-weight: 600;
       white-space: nowrap;
+    }
+    /* One compact pill: savings · spend · last-turn ledger (popover details). */
+    .metric-pill.metric-pill-merged {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 420px;
+      overflow: hidden;
+    }
+    .metric-pill.metric-pill-merged .metric-sep {
+      opacity: 0.45;
+      font-weight: 400;
+    }
+    .metric-pill.metric-pill-merged #session-ledger {
+      color: var(--text-dim);
+      font-weight: 500;
+      font-size: calc(10.5px * var(--font-scale));
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 190px;
+    }
+
+    /* Modern View: markdown + KaTeX, themed through existing CSS variables. */
+    .md-body {
+      white-space: normal;
+    }
+    .md-body > *:first-child { margin-top: 0; }
+    .md-body > *:last-child { margin-bottom: 0; }
+    .md-body h1, .md-body h2, .md-body h3, .md-body h4 {
+      color: var(--text);
+      line-height: 1.3;
+      margin: 0.7em 0 0.35em 0;
+      font-weight: 700;
+    }
+    .md-body h1 { font-size: calc(16px * var(--font-scale)); }
+    .md-body h2 { font-size: calc(15px * var(--font-scale)); }
+    .md-body h3 { font-size: calc(13.5px * var(--font-scale)); }
+    .md-body p { margin: 0.45em 0; }
+    .md-body strong { color: var(--text); font-weight: 700; }
+    .md-body em { color: var(--text); }
+    .md-body a { color: var(--accent); text-decoration: none; }
+    .md-body a:hover { text-decoration: underline; }
+    .md-body ul, .md-body ol { margin: 0.45em 0; padding-left: 1.4em; }
+    .md-body li { margin: 0.18em 0; }
+    .md-body blockquote {
+      margin: 0.5em 0;
+      padding: 2px 10px;
+      border-left: 3px solid var(--border);
+      color: var(--text-dim);
+    }
+    .md-body code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+      background: var(--panel-bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 4px;
+    }
+    .md-body pre {
+      margin: 0.55em 0;
+      padding: 8px 10px;
+      background: var(--panel-bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow-x: auto;
+    }
+    .md-body pre code {
+      background: none;
+      border: none;
+      padding: 0;
+      font-size: calc(11.5px * var(--font-scale));
+    }
+    .md-body hr { border: none; border-top: 1px solid var(--border); margin: 0.8em 0; }
+    .md-body table {
+      border-collapse: collapse;
+      margin: 0.6em 0;
+      display: block;
+      width: max-content;
+      max-width: 100%;
+      overflow-x: auto;
+    }
+    .md-body th, .md-body td {
+      border: 1px solid var(--border);
+      padding: 4px 9px;
+      text-align: left;
+      vertical-align: top;
+    }
+    .md-body thead th {
+      background: var(--panel-bg);
+      color: var(--text);
+      font-weight: 700;
+    }
+    .md-body tbody tr:nth-child(even) {
+      background: color-mix(in srgb, var(--panel-bg) 55%, transparent);
+    }
+    .md-body .katex { color: inherit; }
+    .md-body .katex-display {
+      margin: 0.55em 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding: 2px 0;
+    }
+    .md-body .math-fallback {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: var(--panel-bg);
+      border: 1px solid var(--border);
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: var(--yellow);
+      word-break: break-word;
     }
 
     /* Header Collapsible Menu Dropdown */
@@ -1078,13 +1213,32 @@ export function getWebUiHtml(): string {
         gap: 4px !important;
       }
       .logo-badge, .version-badge, .update-badge, #logo-model-sub,
-      .zoom-controls, #token-savings, #session-spent,
-      .header-credits-bar,
-      #stream-session-btn,
-      button[onclick="openImageGenModal()"],
-      button[onclick="openSessionSetupModal()"],
-      #kill-server-btn {
+      #metrics-pill, #session-ledger {
         display: none !important;
+      }
+      #header-engine-btn {
+        max-width: 46vw !important;
+        overflow: hidden !important;
+      }
+      #header-engine-model {
+        max-width: 96px !important;
+        display: inline-block !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+      }
+      @media (max-width: 560px) {
+        #header-engine-model,
+        #header-engine-sep {
+          display: none !important;
+        }
+      }
+      .menu-dropdown-content {
+        max-height: calc(100vh - 56px);
+        overflow-y: auto;
+      }
+      #header-engine-dropdown {
+        min-width: 0 !important;
+        width: min(340px, calc(100vw - 16px)) !important;
       }
       .controls {
         gap: 6px !important;
@@ -1805,7 +1959,7 @@ export function getWebUiHtml(): string {
   <header>
     <div style="display:flex; justify-content:space-between; align-items:center; width:100%; gap:10px;">
       <div class="logo-container" style="min-width:0; flex-shrink:1;">
-        <span style="flex-shrink:0;">☁️ <span class="shimmer-logo">MUGIL IDE</span></span>
+        <span>☁️ <span class="shimmer-logo">MUGIL IDE</span></span>
         <span class="logo-badge" style="flex-shrink:0;">TOKEN EFFICIENT</span>
         <a class="version-badge" id="app-version" href="https://github.com/auarunkumar1/mugil-ide/releases/tag/v${VERSION}" target="_blank" rel="noopener noreferrer" title="Mugil IDE version ${VERSION} — view release notes" style="flex-shrink:0;">v${VERSION}</a>
         <a class="update-badge" id="version-update" href="#" target="_blank" rel="noopener noreferrer" title="" aria-label="Update available">⬆ update</a>
@@ -1813,10 +1967,16 @@ export function getWebUiHtml(): string {
       </div>
 
     <div class="controls">
-      <!-- Direct ribbon metrics -->
+      <!-- Direct ribbon metrics: one compact pill (savings · spend · ledger) -->
       <div style="position:relative; display:inline-block;">
-        <span class="metric-pill" id="token-savings" onclick="toggleSavingsPopover(event)" style="cursor:pointer;" title="Click for token savings breakdown">Savings: ~0%</span>
-        <div id="savings-popover" style="display:none; position:absolute; top:calc(100% + 6px); right:0; width:280px; background:var(--card-bg, #161b22); border:1px solid var(--border, #30363d); border-radius:6px; padding:10px 12px; box-shadow:0 8px 24px rgba(0,0,0,0.5); z-index:1000; font-size:11px; line-height:1.5;">
+        <span class="metric-pill metric-pill-merged" id="metrics-pill" onclick="toggleSavingsPopover(event)" style="cursor:pointer;" title="Token savings & session spend — click for the breakdown">
+          <span id="token-savings">Savings: ~0%</span>
+          <span class="metric-sep">·</span>
+          <span id="session-spent" style="color:var(--green);">Est. Spent: $0.0000</span>
+          <span class="metric-sep">·</span>
+          <span id="session-ledger" style="display:none;" title="Last turn token and billing ledger"></span>
+        </span>
+        <div id="savings-popover" style="display:none; position:absolute; top:calc(100% + 6px); right:0; width:300px; background:var(--card-bg, #161b22); border:1px solid var(--border, #30363d); border-radius:6px; padding:10px 12px; box-shadow:0 8px 24px rgba(0,0,0,0.5); z-index:1000; font-size:11px; line-height:1.5;">
           <div style="font-weight:600; color:var(--text, #c9d1d9); margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;">
             <span>Token Savings Breakdown</span>
             <span id="savings-popover-total" style="color:var(--green, #3fb950); font-weight:bold;">0 tok</span>
@@ -1847,63 +2007,19 @@ export function getWebUiHtml(): string {
               <span id="sp-hybridrecon" style="color:var(--accent, #58a6ff); font-family:monospace;">0 tok</span>
             </div>
           </div>
+          <div style="margin-top:8px; padding-top:6px; border-top:1px solid var(--border, #30363d); display:flex; flex-direction:column; gap:4px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span>💰 <b>Est. Spent</b> (session):</span>
+              <span id="popover-spent" style="color:var(--green, #3fb950); font-family:monospace;">$0.0000</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <span>📒 <b>Last Turn</b>:</span>
+              <span id="popover-ledger" style="color:var(--text-dim, #8b949e); font-family:monospace; font-size:10px; text-align:right; word-break:break-word;">—</span>
+            </div>
+          </div>
           <div style="margin-top:8px; padding-top:6px; border-top:1px solid var(--border, #30363d); color:var(--text-dim, #8b949e); font-size:10px;">
             Real compressed: <span id="sp-real" style="color:var(--text, #c9d1d9);">0 tok</span> · Overall efficiency: <span id="sp-rate" style="color:var(--green, #3fb950); font-weight:bold;">~0%</span>
           </div>
-        </div>
-      </div>
-      <span class="metric-pill" id="session-spent" style="color:var(--green); border-color:#23863644;">Est. Spent: $0.0000</span>
-      <span class="metric-pill" id="session-ledger" style="display:none; color:var(--text-dim);" title="Last turn token and billing ledger"></span>
-
-      <!-- Zoom controls directly on ribbon -->
-      <div class="zoom-controls" style="display:flex; align-items:center; background:var(--card-bg); border:1px solid var(--border); border-radius:4px; overflow:hidden;" title="Adjust text & terminal zoom size">
-        <button class="btn" style="border:none; border-radius:0; padding:3px 7px; font-weight:bold; font-size:11px;" onclick="changeZoom(-0.1)" title="Zoom Out (Ctrl -)">A−</button>
-        <span id="zoom-label" style="font-size:11px; color:var(--text-dim); padding:0 4px; min-width:36px; text-align:center; user-select:none;">100%</span>
-        <button class="btn" style="border:none; border-radius:0; padding:3px 7px; font-weight:bold; font-size:11px;" onclick="changeZoom(0.1)" title="Zoom In (Ctrl +)">A+</button>
-      </div>
-
-      <!-- Image & Media Generator -->
-      <button class="btn ribbon-btn-secondary" onclick="openImageGenModal()" title="Generate AI images & visual assets">
-        <span>🖼️</span><span class="ribbon-btn-text" style="margin-left:2px;">Generate Image</span>
-      </button>
-
-      <!-- Stream to Network Device via Secret Link & QR -->
-      <button class="btn ribbon-btn-secondary" id="stream-session-btn" onclick="openRemoteStreamModal()" title="Stream session to phone / tablet / network device via QR code & secret link">
-        <span>📱</span><span class="ribbon-btn-text" style="margin-left:2px;">Stream</span>
-      </button>
-
-      <!-- GGUF Models Manager -->
-      <button class="btn ribbon-btn-secondary" id="header-btn-manage-gguf" onclick="openGgufManagerModal()" title="Manage downloaded GGUF models: download laptop-friendly models (1.5B/3B), delete unused weights, and view storage">
-        <span>📦</span><span class="ribbon-btn-text" style="margin-left:2px;">Local GGUF</span>
-      </button>
-
-      <!-- Theme Selector Dropdown -->
-      <div class="menu-dropdown">
-        <button class="btn" onclick="toggleThemeDropdown(event)" id="header-theme-btn" title="Switch Theme (GitHub Dark, Day / White, CRT Retro, Nordic, OLED, Dracula, Cyberpunk)">
-          <span>🎨 Theme</span> ▾
-        </button>
-        <div class="menu-dropdown-content" id="header-theme-dropdown">
-          <button class="menu-item-btn" onclick="closeThemeDropdown(); setTheme('github-dark');">
-            <span style="width:10px;height:10px;border-radius:50%;background:#58a6ff;display:inline-block;"></span> GitHub Dark
-          </button>
-          <button class="menu-item-btn" onclick="closeThemeDropdown(); setTheme('day');">
-            <span style="width:10px;height:10px;border-radius:50%;background:#ffffff;border:1px solid #d0d7de;display:inline-block;"></span> ☀️ Day / White (Light)
-          </button>
-          <button class="menu-item-btn" onclick="closeThemeDropdown(); setTheme('crt');">
-            <span style="width:10px;height:10px;border-radius:50%;background:#33ff33;box-shadow:0 0 4px #33ff33;display:inline-block;"></span> 📺 CRT Retro (Phosphor)
-          </button>
-          <button class="menu-item-btn" onclick="closeThemeDropdown(); setTheme('nord');">
-            <span style="width:10px;height:10px;border-radius:50%;background:#88c0d0;display:inline-block;"></span> Nordic (Nord)
-          </button>
-          <button class="menu-item-btn" onclick="closeThemeDropdown(); setTheme('oled');">
-            <span style="width:10px;height:10px;border-radius:50%;background:#000000;border:1px solid #333;display:inline-block;"></span> OLED Dark (True Black)
-          </button>
-          <button class="menu-item-btn" onclick="closeThemeDropdown(); setTheme('dracula');">
-            <span style="width:10px;height:10px;border-radius:50%;background:#bd93f9;display:inline-block;"></span> Dracula
-          </button>
-          <button class="menu-item-btn" onclick="closeThemeDropdown(); setTheme('cyberpunk');">
-            <span style="width:10px;height:10px;border-radius:50%;background:#ff007f;display:inline-block;"></span> Cyberpunk Neon
-          </button>
         </div>
       </div>
 
@@ -1912,7 +2028,7 @@ export function getWebUiHtml(): string {
         <button class="btn" onclick="toggleEngineDropdown(event)" id="header-engine-btn" title="AI Engine & Topology: Configure Local, Cloud, and Hybrid Execution" style="font-size:11.5px; padding:4px 10px; display:flex; align-items:center; gap:6px; white-space:nowrap; border-color:rgba(88,166,255,0.3); background:rgba(88,166,255,0.06);">
           <span id="header-engine-icon" style="font-size:13px;">⚡</span>
           <span id="header-engine-topo" style="font-weight:600;">Auto</span>
-          <span style="color:var(--border); margin:0 1px;">|</span>
+          <span id="header-engine-sep" style="color:var(--border); margin:0 1px;">|</span>
           <span id="header-engine-model" style="color:var(--accent); max-width:200px; overflow:hidden; text-overflow:ellipsis;">Detecting...</span>
           <span style="font-size:9px; opacity:0.7;">▾</span>
         </button>
@@ -1990,17 +2106,7 @@ export function getWebUiHtml(): string {
         </select>
       </div>
 
-      <!-- Main Action: Session Setup -->
-      <button class="btn btn-primary" onclick="openSessionSetupModal()" title="Configure session budgets, limits & turbo mode">
-        <span>🚀 Session Setup</span>
-      </button>
-
-      <!-- Stop the backend process entirely (closes the terminal session too) -->
-      <button class="btn btn-kill" id="kill-server-btn" onclick="openKillServerModal()" title="Stop the Mugil IDE server process">
-        <span aria-hidden="true">⚠</span> Kill Server
-      </button>
-
-      <!-- Collapsible Menu for remaining controls -->
+      <!-- Collapsible Menu: most ribbon actions live here to keep one clean line -->
       <div class="menu-dropdown">
         <button class="btn" onclick="toggleMenuDropdown(event)" id="header-menu-btn" title="Tools & Options Menu">
           <span>☰ Menu</span> ▾
@@ -2009,6 +2115,52 @@ export function getWebUiHtml(): string {
           <button class="menu-item-btn" onclick="closeMenuDropdown(); openModelModal();">
             <span>🤖 Switch Model</span> (<span id="header-active-model" style="color:var(--accent);">Detecting...</span>)
           </button>
+          <div class="menu-divider"></div>
+          <button class="menu-item-btn" id="header-btn-image-gen" onclick="closeMenuDropdown(); openImageGenModal();">
+            <span>🖼️ Generate Image</span>
+          </button>
+          <button class="menu-item-btn" id="stream-session-btn" onclick="closeMenuDropdown(); openRemoteStreamModal();">
+            <span>📱 Stream Session (QR Code)</span>
+          </button>
+          <button class="menu-item-btn" id="header-btn-manage-gguf" onclick="closeMenuDropdown(); openGgufManagerModal();">
+            <span>📦 Local GGUF Models</span>
+          </button>
+          <div class="menu-divider"></div>
+          <button class="menu-item-btn" onclick="toggleMenuThemeSection();" title="Choose a UI theme">
+            <span>🎨 Theme: <b id="menu-theme-name" style="color:var(--accent);">GitHub Dark</b> ▸</span>
+          </button>
+          <div id="menu-theme-list" style="display:none; flex-direction:column; gap:2px; padding:2px 0 2px 10px;">
+            <button class="menu-item-btn" onclick="closeMenuDropdown(); setTheme('github-dark');">
+              <span style="width:10px;height:10px;border-radius:50%;background:#58a6ff;display:inline-block;"></span> GitHub Dark
+            </button>
+            <button class="menu-item-btn" onclick="closeMenuDropdown(); setTheme('day');">
+              <span style="width:10px;height:10px;border-radius:50%;background:#ffffff;border:1px solid #d0d7de;display:inline-block;"></span> ☀️ Day / White (Light)
+            </button>
+            <button class="menu-item-btn" onclick="closeMenuDropdown(); setTheme('crt');">
+              <span style="width:10px;height:10px;border-radius:50%;background:#33ff33;box-shadow:0 0 4px #33ff33;display:inline-block;"></span> 📺 CRT Retro (Phosphor)
+            </button>
+            <button class="menu-item-btn" onclick="closeMenuDropdown(); setTheme('nord');">
+              <span style="width:10px;height:10px;border-radius:50%;background:#88c0d0;display:inline-block;"></span> Nordic (Nord)
+            </button>
+            <button class="menu-item-btn" onclick="closeMenuDropdown(); setTheme('oled');">
+              <span style="width:10px;height:10px;border-radius:50%;background:#000000;border:1px solid #333;display:inline-block;"></span> OLED Dark (True Black)
+            </button>
+            <button class="menu-item-btn" onclick="closeMenuDropdown(); setTheme('dracula');">
+              <span style="width:10px;height:10px;border-radius:50%;background:#bd93f9;display:inline-block;"></span> Dracula
+            </button>
+            <button class="menu-item-btn" onclick="closeMenuDropdown(); setTheme('cyberpunk');">
+              <span style="width:10px;height:10px;border-radius:50%;background:#ff007f;display:inline-block;"></span> Cyberpunk Neon
+            </button>
+          </div>
+          <div class="menu-zoom-row" style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 8px;">
+            <span style="font-size:11px; color:var(--text-dim);">🔍 Zoom</span>
+            <div style="display:flex; align-items:center; gap:4px;">
+              <button class="btn" style="padding:2px 8px; font-size:11px;" onclick="changeZoom(-0.1)" title="Zoom Out (Ctrl -)">A−</button>
+              <span id="zoom-label" style="font-size:11px; color:var(--text-dim); min-width:38px; text-align:center; user-select:none;">100%</span>
+              <button class="btn" style="padding:2px 8px; font-size:11px;" onclick="changeZoom(0.1)" title="Zoom In (Ctrl +)">A+</button>
+            </div>
+          </div>
+          <div class="menu-divider"></div>
           <button class="menu-item-btn" id="turbo-toggle" onclick="closeMenuDropdown(); toggleTurboMode();">
             <span id="turbo-icon">⚡</span> <span id="turbo-label">Turbo Mode: Off</span>
           </button>
@@ -2024,12 +2176,6 @@ export function getWebUiHtml(): string {
           </button>
           <button class="menu-item-btn" onclick="closeMenuDropdown(); openWelcomeModal();">
             <span>📦 Built-in Local AI (llama.cpp)</span>
-          </button>
-          <button class="menu-item-btn" onclick="closeMenuDropdown(); openRemoteStreamModal();">
-            <span>📱 Stream Session (QR Code)</span>
-          </button>
-          <button class="menu-item-btn" onclick="closeMenuDropdown(); openImageGenModal();">
-            <span>🖼️ Generate Image</span>
           </button>
           <button class="menu-item-btn" onclick="closeMenuDropdown(); openExtensionsModal();">
             <span>🧩 Pluggable Extensions & Skills</span>
@@ -2057,23 +2203,12 @@ export function getWebUiHtml(): string {
             <span>🧹 Clear Screen</span>
           </button>
           <div class="menu-divider"></div>
-          <button class="menu-item-btn" onclick="closeMenuDropdown(); openKillServerModal();" style="color:var(--red);">
-            <span>⚠ Kill Server</span>
+          <button class="menu-item-btn" id="kill-server-btn" onclick="closeMenuDropdown(); openKillServerModal();" style="color:var(--red);" title="Stop the Mugil IDE server process">
+            <span aria-hidden="true">⚠</span> Kill Server
           </button>
         </div>
       </div>
     </div>
-    </div>
-
-    <div class="header-credits-bar" style="font-size:10px; color:var(--text-dim); display:flex; gap:6px; align-items:center; white-space:nowrap; overflow-x:auto; padding-top:2px; border-top:1px solid #21262d44; width:100%;">
-      <span style="font-weight:600; color:var(--text);">Credited:</span>
-      <a href="https://github.com/JuliusBrussee/caveman" target="_blank" style="color:var(--accent); text-decoration:none;">Caveman</a> ·
-      <a href="https://github.com/rtk-ai/rtk" target="_blank" style="color:var(--accent); text-decoration:none;">RTK</a> ·
-      <a href="https://github.com/DietrichGebert/ponytail" target="_blank" style="color:var(--accent); text-decoration:none;">Ponytail</a> ·
-      <a href="https://github.com/conorbronsdon/avoid-ai-writing" target="_blank" style="color:var(--accent); text-decoration:none;">De-AI</a> ·
-      <a href="https://github.com/guillaumemeyer/watermarks-remover" target="_blank" style="color:var(--accent); text-decoration:none;">Watermarks</a> ·
-      <a href="https://github.com/colbymchenry/codegraph" target="_blank" style="color:var(--accent); text-decoration:none;">CodeGraph</a> ·
-      <a href="https://github.com/sst/opencode" target="_blank" style="color:var(--accent); text-decoration:none;">OpenCode</a>
     </div>
   </header>
 
@@ -3040,6 +3175,7 @@ export function getWebUiHtml(): string {
             <button class="btn" id="cat-git" onclick="switchGalleryCategory('Git & Workflow')" style="font-size:10px; padding:2px 8px; border-radius:12px;">Git & Workflow</button>
             <button class="btn" id="cat-performance" onclick="switchGalleryCategory('Performance')" style="font-size:10px; padding:2px 8px; border-radius:12px;">Performance</button>
             <button class="btn" id="cat-business" onclick="switchGalleryCategory('Business Logic')" style="font-size:10px; padding:2px 8px; border-radius:12px;">Business Logic</button>
+            <button class="btn" id="cat-compliance" onclick="switchGalleryCategory('Compliance')" style="font-size:10px; padding:2px 8px; border-radius:12px;">Compliance</button>
           </div>
           <div id="gallery-list" style="display:flex; flex-direction:column; gap:10px; max-height:50vh; overflow-y:auto;">
             <div style="color:var(--text-dim); font-size:11.5px; padding:12px;">Loading gallery…</div>
@@ -3531,26 +3667,14 @@ export function getWebUiHtml(): string {
       const cursorColor = name === 'day' ? '#0969da' : (name === 'crt' ? '#33ff33' : '#3fb950');
       if (agentTerm && agentTerm.options) agentTerm.options.theme = { ...palette };
       if (ptyTerm && ptyTerm.options) ptyTerm.options.theme = { ...palette, cursor: cursorColor };
-      closeThemeDropdown();
-    }
-
-    function toggleThemeDropdown(e) {
-      if (e) e.stopPropagation();
+      const themeLabel = document.getElementById('menu-theme-name');
+      if (themeLabel) themeLabel.textContent = THEMES[name].name;
       closeMenuDropdown();
-      closeEngineDropdown();
-      const dd = document.getElementById('header-theme-dropdown');
-      if (dd) dd.classList.toggle('show');
-    }
-
-    function closeThemeDropdown() {
-      const dd = document.getElementById('header-theme-dropdown');
-      if (dd) dd.classList.remove('show');
     }
 
     function toggleEngineDropdown(e) {
       if (e) e.stopPropagation();
       closeMenuDropdown();
-      closeThemeDropdown();
       const dd = document.getElementById('header-engine-dropdown');
       if (dd) dd.classList.toggle('show');
     }
@@ -3619,23 +3743,30 @@ export function getWebUiHtml(): string {
       if (!currentAssistantBubble) {
         currentAssistantBubble = document.createElement('div');
         currentAssistantBubble.className = 'chat-bubble assistant';
+        currentAssistantBubble._rawMarkdown = '';
         const isLoc = currentIsLocalEngine;
         const engineBadge = isLoc
           ? '<span style="font-size:10px; background:rgba(63,185,80,0.15); color:var(--green); border:1px solid rgba(63,185,80,0.3); border-radius:10px; padding:1px 6px; margin-left:6px; font-weight:600;">💻 Local Engine</span>'
           : '<span style="font-size:10px; background:rgba(88,166,255,0.15); color:var(--accent); border:1px solid rgba(88,166,255,0.3); border-radius:10px; padding:1px 6px; margin-left:6px; font-weight:600;">☁️ Online Cloud</span>';
-        currentAssistantBubble.innerHTML = '<div class="chat-bubble-header" style="display:flex; align-items:center; justify-content:space-between;"><div><span>🤖 Assistant</span>' + engineBadge + '</div><span style="font-size:10px; color:var(--text-dim);">' + escapeHtml(activeModelId || '') + '</span></div><div class="chat-bubble-content"></div>';
+        currentAssistantBubble.innerHTML = '<div class="chat-bubble-header" style="display:flex; align-items:center; justify-content:space-between;"><div><span>🤖 Assistant</span>' + engineBadge + '</div><span style="font-size:10px; color:var(--text-dim);">' + escapeHtml(activeModelId || '') + '</span></div><div class="chat-bubble-content md-body"></div>';
         modernChat.appendChild(currentAssistantBubble);
       }
       const contentEl = currentAssistantBubble.querySelector('.chat-bubble-content');
       if (contentEl) {
-        contentEl.textContent += text;
+        currentAssistantBubble._rawMarkdown += text;
+        if (typeof MugilModernView !== 'undefined') {
+          contentEl.innerHTML = MugilModernView.render(currentAssistantBubble._rawMarkdown);
+        } else {
+          // Fail open: plain escaped text when the vendored renderer is absent.
+          contentEl.textContent = currentAssistantBubble._rawMarkdown;
+        }
       }
       scrollModernToBottom();
     }
 
     function renderModernStreamChunk(rawChunk) {
       if (!rawChunk) return;
-      const clean = rawChunk.replace(/\\x1b\\[[0-9;]*[a-zA-Z]/g, '');
+      const clean = (typeof MugilModernView !== 'undefined' ? MugilModernView.sanitizeAnsi(rawChunk) : rawChunk).replace(/\\x1b\\[[0-9;]*[a-zA-Z]/g, '');
       const modernChat = document.getElementById('modern-chat-stream');
       const thinkingContainer = document.getElementById('thinking-container');
       const thinkingBody = document.getElementById('thinking-body');
@@ -4727,6 +4858,8 @@ export function getWebUiHtml(): string {
               const costText = 'Est. Spent: $' + cost.toFixed(4);
               const headerSpent = document.getElementById('session-spent');
               if (headerSpent) headerSpent.textContent = costText;
+              const popoverSpent = document.getElementById('popover-spent');
+              if (popoverSpent) popoverSpent.textContent = '$' + cost.toFixed(4);
               const statusSpent = document.getElementById('status-spent');
               if (statusSpent) statusSpent.textContent = costText;
 
@@ -4753,9 +4886,13 @@ export function getWebUiHtml(): string {
                   ledgerEl.textContent = ledgerText;
                   ledgerEl.style.display = '';
                 }
+                const popoverLedger = document.getElementById('popover-ledger');
+                if (popoverLedger) popoverLedger.textContent = ledgerText;
                 if (statusLedger) statusLedger.textContent = ledgerText;
               } else {
                 if (ledgerEl) ledgerEl.style.display = 'none';
+                const popoverLedger = document.getElementById('popover-ledger');
+                if (popoverLedger) popoverLedger.textContent = '—';
                 if (statusLedger) statusLedger.textContent = '';
               }
 
@@ -4816,10 +4953,15 @@ export function getWebUiHtml(): string {
 
     function toggleMenuDropdown(e) {
       if (e) e.stopPropagation();
-      closeThemeDropdown();
       closeEngineDropdown();
       const dd = document.getElementById('header-menu-dropdown');
       if (dd) dd.classList.toggle('show');
+    }
+
+    function toggleMenuThemeSection() {
+      const list = document.getElementById('menu-theme-list');
+      if (!list) return;
+      list.style.display = list.style.display === 'none' || !list.style.display ? 'flex' : 'none';
     }
 
     function closeMenuDropdown() {
@@ -4841,13 +4983,6 @@ export function getWebUiHtml(): string {
           dd.classList.remove('show');
         }
       }
-      const tdd = document.getElementById('header-theme-dropdown');
-      const tbtn = document.getElementById('header-theme-btn');
-      if (tdd && tdd.classList.contains('show')) {
-        if (!tdd.contains(e.target) && e.target !== tbtn && !tbtn.contains(e.target)) {
-          tdd.classList.remove('show');
-        }
-      }
       const edd = document.getElementById('header-engine-dropdown');
       const ebtn = document.getElementById('header-engine-btn');
       if (edd && edd.classList.contains('show')) {
@@ -4856,7 +4991,7 @@ export function getWebUiHtml(): string {
         }
       }
       const spPop = document.getElementById('savings-popover');
-      const spPill = document.getElementById('token-savings');
+      const spPill = document.getElementById('metrics-pill');
       if (spPop && spPop.style.display === 'block') {
         if (!spPop.contains(e.target) && e.target !== spPill && !spPill.contains(e.target)) {
           spPop.style.display = 'none';
@@ -4867,11 +5002,9 @@ export function getWebUiHtml(): string {
     document.addEventListener('click', closeAllDropdowns);
     document.addEventListener('pointerdown', (e) => {
       const dd = document.getElementById('header-menu-dropdown');
-      const tdd = document.getElementById('header-theme-dropdown');
       const edd = document.getElementById('header-engine-dropdown');
       const spPop = document.getElementById('savings-popover');
       const hasOpen = (dd && dd.classList.contains('show')) ||
-                      (tdd && tdd.classList.contains('show')) ||
                       (edd && edd.classList.contains('show')) ||
                       (spPop && spPop.style.display === 'block');
       if (hasOpen) {

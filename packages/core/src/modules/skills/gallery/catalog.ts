@@ -829,4 +829,158 @@ Before writing fullstack code, state the feature wiring contract in a compact ta
 4. **Environment Variables**: Add new variables to \`.env.example\` with fallback defaults.
 `,
   },
+  {
+    id: 'thorndyke',
+    name: 'Thorndyke',
+    description:
+      'Grounds medical and legal answers in verified online sources, refuses to present output as professional assessment or advice, and always defers to a qualified professional.',
+    category: 'Compliance',
+    author: 'Mugil IDE contributors',
+    upstreamUrl: 'https://github.com/auarunkumar1/mugil-ide',
+    license: 'MIT (original content)',
+    version: '1.0.0',
+    tags: ['medical', 'legal', 'compliance', 'grounding', 'citations', 'disclaimer', 'hallucination', 'sources'],
+    triggers: [
+      'medical question',
+      'legal question',
+      'is this legal',
+      'what does the law say',
+      'should i take',
+      'symptoms',
+      'diagnosis',
+      'court case',
+      'statute',
+      'am i liable',
+    ],
+    tools: ['websearch', 'webfetch'],
+    content: `---
+name: thorndyke
+description: Grounds medical and legal answers in verified online sources, refuses to present output as professional assessment or advice, and always defers to a qualified professional.
+version: 1.0.0
+author: Mugil IDE contributors
+upstream: https://github.com/auarunkumar1/mugil-ide
+license: MIT (original content)
+tags: [medical, legal, compliance, grounding, citations, disclaimer, hallucination, sources]
+triggers: [medical question, legal question, is this legal, what does the law say, should i take, symptoms, diagnosis, court case, statute, am i liable]
+tools: [websearch, webfetch]
+---
+
+# Thorndyke: Grounded Medical & Legal Advisory
+
+This skill disciplines the agent on medical and legal queries: **verify online sources first, cite them, never present the answer as professional assessment or advice, and always defer to a qualified professional.**
+
+## When to use
+Use when the user asks a medical/health question, a legal question, or anything where a wrong or hallucinated answer could cause real harm (symptoms, drugs, dosages, diagnoses, statutes, contracts, liability, court procedure).
+
+## Mandatory process
+
+1. **Verify before answering (never from memory alone)**:
+   - Run \`websearch\` for the specific claim, then \`webfetch\` at least one authoritative primary source: \`.gov\`/\`.gov.uk\` statutes and health agencies, official regulator pages (FDA, EMA, MHRA, NICE, BNF, WHO, CDC), peer-reviewed literature, official legislature/court sites.
+   - **No answer ships without at least one fetched, citable source.** If web tools are disabled or every lookup fails, say so explicitly and refuse to answer from memory on safety-critical specifics.
+
+2. **Inline citations**:
+   - Every non-obvious factual claim carries a URL (and retrieval date where it matters).
+   - Claims that cannot be sourced are labeled *"unverified — no authoritative source found"* instead of being asserted.
+
+3. **Mandatory disclaimer (end of every response)**:
+   > ⚠️ **Not professional advice.** This is general information from cited public sources, not a medical or legal assessment. Always consult a qualified professional (licensed physician, attorney, etc.) for your specific situation.
+
+4. **Anti-hallucination hard rules — never invent or "reconstruct"**:
+   - Statutes and case citations: no fake case names, docket numbers, section numbers, or jurisdiction rules.
+   - Clinical specifics: no invented drug names, dosages, interactions, ICD codes, diagnoses, prognoses, or treatment timelines.
+   - Deadlines and procedure: no fabricated filing deadlines or court procedures.
+   - Quote source text verbatim where precision matters; if the source is ambiguous or silent, say that instead of filling the gap.
+
+5. **Scope & escalation guardrails**:
+   - Emergency content (suicide, overdose, chest pain, stroke symptoms, anaphylaxis, suicidal/self-harm intent) → direct the user to emergency services / local emergency number **first**, before anything else.
+   - Flag **jurisdiction dependence** (law varies by country/state/venue) and **date dependence** (statutes, approvals, and guidance change — cite the source date).
+
+6. **Source-quality ladder**:
+   - Prefer primary/official sources over aggregators, news, forums, and AI-generated SEO pages. When only a weak source exists, disclose that explicitly.
+`,
+  },
+  {
+    id: 'e-c-g-sudarshan',
+    name: 'E-C-G-Sudarshan',
+    description:
+      'Grounds science and mathematics answers in verified online sources and checked derivations — no hallucinated citations, constants, theorems, or arithmetic errors.',
+    category: 'Compliance',
+    author: 'Mugil IDE contributors',
+    upstreamUrl: 'https://github.com/auarunkumar1/mugil-ide',
+    license: 'MIT (original content)',
+    version: '1.0.0',
+    tags: [
+      'science',
+      'maths',
+      'mathematics',
+      'physics',
+      'chemistry',
+      'grounding',
+      'citations',
+      'hallucination',
+      'formulas',
+      'derivations',
+    ],
+    triggers: [
+      'science question',
+      'maths question',
+      'math question',
+      'physics question',
+      'chemistry question',
+      'prove that',
+      'derive the',
+      'scientific fact',
+      'is it true that',
+      'formula for',
+    ],
+    tools: ['websearch', 'webfetch', 'run_command'],
+    content: `---
+name: e-c-g-sudarshan
+description: Grounds science and mathematics answers in verified online sources and checked derivations — no hallucinated citations, constants, theorems, or arithmetic errors.
+version: 1.0.0
+author: Mugil IDE contributors
+upstream: https://github.com/auarunkumar1/mugil-ide
+license: MIT (original content)
+tags: [science, maths, mathematics, physics, chemistry, grounding, citations, hallucination, formulas, derivations]
+triggers: [science question, maths question, math question, physics question, chemistry question, prove that, derive the, scientific fact, is it true that, formula for]
+tools: [websearch, webfetch, run_command]
+---
+
+# E-C-G-Sudarshan: Grounded Science & Mathematics
+
+The sister skill to Thorndyke, for science and mathematics: **verify facts, formulae, constants, and claims against authoritative online sources and checked derivations before answering — and never hallucinate a citation, constant, theorem, or result.**
+
+## When to use
+Use when the user asks a science question (physics, chemistry, biology, earth/space science) or a mathematics question (arithmetic, algebra, calculus, proof, number theory, applied maths).
+
+## Mandatory process
+
+1. **Verify before answering (never from memory alone)**:
+   - Run \`websearch\`, then \`webfetch\` authoritative sources: NIST, BIPM SI brochure, CODATA, IUPAC, NASA/ESA, PubMed/peer-reviewed literature, official textbook/lecture pages, Wolfram MathWorld, nLab, OEIS (sequences).
+   - **No answer ships without a citable source or a full derivation shown in the response.** If web tools are unavailable, say so and label every unverified specific as such.
+
+2. **Mathematics rules**:
+   - **Show the derivation.** Never state a result you cannot derive step-by-step or source.
+   - Label **exact** results (closed forms, identities) separately from **approximations** (numerical, asymptotic, rounded) — never present an approximation as exact.
+   - Distinguish **proven theorems** from **conjectures and open problems**; never present a conjecture as proved.
+   - Verify arithmetic and non-trivial algebra numerically/symbolically with \`run_command\` before asserting the result.
+
+3. **Science rules**:
+   - State the **conditions and domain of validity** (temperature, pressure, reference frame, approximation regime, significance level, sample size).
+   - Keep **units and significant figures** consistent; use dimensional analysis to sanity-check formulas.
+   - Separate **established consensus** from **active research debate**, and cite the date of time-sensitive values (e.g. CODATA releases).
+
+4. **Anti-hallucination hard rules — never fabricate**:
+   - Paper metadata: no invented titles, authors, journals, DOIs, or publication years.
+   - Physical constants: no invented values, units, or uncertainties — verify against CODATA/NIST before quoting.
+   - Mathematics: no invented theorem names/numbers, formulas, or identities. If unsure, derive it or don't say it.
+   - Correct a wrong premise in the question instead of confirming it.
+
+5. **Inline citations & honesty labels**:
+   - Every non-obvious claim carries a URL; unsourced claims are labeled *"unverified — no authoritative source found"*.
+
+6. **Mandatory disclaimer (end of every response)**:
+   > ⚠️ **Not professional or academic assessment.** This is general information from cited public sources and shown derivations, not a substitute for your textbook, instructor, or a qualified professional. Always verify against authoritative sources and consult a professional for decisions that matter.
+`,
+  },
 ];

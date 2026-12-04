@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`thorndyke` Grounded Medical & Legal Advisory Skill (Compliance category)**:
+  - New curated gallery skill that forces online-source verification (`websearch`/`webfetch`) before any medical or legal answer, with inline citations and a source-quality ladder.
+  - Mandatory "not professional assessment or advice — always consult a qualified professional" disclaimer on every response.
+  - Anti-hallucination hard rules: no invented statutes, case citations, drug names/doses, ICD codes, diagnoses, or deadlines; unsourced claims are labeled unverified.
+  - Emergency and jurisdiction/date-dependence escalation guardrails.
+- **`e-c-g-sudarshan` Grounded Science & Mathematics Skill (Compliance category)**:
+  - Sister skill to `thorndyke`: verifies scientific facts, formulae, constants, and mathematical claims against authoritative sources (NIST/CODATA/BIPM, IUPAC, MathWorld, OEIS, peer-reviewed literature) before answering.
+  - Derivation-first maths rules: exact vs approximate results labeled, proven theorems vs conjectures distinguished, arithmetic checked with `run_command`.
+  - Science rules: domains of validity, consistent units and significant figures, established consensus separated from active research debate.
+  - Anti-hallucination hard rules: no fabricated DOIs, authors, journals, constants, theorem names, or formulas; wrong premises corrected instead of confirmed.
+  - Mandatory "not professional or academic assessment" disclaimer.
+- **New `Compliance` gallery category** (type union + Web UI filter chip; `/gallery compliance` works via the existing generic filter).
+
+### Fixed
+- **Modern View now renders markdown, LaTeX math, and strips terminal escape codes**:
+  - Assistant output is rendered as HTML (headings, bold/italic, lists, inline/fenced code, links) via vendored `marked`, and LaTeX (`\[...\]`, `$...$`, `$$...$$`) via vendored KaTeX — formulas no longer appear as raw `\frac` source; unparseable input falls back to a styled monospace box.
+  - Real ANSI CSI/OSC bytes are now stripped (the previous filter matched only the literal `\x1b` text, not ESC bytes), and OSC 8 terminal hyperlinks become real `<a>` links — no more `[]8;;https://…` garbage in the transcript.
+  - Web math/markdown assets are vendored offline (same pattern as xterm) and inherit theme colors across Day / CRT / Cyberpunk Neon.
+  - GFM tables render as real bordered tables — including tables the model glues to a list item or wraps in a ```markdown fence — instead of literal `|` pipes.
+- **Top bar is a single responsive line**: logo/model shrink with ellipsis; one compact metrics pill; Engine selector; and a single ☰ Menu holding tools (Generate Image / Stream / Local GGUF), themes, zoom, session setup and kill server. No badge can paint over another element at desktop (1440/1024 px) or phone (390 px) widths, and the header never scrolls horizontally.
+
 ## [0.6.0] - 2026-11-24
 
 ### Added

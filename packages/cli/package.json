@@ -48,12 +48,13 @@
     "prepack": "npm run clean && npm run build",
     "prebuild": "npm run build -w @mugil-ide/core && npm run build -w @mugil-ide/docs",
     "pretypecheck": "npm run build -w @mugil-ide/core && npm run build -w @mugil-ide/docs",
-    "build": "tsc -p tsconfig.json && node scripts/vendor-xterm.mjs",
+    "build": "node scripts/vendor-xterm.mjs && node scripts/vendor-web-libs.mjs && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pretest": "npm run build",
     "test": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --runInBand --forceExit",
     "smoke:question-picker": "npm run build && node scripts/smoke-question-picker.mjs",
-    "smoke:diff-viewer": "npm run build && node scripts/smoke-diff-viewer.mjs"
+    "smoke:diff-viewer": "npm run build && node scripts/smoke-diff-viewer.mjs",
+    "smoke:modern-view": "npm run build && node scripts/smoke-modern-view.mjs"
   },
   "dependencies": {
     "@mugil-ide/core": "0.6.0",
@@ -64,6 +65,8 @@
     "commander": "^12.1.0",
     "diff": "^5.2.0",
     "dotenv": "^16.4.5",
+    "katex": "^0.16.11",
+    "marked": "^12.0.2",
     "ws": "^8.18.0"
   },
   "optionalDependencies": {
