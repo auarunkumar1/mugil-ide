@@ -382,14 +382,33 @@ mugil-ide-mcp
 
 ## What is new in v0.6.2
 
-v0.6.2 is the **Grounded Compliance & Modern View** release:
+v0.6.2 is the **Grounded Compliance & Modern View** release: two sourcing-first advisory skills, a transcript that renders markdown, tables and LaTeX, and a top bar that fits on one line at any width.
 
-- **Grounding-first advisory skills:** a new **Compliance** gallery category with `thorndyke` (medical & legal) and `e-c-g-sudarshan` (science & mathematics). Both force online-source verification, cite sources inline, refuse to invent statutes/dosages/constants, and always print their "not professional assessment or advice" disclaimer.
-- **Modern View rendering:** assistant output now renders markdown — headings, lists, **tables**, code and links — and LaTeX via offline-vendored `marked` + KaTeX. Unparseable formulas fall back to a styled box instead of raw `\frac`.
-- **Clean transcripts:** real ANSI CSI/OSC bytes are stripped, and OSC 8 terminal hyperlinks become clickable links — no more `[]8;;` artifacts.
-- **Single-line responsive top bar:** logo, metrics and Engine selector stay visible while tools, themes, zoom, session setup and kill server live in one ☰ Menu, so the header never wraps or overlaps on desktop or mobile.
+### New: Compliance skills
 
-See [CHANGELOG.md](CHANGELOG.md) for details.
+- **`thorndyke` — medical & legal.** Searches and cites sources before answering, refuses to invent statutes, case citations, dosages or ICD codes, flags unsourced claims, and prints the mandatory "not professional assessment or advice" disclaimer.
+- **`e-c-g-sudarshan` — science & mathematics.** Verifies facts, formulae and constants against NIST/CODATA/BIPM, IUPAC, MathWorld, OEIS and peer-reviewed literature; labels exact vs approximate results, separates theorems from conjectures and checks arithmetic.
+- A new **Compliance** chip in the Skills Gallery (19 skills) filters to exactly these two; `/gallery compliance` works from the REPL too.
+
+### Modern View
+
+- Assistant output renders as **markdown** — headings, lists, links, inline/fenced code — and **GFM tables**, including tables that models glue to a list item or wrap in a markdown fence.
+- **LaTeX** (`$…$`, `$$…$$`, `\[…\]`, `\(…\)`) is typeset with vendored KaTeX and inherits the theme's colours; unparseable formulas show a styled fallback box, never raw `\frac`.
+- **ANSI/OSC cleaning**: terminal colour codes are stripped, OSC 8 citations become clickable links, and the `[]8;;https://…` artifacts are gone.
+- All rendering assets are bundled offline (same pattern as xterm) — no CDN calls at page load.
+
+### Responsive top bar
+
+- One line at 1440, 1024 and 390 px: logo/model (ellipsis), one compact metrics pill (Savings · Spent · ledger; full breakdown on click), the Engine selector, and a single **☰ Menu**.
+- The menu holds Generate Image, Stream, Local GGUF, theme selection, zoom, Session Setup and Kill Server.
+- Verified by the smoke test: no overlapping header elements and no horizontal scrolling at any of the three widths.
+
+### Quality gate
+
+- **804 tests** (up from 786), including 18 new `modernView` unit tests.
+- New `npm run smoke:modern-view`: boots the real server and headless Chromium, then checks rendering, XSS escaping (injected `<script>` stays text), header geometry and the Compliance gallery filter.
+
+See [CHANGELOG.md](CHANGELOG.md) for the complete list.
 
 ## What is new in v0.6.0
 

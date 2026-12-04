@@ -9,27 +9,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.6.2] - 2026-12-04
 
+**Grounded compliance skills, a Modern View that renders markdown, GFM tables and LaTeX, and a single-line responsive top bar.**
+
+### Highlights
+
+- **Two sourcing-first advisory skills** in a new **Compliance** gallery category: `thorndyke` (medical & legal) and `e-c-g-sudarshan` (science & mathematics). Both verify against live sources, cite inline, and always print their "not professional assessment or advice" disclaimer.
+- **Modern View renders what models actually write**: headings, lists, links, code, **GFM tables** and **LaTeX** — typeset offline with vendored `marked` + KaTeX and styled by the active theme.
+- **Clean transcripts**: real ANSI CSI/OSC sequences are stripped and OSC 8 hyperlinks become clickable links, so `[]8;;https://…` artifacts are gone.
+- **Single-line responsive top bar**: logo, metrics and the Engine selector stay visible; tools, themes, zoom, session setup and kill server live in one ☰ Menu. No overlap or horizontal scroll at 1440, 1024 or 390 px.
+- **804 tests** (786 before), including 18 new Modern View unit tests and a headless-browser smoke gate.
+
 ### Added
-- **`thorndyke` Grounded Medical & Legal Advisory Skill (Compliance category)**:
-  - New curated gallery skill that forces online-source verification (`websearch`/`webfetch`) before any medical or legal answer, with inline citations and a source-quality ladder.
-  - Mandatory "not professional assessment or advice — always consult a qualified professional" disclaimer on every response.
-  - Anti-hallucination hard rules: no invented statutes, case citations, drug names/doses, ICD codes, diagnoses, or deadlines; unsourced claims are labeled unverified.
+
+- **`thorndyke` — grounded medical & legal advisory skill (Compliance category)**:
+  - Forces online-source verification (`websearch`/`webfetch`) before any medical or legal answer, with inline citations and a source-quality ladder.
+  - Mandatory disclaimer on every response: "not professional assessment or advice — always consult a qualified professional".
+  - Anti-hallucination rules: no invented statutes, case citations, drug names/doses, ICD codes, diagnoses or deadlines; unsourced claims are labeled unverified.
   - Emergency and jurisdiction/date-dependence escalation guardrails.
-- **`e-c-g-sudarshan` Grounded Science & Mathematics Skill (Compliance category)**:
-  - Sister skill to `thorndyke`: verifies scientific facts, formulae, constants, and mathematical claims against authoritative sources (NIST/CODATA/BIPM, IUPAC, MathWorld, OEIS, peer-reviewed literature) before answering.
-  - Derivation-first maths rules: exact vs approximate results labeled, proven theorems vs conjectures distinguished, arithmetic checked with `run_command`.
+- **`e-c-g-sudarshan` — grounded science & mathematics advisory skill (Compliance category)**:
+  - Verifies scientific facts, formulae, constants and mathematical claims against authoritative sources (NIST/CODATA/BIPM, IUPAC, MathWorld, OEIS, peer-reviewed literature).
+  - Derivation-first maths: exact vs approximate results labeled; proven theorems vs conjectures distinguished; arithmetic checked with `run_command`.
   - Science rules: domains of validity, consistent units and significant figures, established consensus separated from active research debate.
-  - Anti-hallucination hard rules: no fabricated DOIs, authors, journals, constants, theorem names, or formulas; wrong premises corrected instead of confirmed.
+  - Anti-hallucination rules: no fabricated DOIs, authors, journals, constants, theorem names or formulas; wrong premises corrected instead of confirmed.
   - Mandatory "not professional or academic assessment" disclaimer.
-- **New `Compliance` gallery category** (type union + Web UI filter chip; `/gallery compliance` works via the existing generic filter).
+- **Compliance gallery category** — new `SkillCategory` member, Web UI filter chip, and `/gallery compliance` through the existing gallery filter. The gallery now ships **19** skills.
+- **Modern View smoke gate** (`npm run smoke:modern-view`) — boots the real server and drives headless Chromium over raw CDP: markdown/table/KaTeX rendering, XSS escaping, header geometry at 1440/1024/390 px, and the Compliance filter.
 
 ### Fixed
-- **Modern View now renders markdown, LaTeX math, and strips terminal escape codes**:
-  - Assistant output is rendered as HTML (headings, bold/italic, lists, inline/fenced code, links) via vendored `marked`, and LaTeX (`\[...\]`, `$...$`, `$$...$$`) via vendored KaTeX — formulas no longer appear as raw `\frac` source; unparseable input falls back to a styled monospace box.
-  - Real ANSI CSI/OSC bytes are now stripped (the previous filter matched only the literal `\x1b` text, not ESC bytes), and OSC 8 terminal hyperlinks become real `<a>` links — no more `[]8;;https://…` garbage in the transcript.
-  - Web math/markdown assets are vendored offline (same pattern as xterm) and inherit theme colors across Day / CRT / Cyberpunk Neon.
-  - GFM tables render as real bordered tables — including tables the model glues to a list item or wraps in a ```markdown fence — instead of literal `|` pipes.
-- **Top bar is a single responsive line**: logo/model shrink with ellipsis; one compact metrics pill; Engine selector; and a single ☰ Menu holding tools (Generate Image / Stream / Local GGUF), themes, zoom, session setup and kill server. No badge can paint over another element at desktop (1440/1024 px) or phone (390 px) widths, and the header never scrolls horizontally.
+
+- **Modern View markdown & LaTeX rendering**:
+  - Headings, bold/italic, lists, links, inline and fenced code render as HTML through vendored `marked`; model-supplied raw HTML is escaped and `javascript:` links are refused.
+  - LaTeX (`$…$`, `$$…$$`, `\[…\]`, `\(…\)`) is typeset with vendored KaTeX and inherits the active theme's text colour. Unparseable formulas fall back to a styled monospace box instead of raw `\frac` source; currency (`$5 and $10`) and citation labels (`[1]`) are not mistaken for maths.
+- **GFM tables render as real tables** — bordered, striped and horizontally scrollable, including tables the model glues to a preceding list item or wraps in a ``` / ```markdown fence (previously literal `|` pipes).
+- **Terminal escape garbage removed** — real ANSI CSI/OSC bytes are stripped (the previous filter matched only the literal `\x1b` text, not ESC bytes); OSC 8 hyperlinks become real `<a>` links.
+- **Offline assets** — `marked`, KaTeX and its woff2 fonts are vendored exactly like xterm (including into standalone binaries) and served from `/vendor/web/`; no CDN at page load.
+- **Single-line responsive top bar** — logo/active-model shrink with ellipsis; Savings, Est. Spent and the last-turn ledger share one compact pill (full breakdown in its popover); the Engine selector stays visible; Generate Image, Stream, Local GGUF, themes, zoom, Session Setup and Kill Server moved into one ☰ Menu.
+
+### Changed
+
+- Release tooling supports an explicit target version (`node scripts/release.mjs --to 0.6.2 --bump`).
+- Vendored assets are generated **before** `tsc` so packaged binaries always embed the current web assets, with newline-normalised embedding for deterministic builds.
+- Dependency lockfile refreshed for `marked` and `katex` (`npm ci` in CI).
+
+### Verification
+
+- **804 tests across 60 suites**; the only local failures are the 5 known Windows-only baseline cases (symlink ×2, llama.cpp ×2, PTY ×1), reproduced before this release and unaffected by it — CI on Linux is green.
+- Typecheck and lint clean; `guard-secrets` clean; `npm run smoke:modern-view` green.
+
 
 ## [0.6.0] - 2026-11-24
 
