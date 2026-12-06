@@ -7,13 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-**Unlimited context, tokens, and tool calls with model-aware auto-compaction, post-quantum session & entity IDs, scrollable header menu, and a zero-dependency CDP browser testing tool with autoclicking.**
+## [0.7.0] - 2026-12-06
+
+**No artificial context, token, or tool-call caps with model-aware auto-compaction, post-quantum session & entity IDs, scrollable header menu, and a zero-dependency CDP browser testing tool with autoclicking.**
 
 ### Added
 
 - **Model-aware automatic context compaction (`compactor.ts`)**:
   - Dynamically compacts multi-turn conversation history (`autoCompactHistory`) and long mid-turn `ToolLoop` call/result chains (`compactToolLoopMessages`) when approaching the active model's physical `contextWindow` (~75% threshold).
-  - Runs non-blocking background LLM summarization in `AgentRepl` with instant structured Caveman/RTK fallback, eliminating `Context overflow` crashes on unbounded sessions.
+  - Runs non-blocking background LLM summarization in `AgentRepl` with instant structured Caveman/RTK fallback, eliminating `Context overflow` crashes on long sessions.
   - Emits `{ type: 'compacted' }` pipeline events surfaced in the REPL/Web UI.
 - **Post-quantum session tokens & entity IDs (`pqIds.ts`)**:
   - Zero-dependency `createPqSessionAuthority()` using Node native **ML-KEM-768** (FIPS 203), **ML-DSA-65** (FIPS 204), and **SHAKE256** (FIPS 202) on Node ≥ 24.7, with automatic 256-bit CSPRNG + SHAKE256/SHA3-512 fallback on Node 20–23.
@@ -27,9 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Removed all artificial context, token, and tool-call limits**:
-  - `getHistoryBudget()`, `getMaxHistoryTurns()`, `getMaxOutputTokens()`, `getMaxToolIterations()`, `ToolLoop`, subagents (`task`), and `sessions.ts` (`MAX_ENTRIES` / `MAX_CONTENT_CHARS`) default to unlimited (`Infinity`) instead of fixed caps (e.g., 64k budget, 100 turns, 40/20 tool calls, 32k output, 1.5k local model cap, 48k tool output cap, 4k subagent cap).
-  - Updated `GET/POST /api/config` and Web UI Session Setup / Modules modals to reflect unlimited + auto-compact mode.
-  - Anthropic's required `max_tokens` now follows the model catalog's output ceiling (with conservative 4k/8k/32k family fallbacks), and unlimited output is capped to the remaining context room so older Claude models cannot reject an over-large request and near-limit prompts cannot overflow the window.
+  - `getHistoryBudget()`, `getMaxHistoryTurns()`, `getMaxOutputTokens()`, `getMaxToolIterations()`, `ToolLoop`, subagents (`task`), and `sessions.ts` (`MAX_ENTRIES` / `MAX_CONTENT_CHARS`) default to no fixed cap (`Infinity`) instead of fixed caps (e.g., 64k budget, 100 turns, 40/20 tool calls, 32k output, 1.5k local model cap, 48k tool output cap, 4k subagent cap).
+  - Updated `GET/POST /api/config` and Web UI Session Setup / Modules modals to reflect the no-artificial-caps + auto-compact mode.
+  - Anthropic's required `max_tokens` now follows the model catalog's output ceiling (with conservative 4k/8k/32k family fallbacks), and output requests are capped to the remaining context room so older Claude models cannot reject an over-large request and near-limit prompts cannot overflow the window.
 
 ### Fixed
 
@@ -790,3 +792,5 @@ a browser-based autonomous AI IDE (there is no TUI / terminal CLI).
 [0.6.0]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.6.0
 
 [0.6.2]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.6.2
+
+[0.7.0]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.7.0

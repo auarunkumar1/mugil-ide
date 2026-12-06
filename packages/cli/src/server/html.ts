@@ -2979,14 +2979,14 @@ export function getWebUiHtml(): string {
           <div id="setup-workspace-msg" style="display:none; font-size:11px; margin-top:6px;"></div>
         </div>
 
-        <!-- Unlimited Context, Tokens & Tool Calls Banner -->
+        <!-- Context, token and tool-call policy banner -->
         <div style="background:#0d1117; border:1px solid var(--border); border-radius:8px; padding:12px 14px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-            <span style="font-size:12px; font-weight:600; color:var(--text);">♾️ Context, Token & Tool Call Limits:</span>
-            <span style="font-size:11px; font-weight:700; color:var(--green);">UNLIMITED · Auto-Compact Active</span>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px; margin-bottom:4px;">
+            <span style="font-size:12px; font-weight:600; color:var(--text);">⚙️ Context, Token & Tool-Call Policy:</span>
+            <span style="font-size:11px; font-weight:700; color:var(--green);">NO ARTIFICIAL CAPS · Auto-Compact Active</span>
           </div>
-          <div style="font-size:10.5px; color:#58a6ff; margin-top:2px;">• <b>Behavior:</b> Artificial turn, output-token, history-budget, and tool-iteration caps are removed.</div>
-          <div style="font-size:10px; color:var(--text-dim); margin-top:2px;">• <b>Auto Compaction:</b> Automatically compacts older turns and tool-loop chains when approaching the active model's context window.</div>
+          <div style="font-size:10.5px; color:#58a6ff; margin-top:2px;">• <b>Behavior:</b> Fixed turn, output-token, history-budget, and tool-iteration caps are removed. The active model's context window is the real limit.</div>
+          <div style="font-size:10px; color:var(--text-dim); margin-top:2px;">• <b>Auto Compaction:</b> Older turns and tool-loop chains compact automatically as they approach that window.</div>
         </div>
 
         <!-- Estimated Pricing per 1M tokens -->
@@ -3056,11 +3056,11 @@ export function getWebUiHtml(): string {
       </div>
       <div style="padding:12px 16px; background:var(--panel-bg); border-bottom:1px solid var(--border);">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <div style="font-weight:600; font-size:12.5px; color:var(--text);">♾️ Unlimited Context, Tokens & Tool Calls</div>
+          <div style="font-weight:600; font-size:12.5px; color:var(--text);">No Artificial Context, Token or Tool-Call Caps</div>
           <span style="font-size:11px; color:var(--green); font-weight:600;">✓ Auto Context Compaction Active</span>
         </div>
         <div style="font-size:11px; color:var(--text-dim); margin-top:4px;">
-          All artificial turn, token, and tool-iteration caps are removed; older history and long tool-loop chains auto-compact dynamically based on the active model's context window.
+          App-level turn, token, and tool-iteration caps are removed. Older history and long tool-loop chains compact automatically to stay within the active model's context window.
         </div>
       </div>
       <div style="padding:10px 16px; background:var(--panel-bg); border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
@@ -7364,7 +7364,7 @@ export function getWebUiHtml(): string {
       } else {
         if (costEl) costEl.textContent = '$' + costIn.toFixed(2) + ' in / $' + costOut.toFixed(2) + ' out';
         if (detailEl) {
-          detailEl.textContent = 'Pricing per 1M tokens: $' + costIn.toFixed(2) + ' In · $' + costOut.toFixed(2) + ' Out (unlimited turns, auto-compacted)';
+          detailEl.textContent = 'Pricing per 1M tokens: $' + costIn.toFixed(2) + ' In · $' + costOut.toFixed(2) + ' Out (auto-compacted; model context window applies)';
         }
       }
     }
@@ -7452,7 +7452,7 @@ export function getWebUiHtml(): string {
         await selectModel(targetModel, targetProvider);
       }
 
-      // 2. Save config (unlimited context/tokens/tool calls + auto-compact)
+      // 2. Save config (remove artificial caps + auto-compact)
       await fetch('/api/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

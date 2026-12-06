@@ -6,7 +6,7 @@
 
 [![GitHub Release](https://img.shields.io/github/v/release/auarunkumar1/mugil-ide?label=release&color=1f6feb&style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![CI](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml/badge.svg)](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml)
-[![Tests: 804 Passing](https://img.shields.io/badge/tests-804%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
+[![Tests: 821 Passing](https://img.shields.io/badge/tests-821%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platforms: Windows · macOS · Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![Node: 20 | 22](https://img.shields.io/badge/node-20%20%7C%2022-339933.svg?style=flat-square)](https://nodejs.org/)
@@ -383,13 +383,45 @@ mugil-ide-mcp
 
 ## What is new in v0.7.0
 
-v0.7.0 removes artificial agent limits and adds automatic context compaction, post-quantum IDs, and an interactive browser testing tool:
+v0.7.0 is the **No Artificial Limits** release. The agent no longer stops at an arbitrary turn, token, or tool-call ceiling; long sessions stay inside the active model's real context window through automatic compaction. It also adds post-quantum identifiers and a zero-dependency browser testing tool.
 
-- **Unlimited context, tokens, and tool calls:** Removed fixed history-turn, token-budget, output-token, tool-iteration, subagent, and session-entry caps (`Infinity` by default).
-- **Model-aware auto context compaction:** Conversation history and mid-`ToolLoop` chains auto-compact dynamically when approaching the active model's `contextWindow` (background LLM summarization + Caveman/RTK fallback).
-- **Post-quantum session tokens & entity IDs:** Native Node `ML-KEM-768` + `ML-DSA-65` + `SHAKE256` (with SHAKE256/SHA3-512 fallback on Node 20–23) for session auth tokens, workspace tags, breakpoints, blobs, worktree branches, and turn/approval IDs.
-- **Zero-dependency CDP `browser` tool with autoclicking:** Interactive Chrome/Edge testing for websites and local webapps (`open`, `snapshot`, `click`, `autoclick` crawl & repeat modes, `fill`, `evaluate`, `diagnostics`, `screenshot`).
-- **Scrollable ☰ Menu dropdown:** Viewport-clamped `max-height` and vertical scrollbar fix clipped menu lists on desktop and short screens.
+### No artificial limits, bounded by the model
+
+- Removed fixed history-turn, token-budget, output-token, tool-iteration, subagent, and session-entry caps; the defaults are now `Infinity`.
+- The active model's `contextWindow` is the only hard bound. When a request approaches it, the pipeline compacts instead of failing with `Context overflow`.
+- Anthropic's required `max_tokens` now follows the catalog's per-model output ceiling, with conservative family fallbacks, so older Claude models are never sent an over-large request.
+
+### Model-aware automatic compaction
+
+- `autoCompactHistory()` compacts older conversation turns at roughly 75% of the model's context window, using an optional background LLM summary with a deterministic Caveman/RTK fallback.
+- `compactToolLoopMessages()` collapses older intermediate tool-call/tool-result steps while preserving system prompts, the initial user request, and the newest paired tool step.
+- `compacted` pipeline events report what was shortened and how many tokens were saved in both the CLI and Web UI.
+
+### Post-quantum session tokens and entity IDs
+
+- Native Node `ML-KEM-768` (FIPS 203), `ML-DSA-65` (FIPS 204), and `SHAKE256` (FIPS 202) on Node ≥ 24.7, with an automatic 256-bit CSPRNG + SHAKE256/SHA3-512 fallback on Node 20–23.
+- Used for session tokens, workspace session tags (with legacy SHA-1 migration), WebSocket question/approval IDs, step-debugger breakpoints, blob IDs, worktree branches, and per-turn IDs — with no new package dependencies.
+
+### Zero-dependency CDP browser tool
+
+- Controls system Chrome, Chromium, or Edge over the DevTools Protocol using Node's native `WebSocket`, with a pure-Node RFC 6455 fallback for Node 20–21.
+- Actions: `open`/`navigate` (including localhost), `snapshot`, `click`, `autoclick`, `fill`/`type`, `select`, `press`, `wait_for`, `evaluate`, `diagnostics`, `screenshot`, and `close`.
+- `autoclick` supports both an autonomous UI crawl/tester mode and targeted repeat/interval runs; diagnostics capture JavaScript exceptions, console errors, and failed network requests.
+- Integrated with workspace tools, mode permissions (`deny` in plan/explore, `ask` in act), tool pruning, and a real-browser smoke test.
+
+### UI and release polish
+
+- The header ☰ menu clamps to the viewport and scrolls cleanly on short screens instead of clipping items.
+- Session Setup and Modules now describe the policy accurately: no artificial caps, the model context window remains the bound, and auto-compaction is active.
+- Cross-platform test hardening covers PTY spawn failures, llama.cpp's `taskkill` path, and Windows junction fallbacks for symlink security tests.
+- Release tooling now keeps `package-lock.json` in sync with version bumps.
+
+### Quality gate
+
+- **821 tests** across core, CLI, docs, and MCP; the browser tool and Modern View smoke tests run against a real Edge/Chromium installation.
+- `npm run build`, `npm run typecheck`, `npm run lint`, and `scripts/guard-secrets.mjs` all pass.
+
+See [CHANGELOG.md](CHANGELOG.md) for the complete list.
 
 ---
 
