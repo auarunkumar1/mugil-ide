@@ -1085,7 +1085,7 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
     const file = sessionFilePath();
     expect(existsSync(file)).toBe(true);
     // The auto-saved session is scoped to this workspace, not a global file.
-    expect(file).toMatch(/last-session-[0-9a-f]{10}\.json$/);
+    expect(file).toMatch(/last-session-[0-9a-f]{16}\.json$/);
     expect(file).not.toContain('last-session.json');
     const saved = JSON.parse(readFileSync(file, 'utf8')) as {
       entries: Array<{ prompt: string }>;
@@ -1745,7 +1745,7 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
     }
   });
 
-  it('handles GET and POST /api/config with historyBudget, maxOutputTokens, maxToolIterations, webfetchEnabled, and turboMode', async () => {
+  it('handles GET and POST /api/config with unlimited defaults, overrides, and reset', async () => {
     const client: ProviderClient = {
       mock: false,
       complete: async () => scriptedResult({ content: 'done' }),
@@ -1755,9 +1755,11 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
       const getRes = await fetch(`http://localhost:${server.port}/api/config`);
       expect(getRes.status).toBe(200);
       const getJson = (await getRes.json()) as any;
-      expect(typeof getJson.historyBudget).toBe('number');
-      expect(typeof getJson.maxOutputTokens).toBe('number');
-      expect(typeof getJson.maxToolIterations).toBe('number');
+      expect(getJson.unlimited).toBe(true);
+      expect(getJson.autoCompact).toBe(true);
+      expect(getJson.historyBudget).toBeNull();
+      expect(getJson.maxOutputTokens).toBeNull();
+      expect(getJson.maxToolIterations).toBeNull();
       expect(typeof getJson.webfetchEnabled).toBe('boolean');
       expect(typeof getJson.turboMode).toBe('boolean');
 
@@ -1775,6 +1777,7 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
       expect(postRes.status).toBe(200);
       const postJson = (await postRes.json()) as any;
       expect(postJson.ok).toBe(true);
+      expect(postJson.unlimited).toBe(false);
       expect(postJson.historyBudget).toBe(24000);
       expect(postJson.maxOutputTokens).toBe(12000);
       expect(postJson.maxToolIterations).toBe(30);
@@ -1784,6 +1787,18 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
       expect(process.env.MUGIL_IDE_MAX_TOOL_ITERATIONS).toBe('30');
       expect(process.env.MUGIL_IDE_ENABLE_WEBFETCH).toBe('0');
       expect(process.env.MUGIL_IDE_TURBO_MODE).toBe('1');
+
+      const resetRes = await fetch(`http://localhost:${server.port}/api/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ unlimited: true }),
+      });
+      expect(resetRes.status).toBe(200);
+      const resetJson = (await resetRes.json()) as any;
+      expect(resetJson.unlimited).toBe(true);
+      expect(resetJson.historyBudget).toBeNull();
+      expect(resetJson.maxOutputTokens).toBeNull();
+      expect(resetJson.maxToolIterations).toBeNull();
     } finally {
       process.env.MUGIL_IDE_ENABLE_WEBFETCH = '1';
       await server.close();
@@ -2147,8 +2162,12 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
 
   it('reports a shell spawn failure in the pane instead of exiting (fallback PTY)', async () => {
     const engine = createEngine(loadConfig());
-    const originalShell = process.env.SHELL;
-    process.env.SHELL = '/does/not/exist/mugil-shell';
+    // Windows resolves the shell from COMSPEC, not SHELL. Point whichever
+    // variable this platform uses at a path that cannot exist, so the spawn
+    // failure path is exercised everywhere instead of launching cmd.exe.
+    const shellVar = process.platform === 'win32' ? 'COMSPEC' : 'SHELL';
+    const originalShell = process.env[shellVar];
+    process.env[shellVar] = path.join(os.tmpdir(), 'mugil-missing-shell', 'shell');
     const server = await startIdeServer({ engine, port: 0 });
     const ws = new WebSocket(`ws://localhost:${server.port}/ws`);
     const messages: string[] = [];
@@ -2176,8 +2195,8 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
     } finally {
       ws.terminate();
       await server.close();
-      if (originalShell === undefined) delete process.env.SHELL;
-      else process.env.SHELL = originalShell;
+      if (originalShell === undefined) delete process.env[shellVar];
+      else process.env[shellVar] = originalShell;
     }
   });
 

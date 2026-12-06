@@ -30,6 +30,7 @@ import { globalBlobStore } from '../tools/blobStore.js';
 import { globalSecretVault } from '../security/secretVault.js';
 import { defaultSavingsBreakdown } from '../../savings.js';
 import { countTokens } from '../../token/tokenizer.js';
+import { compactToolLoopMessages } from '../compaction/compactor.js';
 import {
   StepDebugger,
   globalStepDebugger,
@@ -48,8 +49,12 @@ export interface ToolLoopOptions {
   handoff: HandoffManager;
   /** Optional interactive step debugger to inspect/edit/pause tool calls. */
   stepDebugger?: StepDebugger;
-  /** Bounded iterations; a forced no-tools completion follows when exhausted. Default 15. */
+  /** Bounded iterations; undefined/Infinity means unlimited tool calls. */
   maxIterations?: number;
+  /** Model context window in tokens; triggers automatic mid-loop compaction when approached. */
+  contextWindow?: number;
+  /** Called when mid-loop auto-compaction summarizes older tool steps. */
+  onCompact?: (info: { removedCount: number; savedTokens: number }) => void;
   /** Called with each executed tool call (for live progress events). */
   onTool?: (call: ToolCall, index: number) => void;
   /**
@@ -145,6 +150,7 @@ export function parseToolArguments(call: ToolCall): unknown {
 export class ToolLoop {
   private readonly handoff: HandoffManager;
   private readonly maxIterations: number;
+  private readonly contextWindow?: number;
   private readonly stepDebugger?: StepDebugger;
   private readonly onTool?: (call: ToolCall, index: number) => void;
   private readonly onToolResult?: (
@@ -154,6 +160,7 @@ export class ToolLoop {
   ) => void;
   private readonly sizeMaxTokens?: (messages: ChatMessage[]) => number | undefined;
   private readonly onDelta?: (text: string, streamed?: boolean) => void;
+  private readonly onCompact?: (info: { removedCount: number; savedTokens: number }) => void;
   private readonly onLimitReached?: (info: {
     currentIterations: number;
     toolCalls: number;
@@ -163,17 +170,21 @@ export class ToolLoop {
 
   constructor(options: ToolLoopOptions) {
     this.handoff = options.handoff;
-    const envLimit = process.env.MUGIL_IDE_MAX_TOOL_ITERATIONS
-      ? Number(process.env.MUGIL_IDE_MAX_TOOL_ITERATIONS)
-      : NaN;
+    const rawLimit = process.env.MUGIL_IDE_MAX_TOOL_ITERATIONS;
+    const envLimit =
+      rawLimit && !['unlimited', 'infinity', '0'].includes(rawLimit.trim().toLowerCase())
+        ? Number(rawLimit)
+        : NaN;
     this.maxIterations =
       options.maxIterations ??
-      (Number.isFinite(envLimit) && envLimit > 0 ? Math.floor(envLimit) : 20);
+      (Number.isFinite(envLimit) && envLimit > 0 ? Math.floor(envLimit) : Number.POSITIVE_INFINITY);
+    this.contextWindow = options.contextWindow;
     this.stepDebugger = options.stepDebugger;
     this.onTool = options.onTool;
     this.onToolResult = options.onToolResult;
     this.sizeMaxTokens = options.sizeMaxTokens;
     this.onDelta = options.onDelta;
+    this.onCompact = options.onCompact;
     this.onLimitReached = options.onLimitReached;
     this.handlers = { onDelta: this.onDelta, onThinking: options.onThinking };
   }
@@ -184,7 +195,7 @@ export class ToolLoop {
       throw new ToolError(`no executor registered for tool(s): ${missing.join(', ')}`);
     }
 
-    const msgs = [...messages];
+    let msgs = [...messages];
     let usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
     let toolCalls = 0;
     const savings: InputSavings = {
@@ -203,6 +214,24 @@ export class ToolLoop {
     let maxIters = this.maxIterations;
     for (let i = 0; i < maxIters; i += 1) {
       if (options.signal?.aborted) throw options.signal.reason ?? new Error('aborted');
+      if (this.contextWindow && Number.isFinite(this.contextWindow)) {
+        const compacted = compactToolLoopMessages(msgs, this.contextWindow, {
+          tools: options.tools,
+        });
+        if (compacted.compacted) {
+          msgs = compacted.messages;
+          savings.savedTokens += compacted.savedTokens;
+          if (savings.breakdown) {
+            savings.breakdown.caveman += compacted.savedTokens;
+          }
+          savings.optimisticSavedTokens =
+            (savings.optimisticSavedTokens ?? savings.savedTokens) + compacted.savedTokens;
+          this.onCompact?.({
+            removedCount: compacted.removedCount,
+            savedTokens: compacted.savedTokens,
+          });
+        }
+      }
       const completion = await streamCompletion(
         this.handoff,
         msgs,
@@ -455,17 +484,18 @@ export class ToolLoop {
       const envMaxChars =
         process.env.MUGIL_IDE_MAX_TOOL_OUTPUT_CHARS ?? process.env.MUGIL_IDE_MAX_TOOL_CHARS;
       const parsedMaxChars = envMaxChars ? Number(envMaxChars) : NaN;
-      const MAX_TOOL_OUTPUT_CHARS =
-        Number.isFinite(parsedMaxChars) && parsedMaxChars > 0 ? Math.floor(parsedMaxChars) : 48_000;
-      if (content.length > MAX_TOOL_OUTPUT_CHARS) {
-        const beforeTrunc = countTokens(content);
-        const blobId = globalBlobStore.put(content);
-        content =
-          content.slice(0, MAX_TOOL_OUTPUT_CHARS) +
-          `\n\n… [output truncated: ${content.length - MAX_TOOL_OUTPUT_CHARS} characters omitted to conserve context | Cached as ${blobId} (use read_blob tool to retrieve specific chunks)]`;
-        const truncSaved = Math.max(0, beforeTrunc - countTokens(content));
-        savedTokens += truncSaved;
-        mcpSaved += truncSaved;
+      if (Number.isFinite(parsedMaxChars) && parsedMaxChars > 0) {
+        const maxToolOutputChars = Math.floor(parsedMaxChars);
+        if (content.length > maxToolOutputChars) {
+          const beforeTrunc = countTokens(content);
+          const blobId = globalBlobStore.put(content);
+          content =
+            content.slice(0, maxToolOutputChars) +
+            `\n\n… [output truncated: ${content.length - maxToolOutputChars} characters omitted to conserve context | Cached as ${blobId} (use read_blob tool to retrieve specific chunks)]`;
+          const truncSaved = Math.max(0, beforeTrunc - countTokens(content));
+          savedTokens += truncSaved;
+          mcpSaved += truncSaved;
+        }
       }
       // Tool output is the most likely way a secret reaches the model (a `cat
       // .env`, an auth header in a stack trace). Tokenize it here so the value

@@ -24,7 +24,9 @@ export class ChatCompletionsAdapter implements ProtocolAdapter {
     };
 
     if (options.temperature !== undefined) body.temperature = options.temperature;
-    if (options.maxTokens !== undefined) body.max_tokens = options.maxTokens;
+    if (options.maxTokens !== undefined && Number.isFinite(options.maxTokens)) {
+      body.max_tokens = options.maxTokens;
+    }
 
     if (options.tools && options.tools.length > 0) {
       body.tools = toOpenAiTools(options.tools);

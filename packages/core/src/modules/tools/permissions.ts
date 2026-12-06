@@ -58,6 +58,7 @@ export const WRITE_TOOLS = [
   'apply_patch',
   'todowrite',
   'generate_image',
+  'browser',
 ];
 /**
  * Lazy MCP gateway tools. They reach third-party servers, but their names do

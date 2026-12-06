@@ -47,12 +47,13 @@ describe('sessions', () => {
     });
   });
 
-  it('caps the number of saved entries', () => {
+  it('preserves all saved entries without arbitrary turn caps and attaches PQ turn IDs', () => {
     const entries = Array.from({ length: 120 }, (_, i) => entry(i));
     saveSession(entries, file);
-    expect(loadSession(file)).toHaveLength(50);
-    // The newest entries are kept.
-    expect(loadSession(file)[49]!.id).toBe(119);
+    const loaded = loadSession(file);
+    expect(loaded).toHaveLength(120);
+    expect(loaded[119]!.id).toBe(119);
+    expect(loaded[119]!.pqId).toMatch(/^turn_[A-Za-z0-9_-]+$/);
   });
 
   it('returns [] for a missing or corrupt file', () => {
@@ -141,7 +142,7 @@ describe('sessions', () => {
     expect(sessionFilePath(env, '/projects/beta')).toBe(beta);
     // The old global `last-session.json` name is gone — auto-resume can no
     // longer leak one project's conversation into another.
-    expect(path.basename(alpha)).toMatch(/^last-session-[0-9a-f]{10}\.json$/);
+    expect(path.basename(alpha)).toMatch(/^last-session-[0-9a-f]{16}\.json$/);
     expect(path.basename(alpha)).not.toBe('last-session.json');
   });
 

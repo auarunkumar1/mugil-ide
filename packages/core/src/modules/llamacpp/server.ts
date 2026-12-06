@@ -257,6 +257,8 @@ export interface LlamaServerManagerOptions {
   fetchFn?: typeof fetch;
   startupTimeoutMs?: number;
   stopGraceMs?: number;
+  /** Platform override for tests; defaults to `process.platform`. */
+  platform?: NodeJS.Platform;
 }
 
 export class LlamaServerManager {
@@ -268,6 +270,7 @@ export class LlamaServerManager {
   private fetchFn: typeof fetch;
   private startupTimeoutMs: number;
   private stopGraceMs: number;
+  private platform: NodeJS.Platform;
 
   private child?: ChildProcess;
   private lastPid?: number;
@@ -290,6 +293,7 @@ export class LlamaServerManager {
     this.stopGraceMs =
       opts?.stopGraceMs ??
       (this.env.LLAMACPP_STOP_GRACE_MS ? parseInt(this.env.LLAMACPP_STOP_GRACE_MS, 10) : 2_000);
+    this.platform = opts?.platform ?? process.platform;
   }
 
   public static instance(): LlamaServerManager {
@@ -598,7 +602,7 @@ export class LlamaServerManager {
 
     // 1. Send SIGTERM / taskkill to candidate PIDs
     for (const pid of pids) {
-      if (process.platform === 'win32') {
+      if (this.platform === 'win32') {
         try {
           await execFileAsync('taskkill', ['/pid', String(pid), '/T', '/F']);
         } catch {
@@ -615,7 +619,7 @@ export class LlamaServerManager {
     }
 
     // 2. Wait up to stopGraceMs for process to exit
-    if (process.platform !== 'win32') {
+    if (this.platform !== 'win32') {
       const start = Date.now();
       const maxWait = Math.min(this.stopGraceMs, 2500);
       let anyAlive = true;
@@ -691,7 +695,7 @@ export class LlamaServerManager {
     if (this.lastPid) pids.add(this.lastPid);
 
     for (const pid of pids) {
-      if (process.platform === 'win32') {
+      if (this.platform === 'win32') {
         try {
           execFileSync('taskkill', ['/pid', String(pid), '/T', '/F']);
         } catch {

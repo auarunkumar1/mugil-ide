@@ -50,17 +50,19 @@ describe('budgetConversationHistory', () => {
     expect(result.tokens).toBe(0);
   });
 
-  it('supports getHistoryBudget with default, custom env, and MUGIL_IDE_TOKEN_LIMIT', () => {
-    expect(DEFAULT_HISTORY_BUDGET).toBe(64_000);
-    expect(getHistoryBudget({})).toBe(64_000);
+  it('supports getHistoryBudget with unlimited default, custom env, and MUGIL_IDE_TOKEN_LIMIT', () => {
+    expect(DEFAULT_HISTORY_BUDGET).toBe(Number.POSITIVE_INFINITY);
+    expect(getHistoryBudget({})).toBe(Number.POSITIVE_INFINITY);
     expect(getHistoryBudget({ MUGIL_IDE_HISTORY_BUDGET: '32000' })).toBe(32_000);
     expect(getHistoryBudget({ MUGIL_IDE_TOKEN_LIMIT: '64000' })).toBe(64_000);
+    expect(getHistoryBudget({ MUGIL_IDE_TOKEN_LIMIT: 'unlimited' })).toBe(Number.POSITIVE_INFINITY);
   });
 
-  it('supports getMaxHistoryTurns with default and custom env', () => {
-    expect(DEFAULT_MAX_HISTORY_TURNS).toBe(100);
-    expect(getMaxHistoryTurns({})).toBe(100);
+  it('supports getMaxHistoryTurns with unlimited default and custom env', () => {
+    expect(DEFAULT_MAX_HISTORY_TURNS).toBe(Number.POSITIVE_INFINITY);
+    expect(getMaxHistoryTurns({})).toBe(Number.POSITIVE_INFINITY);
     expect(getMaxHistoryTurns({ MUGIL_IDE_MAX_TURNS: '100' })).toBe(100);
+    expect(getMaxHistoryTurns({ MUGIL_IDE_MAX_TURNS: '0' })).toBe(Number.POSITIVE_INFINITY);
   });
 
   it('generates autonomous compacted summary when turns are evicted', () => {

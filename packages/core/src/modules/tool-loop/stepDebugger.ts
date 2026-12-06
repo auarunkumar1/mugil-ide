@@ -6,6 +6,7 @@
  */
 
 import type { ToolCall } from '../../types.js';
+import { generatePqId } from '../security/pqIds.js';
 
 export type StepAction = 'approve' | 'edit' | 'skip' | 'abort';
 
@@ -59,7 +60,7 @@ export class StepDebugger {
       return { action: 'approve' };
     }
 
-    const bpId = call.id || `bp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const bpId = call.id || generatePqId('bp', 12);
     const bp: ToolBreakpoint = {
       id: bpId,
       call,

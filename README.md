@@ -36,6 +36,7 @@ It is designed for developers who want **cloud-model capability without cloud-on
 - [Compatibility](#compatibility)
 - [Configuration](#configuration)
 - [CLI and MCP](#cli-and-mcp)
+- [What is new in v0.7.0](#what-is-new-in-v070)
 - [What is new in v0.6.2](#what-is-new-in-v062)
 - [What is new in v0.6.0](#what-is-new-in-v060)
 - [FAQ](#faq)
@@ -377,6 +378,18 @@ mugil-ide llamacpp stop
 # Run the MCP server
 mugil-ide-mcp
 ```
+
+---
+
+## What is new in v0.7.0
+
+v0.7.0 removes artificial agent limits and adds automatic context compaction, post-quantum IDs, and an interactive browser testing tool:
+
+- **Unlimited context, tokens, and tool calls:** Removed fixed history-turn, token-budget, output-token, tool-iteration, subagent, and session-entry caps (`Infinity` by default).
+- **Model-aware auto context compaction:** Conversation history and mid-`ToolLoop` chains auto-compact dynamically when approaching the active model's `contextWindow` (background LLM summarization + Caveman/RTK fallback).
+- **Post-quantum session tokens & entity IDs:** Native Node `ML-KEM-768` + `ML-DSA-65` + `SHAKE256` (with SHAKE256/SHA3-512 fallback on Node 20–23) for session auth tokens, workspace tags, breakpoints, blobs, worktree branches, and turn/approval IDs.
+- **Zero-dependency CDP `browser` tool with autoclicking:** Interactive Chrome/Edge testing for websites and local webapps (`open`, `snapshot`, `click`, `autoclick` crawl & repeat modes, `fill`, `evaluate`, `diagnostics`, `screenshot`).
+- **Scrollable ☰ Menu dropdown:** Viewport-clamped `max-height` and vertical scrollbar fix clipped menu lists on desktop and short screens.
 
 ---
 

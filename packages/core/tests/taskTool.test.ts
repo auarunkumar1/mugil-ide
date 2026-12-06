@@ -118,14 +118,16 @@ describe('task tool (subagents)', () => {
     expect(firstOptions.model).toBe('my-picked-model');
   });
 
-  it('truncates very long subagent output', async () => {
-    const client = scriptedClient([result({ content: 'x'.repeat(10_000), finishReason: 'stop' })]);
+  it('preserves long subagent output without the legacy 4000-char cap', async () => {
+    const longMultiLine = Array.from({ length: 260 }, (_, i) => `finding_${i}: verified symbol_${i * 3}`).join('\n');
+    const client = scriptedClient([result({ content: longMultiLine, finishReason: 'stop' })]);
     const handoff = new HandoffManager({ client, models: [] });
     const { toolRegistry } = createWorkspaceTools(ROOT, { handoff });
 
     const out = await toolRegistry.task(taskCall('t5', { description: 'long' }));
-    expect(out.length).toBeLessThan(4500);
-    expect(out).toContain('truncated at 4000 chars');
+    expect(out.length).toBeGreaterThan(4500);
+    expect(out).not.toContain('truncated at 4000 chars');
+    expect(out).toContain('finding_259');
   });
 
   it('returns a clear error when no handoff is wired', async () => {

@@ -65,7 +65,7 @@ async function testOpenCode(opencodeKey) {
       headers: {
         Authorization: `Bearer ${opencodeKey}`,
         'Content-Type': 'application/json',
-        'User-Agent': 'mugil-ide/0.6.2',
+        'User-Agent': 'mugil-ide/0.7.0',
         'x-opencode-session': `ses_smoke_${Date.now().toString(36)}`,
       },
       body: JSON.stringify({
@@ -90,7 +90,7 @@ async function testOpenCode(opencodeKey) {
           'x-api-key': opencodeKey,
           'anthropic-version': '2023-06-01',
           'Content-Type': 'application/json',
-          'User-Agent': 'mugil-ide/0.6.2',
+          'User-Agent': 'mugil-ide/0.7.0',
           'x-opencode-session': session,
         },
         body: JSON.stringify({
@@ -113,7 +113,7 @@ async function testOpenCode(opencodeKey) {
         headers: {
           Authorization: `Bearer ${opencodeKey}`,
           'Content-Type': 'application/json',
-          'User-Agent': 'mugil-ide/0.6.2',
+          'User-Agent': 'mugil-ide/0.7.0',
           'x-opencode-session': session,
         },
         body: JSON.stringify({

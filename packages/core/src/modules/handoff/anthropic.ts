@@ -15,6 +15,7 @@ import {
   type ProviderClient,
   type ProviderCompleteOptions,
 } from './provider.js';
+import { defaultAnthropicMaxTokens } from './maxTokens.js';
 import { parseAnthropicSse, type StreamedCompletion, type StreamHandlers } from './stream.js';
 import { sanitizeOutbound } from '../security/outboundGuard.js';
 
@@ -113,7 +114,14 @@ export class AnthropicClient implements ProviderClient {
 
     const thinkingLevel = options.thinkingLevel;
     let thinkingConfig: { type: 'enabled'; budget_tokens: number } | undefined;
-    let maxTokens = options.maxTokens ?? 1024;
+    const defaultMaxTokens = defaultAnthropicMaxTokens(
+      options.model,
+      options.maxOutputTokens,
+    );
+    let maxTokens =
+      options.maxTokens !== undefined && Number.isFinite(options.maxTokens)
+        ? options.maxTokens
+        : defaultMaxTokens;
     let temperature = options.temperature;
 
     if (thinkingLevel && thinkingLevel !== 'off') {

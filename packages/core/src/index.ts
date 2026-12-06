@@ -142,6 +142,16 @@ export type {
   ImageModelOption,
 } from './modules/tools/mediaTools.js';
 export { resolveInsideWorkspace } from './modules/tools/paths.js';
+export {
+  BrowserSessionManager,
+  validateBrowserUrl,
+  findBrowserExecutable,
+  type CdpTransport,
+  type BrowserDiagnostics,
+  type BrowserActionArgs,
+  type BrowserDriver,
+  type BrowserDriverFactory,
+} from './modules/tools/browserTool.js';
 export { BlobStore, globalBlobStore } from './modules/tools/blobStore.js';
 export type { BlobEntry } from './modules/tools/blobStore.js';
 
@@ -238,8 +248,16 @@ export {
   resolveSecrets,
 } from './modules/security/secretVault.js';
 export type { TokenizeResult } from './modules/security/secretVault.js';
+export {
+  isNativePqSupported,
+  generatePqId,
+  pqWorkspaceTag,
+  pqContentHash,
+  createPqSessionAuthority,
+  type PqSessionAuthority,
+} from './modules/security/pqIds.js';
 
-// Token-aware conversation history trimming
+// Token-aware conversation history & automatic model-aware compaction
 export {
   budgetConversationHistory,
   buildAutonomousCompaction,
@@ -250,6 +268,15 @@ export {
   getMaxHistoryTurns,
 } from './history.js';
 export type { ConversationTurn, HistoryBudgetOptions, HistoryBudgetResult } from './history.js';
+export {
+  autoCompactHistory,
+  compactToolLoopMessages,
+  computeCompactionThreshold,
+  DEFAULT_COMPACTION_RATIO,
+  DEFAULT_CONTEXT_RESERVE_TOKENS,
+  type AutoCompactHistoryOptions,
+  type ToolLoopCompactResult,
+} from './modules/compaction/compactor.js';
 
 // TUI session persistence (save / restore / clear / named sessions)
 export {

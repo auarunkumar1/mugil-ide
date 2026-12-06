@@ -20,9 +20,10 @@ import {
   buildCodeGraph,
   queryCodeGraph,
   createWorkspaceTools,
-  budgetConversationHistory,
+  autoCompactHistory,
+  computeCompactionThreshold,
+  countTokens,
   getHistoryBudget,
-  getMaxHistoryTurns,
   getMaxToolIterations,
   getThinkingLevel,
   inputSavingsPercent,
@@ -183,6 +184,8 @@ export class AgentRepl {
   private secretUnsubscribe?: () => void;
   private activeStreamMarkdown?: StreamMarkdown;
   private lastUsage?: Usage;
+  private backgroundDigest: { turnCount: number; summary: string } | null = null;
+  private backgroundCompacting = false;
 
   constructor(engine: Engine, io: ReplIO, initialModel?: string, options: AgentReplOptions = {}) {
     this.engine = engine;
@@ -1066,6 +1069,7 @@ export class AgentRepl {
         },
         { role: 'assistant', content: '[acknowledged]' },
       ];
+      this.backgroundDigest = null;
       this.io.write(
         `  ${green('✓')} Conversation compacted (${turnCount} turns → summary).\r\n\r\n`,
       );
@@ -1074,6 +1078,59 @@ export class AgentRepl {
         `\r\n  ${red('✗')} Compaction failed: ${err instanceof Error ? err.message : String(err)}\r\n\r\n`,
       );
     }
+  }
+
+  /**
+   * Runs non-blocking background LLM summarization of older turns when the
+   * conversation nears the active model's contextWindow threshold, caching the
+   * digest for seamless injection on subsequent turns.
+   */
+  private maybeScheduleBackgroundCompaction(contextWindow: number): void {
+    if (this.backgroundCompacting || this.engine.handoff.isMock) return;
+    const threshold = computeCompactionThreshold(contextWindow);
+    if (!Number.isFinite(threshold)) return;
+    const totalTokens = this.messageHistory.reduce((acc, m) => acc + countTokens(m.content), 0);
+    if (totalTokens < Math.floor(threshold * 0.85)) return;
+
+    const totalTurns = Math.floor(this.messageHistory.length / 2);
+    // Keep at least the newest 2 turns verbatim; summarize older turns in background.
+    const olderCount = totalTurns - 2;
+    if (olderCount < 2 || this.backgroundDigest?.turnCount === olderCount) return;
+
+    const olderTurns: ConversationTurn[] = [];
+    for (let i = 0; i < olderCount * 2; i += 2) {
+      const u = this.messageHistory[i];
+      const a = this.messageHistory[i + 1];
+      if (u && a) olderTurns.push({ prompt: u.content, response: a.content });
+    }
+    if (olderTurns.length === 0) return;
+
+    this.backgroundCompacting = true;
+    const rendered = renderConversationForSummary(olderTurns);
+    void this.engine.pipeline
+      .ask(
+        'Summarize the earlier conversation turns below into a dense technical state digest (decisions, files changed, tool outcomes, and open tasks).',
+        {
+          preferredModel: this.getActiveModel(),
+          systemPrompt:
+            'You are a background conversation compactor. Output only the dense technical summary, with no preamble.',
+          ponytail: { outputBudget: 1024 },
+          noCache: true,
+          history: [{ role: 'user', content: rendered }],
+        },
+      )
+      .then((res) => {
+        const text = res.response.trim();
+        if (text.length > 0) {
+          this.backgroundDigest = { turnCount: olderTurns.length, summary: text };
+        }
+      })
+      .catch(() => {
+        // Non-fatal: synchronous structured compaction remains available as fallback.
+      })
+      .finally(() => {
+        this.backgroundCompacting = false;
+      });
   }
 
   private async queryGraph(query: string): Promise<void> {
@@ -1575,10 +1632,6 @@ export class AgentRepl {
         filesModified: [],
       });
     }
-    const maxTurns = getMaxHistoryTurns();
-    if (this.messageHistory.length > maxTurns) {
-      this.messageHistory = this.messageHistory.slice(-maxTurns);
-    }
   }
 
   private async executePrompt(prompt: string): Promise<void> {
@@ -1640,7 +1693,8 @@ export class AgentRepl {
       const allTools = [...workspace.tools, ...mcp.tools];
       const allRegistry = { ...workspace.toolRegistry, ...mcp.registry };
 
-      // Prepare token-budgeted conversation history (MUGIL_IDE_HISTORY_BUDGET, default 64,000 tokens)
+      // Model-aware auto context compaction (unlimited turns & tokens by default;
+      // automatically compacts older turns only when approaching the active model's contextWindow).
       const turnsForBudget: ConversationTurn[] = [];
       for (let i = 0; i < this.messageHistory.length; i += 2) {
         const u = this.messageHistory[i];
@@ -1654,12 +1708,21 @@ export class AgentRepl {
         this.engine.config.provider === 'llamacpp' ||
         activeMod.endsWith('.gguf') ||
         this.isModelLocal(activeMod);
-      // For local models running on CPU/local hardware, cap conversation history budget to 1,500 tokens
-      // to prevent 40+ second CPU prompt-processing stalls and context dilution from old cloud turns.
+      const activeModelMeta = this.resolveModelMeta(activeMod);
+      const modelContextWindow =
+        activeModelMeta?.contextWindow ??
+        this.engine.handoff.route(0, activeMod).contextWindow ??
+        128_000;
       const rawBudget = getHistoryBudget();
-      const historyBudget = isLlama ? Math.min(rawBudget, 1_500) : rawBudget;
-      const budgeted = budgetConversationHistory(turnsForBudget, historyBudget, {
+      const cachedDigest = this.backgroundDigest;
+      const budgeted = await autoCompactHistory(turnsForBudget, {
+        contextWindow: modelContextWindow,
+        explicitBudget: Number.isFinite(rawBudget) ? rawBudget : undefined,
         compactOlderTurns: true,
+        summarize: cachedDigest
+          ? async (evicted) =>
+              evicted.length === cachedDigest.turnCount ? cachedDigest.summary : ''
+          : undefined,
       });
       const budgetedHistory: ChatMessage[] = [];
       if (budgeted.compactedSummary) {
@@ -1729,25 +1792,6 @@ export class AgentRepl {
         permission,
         maxToolIterations: getMaxToolIterations(),
         thinkingLevel: getThinkingLevel(),
-        onLimitReached: async ({ currentIterations, usage }) => {
-          if (!this.options.onQuestion) return 0;
-          try {
-            const answer = await this.options.onQuestion({
-              header: '⚠️ Tool Call Limit Reached',
-              question: `Completed ${currentIterations} tool iterations (${usage.totalTokens} tokens used). Do you want to extend the limit to proceed?`,
-              options: [
-                'Extend by 15 iterations',
-                'Extend by 30 iterations',
-                'Finish & summarize now',
-              ],
-            });
-            if (answer.includes('15')) return 15;
-            if (answer.includes('30')) return 30;
-            return 0;
-          } catch {
-            return 0;
-          }
-        },
         ponytail: true,
         signal: this.turnAbort.signal,
         onEvent: (event: PipelineEvent) => {
@@ -1768,6 +1812,10 @@ export class AgentRepl {
                 );
               }
             }
+          } else if (event.type === 'compacted') {
+            this.io.write(
+              `  ${cyan('⚡ Auto-compacted')} ${dim(`${event.scope} (${event.removedCount} older item(s), -${event.savedTokens} tok)`)}\r\n`,
+            );
           } else if (event.type === 'refined') {
             if (event.refine.savingsPct > 0) {
               this.io.write(
@@ -1970,15 +2018,12 @@ export class AgentRepl {
         this.stats.savingsBreakdown.toolPruning +
         this.stats.savingsBreakdown.hybridRecon;
 
-      // Add to multi-turn memory
+      // Add to multi-turn memory (unbounded — auto-compacted dynamically on model contextWindow)
       this.messageHistory.push({ role: 'user', content: prompt });
       this.messageHistory.push({ role: 'assistant', content: result.response });
 
-      // Cap conversation history using user-configurable limit (default 50, MUGIL_IDE_MAX_TURNS)
-      const maxTurns = getMaxHistoryTurns();
-      if (this.messageHistory.length > maxTurns) {
-        this.messageHistory = this.messageHistory.slice(-maxTurns);
-      }
+      // Trigger non-blocking background compaction digest when history nears model contextWindow.
+      this.maybeScheduleBackgroundCompaction(modelContextWindow);
 
       if (thinkingRegion) {
         thinkingRegion = false;

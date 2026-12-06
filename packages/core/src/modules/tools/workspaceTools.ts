@@ -48,6 +48,11 @@ import { generateImage } from './mediaTools.js';
 import { resolveInsideWorkspace } from './paths.js';
 import { findSymbolInContent } from './symbolReader.js';
 import { globalSecretVault } from '../security/secretVault.js';
+import {
+  BrowserSessionManager,
+  type BrowserActionArgs,
+  type BrowserDriverFactory,
+} from './browserTool.js';
 
 export const WORKSPACE_TOOL_DEFINITIONS: ToolDefinition[] = [
   {
@@ -440,6 +445,66 @@ export const WORKSPACE_TOOL_DEFINITIONS: ToolDefinition[] = [
       required: ['prompt', 'path'],
     },
   },
+  {
+    name: 'browser',
+    description:
+      'Interactive headless/headed Chromium browser tool (zero-dep CDP) for testing websites and local/remote webapps with autoclicking. ' +
+      'Supports open/navigate (including http://localhost), snapshot (lists visible interactive elements & CSS selectors), click, ' +
+      'autoclick (crawls & clicks all visible controls reporting JS/console/network errors, OR repeat-clicks a target with intervalMs), ' +
+      'fill/type, select, press, wait_for, evaluate, diagnostics, screenshot (saved in workspace), and close.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: [
+            'open',
+            'navigate',
+            'snapshot',
+            'click',
+            'autoclick',
+            'fill',
+            'type',
+            'select',
+            'press',
+            'wait_for',
+            'evaluate',
+            'diagnostics',
+            'screenshot',
+            'close',
+          ],
+          description: 'Browser action to perform.',
+        },
+        url: { type: 'string', description: 'Target http(s) URL for open/navigate.' },
+        selector: { type: 'string', description: 'CSS selector for snapshot/click/autoclick/fill/select/wait_for.' },
+        excludeSelector: { type: 'string', description: 'CSS selector to exclude during autoclick crawl.' },
+        text: { type: 'string', description: 'Visible text match for click or wait_for.' },
+        x: { type: 'number', description: 'Viewport X coordinate for click/autoclick.' },
+        y: { type: 'number', description: 'Viewport Y coordinate for click/autoclick.' },
+        value: { type: 'string', description: 'Input or option value for fill/type/select.' },
+        key: { type: 'string', description: 'Key name for press (e.g. "Enter", "Escape", "Tab").' },
+        script: { type: 'string', description: 'JavaScript expression for evaluate or wait_for.' },
+        path: { type: 'string', description: 'Workspace-relative PNG output path for screenshot.' },
+        fullPage: { type: 'boolean', description: 'Capture full scrollable page for screenshot.' },
+        headless: { type: 'boolean', description: 'Run headless (default true).' },
+        viewport: {
+          type: 'object',
+          properties: { width: { type: 'number' }, height: { type: 'number' } },
+          description: 'Optional viewport dimensions.',
+        },
+        timeoutMs: { type: 'number', description: 'Timeout in milliseconds for open/wait_for.' },
+        waitMs: { type: 'number', description: 'Wait delay after open or click (ms).' },
+        intervalMs: { type: 'number', description: 'Delay between clicks in autoclick mode (ms).' },
+        repeat: { type: 'number', description: 'Number of clicks for targeted repeat autoclick mode.' },
+        maxClicks: { type: 'number', description: 'Optional max controls to click in autoclick crawl mode.' },
+        allowExternal: { type: 'boolean', description: 'Allow autoclick crawl to follow external-origin links.' },
+        stopWhenSelector: { type: 'string', description: 'Stop repeat autoclick once this CSS selector matches.' },
+        clear: { type: 'boolean', description: 'Clear field before fill/type (default true).' },
+        submit: { type: 'boolean', description: 'Press Enter after fill/type.' },
+      },
+      required: ['action'],
+    },
+  },
 ];
 
 /** Read-only policy for explore subagents (mirrors plan mode). */
@@ -451,6 +516,7 @@ const EXPLORE_POLICY = {
     run_command: 'deny' as const,
     todowrite: 'deny' as const,
     generate_image: 'deny' as const,
+    browser: 'deny' as const,
   },
   bash: { defaultAction: 'deny' as const, rules: [] },
 };
@@ -615,7 +681,6 @@ function getExaBundle(connect: McpConnector | undefined): Promise<McpToolsBundle
   return cached;
 }
 const BINARY_PROBE_BYTES = 8192;
-const MAX_READ_LINES = 2000;
 
 interface TodoItem {
   content: string;
@@ -636,7 +701,7 @@ export interface WorkspaceToolsOptions {
   subagentPermission?: PermissionCheck;
   /** Model for subagent completions (defaults to the handoff ladder). */
   subagentModel?: string;
-  /** Subagent loop bound. Default 4. */
+  /** Subagent loop bound. Defaults to unlimited (Infinity). */
   subagentMaxIterations?: number;
   /** Cancels subagent loops (the user pressed Ctrl-C mid-turn). */
   signal?: AbortSignal;
@@ -674,6 +739,8 @@ export interface WorkspaceToolsOptions {
   stepDebugger?: StepDebugger;
   /** Injectable LSP client factory (tests). Defaults to the stdio client. */
   lspConnect?: (root: string) => Promise<LspClient>;
+  /** Injectable CDP browser driver factory (tests). Defaults to local Chrome/Edge. */
+  browserDriverFactory?: BrowserDriverFactory;
 }
 
 /** Extensions whose structure `extractCodeSkeleton` can actually recognise. */
@@ -848,13 +915,14 @@ export function createWorkspaceTools(
   const root = path.resolve(workspaceRoot);
   const diagnosticsEnabled = options.diagnostics ?? false;
   const diagnosticsRunner = options.runDiagnostics ?? ((r: string) => runDiagnostics(r));
-  const subagentMaxIterations = options.subagentMaxIterations ?? 4;
+  const subagentMaxIterations = options.subagentMaxIterations ?? Number.POSITIVE_INFINITY;
   const webfetchEnabled =
     options.webfetchEnabled ??
     (process.env.MUGIL_IDE_ENABLE_WEBFETCH !== '0' &&
       process.env.MUGIL_IDE_ENABLE_WEBFETCH !== 'false');
   const websearchEnabled = options.websearchEnabled ?? envTruthy(process.env.MUGIL_IDE_ENABLE_EXA);
   const lspEnabled = options.lspEnabled ?? envTruthy(process.env.MUGIL_IDE_ENABLE_LSP);
+  const browserManager = new BrowserSessionManager(root, options.browserDriverFactory);
   const toolCache = new Map<string, { result: string; mtimeMs?: number; rev: number }>();
   let workspaceRev = 0;
 
@@ -967,17 +1035,14 @@ export function createWorkspaceTools(
 
       const start = Math.max(1, args.startLine ?? 1);
       const end = Math.min(lines.length, args.endLine ?? lines.length);
-      const slice = lines.slice(start - 1, end).slice(0, MAX_READ_LINES);
+      const slice = lines.slice(start - 1, end);
       const rendered = slice.map((line, idx) => {
         const num = start + idx;
         const text =
           line.length > MAX_LINE_LENGTH ? `${line.substring(0, MAX_LINE_LENGTH)}…` : line;
         return `${num}: ${text}`;
       });
-      let out = rendered.join('\n');
-      if (end > start - 1 + rendered.length) {
-        out += `\n… (file has more lines; use startLine/endLine to read beyond line ${start - 1 + rendered.length})`;
-      }
+      const out = rendered.join('\n');
       toolCache.set(cacheKey, { result: out, mtimeMs: stat.mtimeMs, rev: workspaceRev });
       return out;
     },
@@ -1935,16 +2000,22 @@ export function createWorkspaceTools(
           registry: subRegistry,
           permission: subPermission,
           preferredModel: options.subagentModel,
-          maxTokens: 2048,
           signal: options.signal,
         },
       );
-      let content = result.content.trim();
+      const content = result.content.trim();
       if (content.length === 0) return `[subagent (${mode}) returned no text]`;
-      if (content.length > 4000) {
-        content = `${content.slice(0, 4000)}\n… (subagent output truncated at 4000 chars)`;
-      }
       return compressCommandOutput(cavemanStrategy(content).text, { maxLineLength: 400 }).text;
+    },
+
+    browser: async (call: ToolCall): Promise<string> => {
+      const args = parseToolArguments(call) as BrowserActionArgs;
+      if (!args.action) return 'Error: action parameter is required.';
+      try {
+        return await browserManager.run(args);
+      } catch (err: unknown) {
+        return `Error: browser action failed: ${err instanceof Error ? err.message : String(err)}`;
+      }
     },
   };
 

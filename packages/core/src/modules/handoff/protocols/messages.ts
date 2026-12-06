@@ -1,5 +1,6 @@
 import type { ChatMessage, CompletionResult, ToolCall, ToolDefinition } from '../../../types.js';
 import { canonicalizeJson, type ProviderCompleteOptions } from '../provider.js';
+import { defaultAnthropicMaxTokens } from '../maxTokens.js';
 import { parseAnthropicSse, type StreamedCompletion, type StreamHandlers } from '../stream.js';
 import type { ProtocolAdapter } from './types.js';
 import { parseUsageMetadata } from './types.js';
@@ -68,7 +69,14 @@ export class MessagesAdapter implements ProtocolAdapter {
 
     const thinkingLevel = options.thinkingLevel;
     let thinkingConfig: { type: 'enabled'; budget_tokens: number } | undefined;
-    let maxTokens = options.maxTokens ?? 1024;
+    const defaultMaxTokens = defaultAnthropicMaxTokens(
+      options.model,
+      options.maxOutputTokens,
+    );
+    let maxTokens =
+      options.maxTokens !== undefined && Number.isFinite(options.maxTokens)
+        ? options.maxTokens
+        : defaultMaxTokens;
     let temperature = options.temperature;
 
     if (thinkingLevel && thinkingLevel !== 'off') {

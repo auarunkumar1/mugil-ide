@@ -94,6 +94,27 @@ describe('Native Protocol Adapters & Reasoning Continuity (Phase 3)', () => {
       expect(assistantMsg.content.some((b: any) => b.type === 'thinking' && b.thinking === 'Planning a simple TS snippet.')).toBe(true);
     });
 
+    it('defaults max_tokens conservatively per Anthropic model family', () => {
+      const messages: ChatMessage[] = [{ role: 'user', content: 'hi' }];
+
+      expect(
+        adapter.buildRequestBody(messages, { model: 'claude-3-opus-20240229' }).max_tokens,
+      ).toBe(4096);
+      expect(
+        adapter.buildRequestBody(messages, { model: 'claude-3-5-sonnet-20240620' }).max_tokens,
+      ).toBe(8192);
+      expect(
+        adapter.buildRequestBody(messages, { model: 'claude-3-7-sonnet-20250219' }).max_tokens,
+      ).toBe(32_768);
+      // A catalog ceiling always wins over the family heuristic.
+      expect(
+        adapter.buildRequestBody(messages, {
+          model: 'claude-3-opus-20240229',
+          maxOutputTokens: 2048,
+        }).max_tokens,
+      ).toBe(2048);
+    });
+
     it('parses Anthropic response with thinking blocks and cache creation tokens', () => {
       const raw = {
         model: 'claude-haiku-5-5',

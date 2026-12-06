@@ -7,7 +7,7 @@ export const TOOL_BUNDLES: Record<ToolBundleName, readonly string[]> = {
   TERMINAL: ['run_command'] as const,
   EXPLORATION: ['list_files', 'search_code', 'codegraph', 'read_symbol', 'read_skeleton'] as const,
   MEDIA: ['generate_image'] as const,
-  EXTENSIONS: ['websearch', 'webfetch', 'lsp', 'todowrite', 'todoread', 'question', 'task', 'skill'] as const,
+  EXTENSIONS: ['websearch', 'webfetch', 'browser', 'lsp', 'todowrite', 'todoread', 'question', 'task', 'skill'] as const,
 };
 
 /** All tools categorized in known bundles */
@@ -48,8 +48,8 @@ export function determineActiveBundles(
     bundles.add('MEDIA');
   }
 
-  // 5. Extensions: active if web/research or task management keywords appear
-  if (/\b(web|browse|url|http|https|fetch|google|online|task|todo|checklist|skill|lsp|points|plan|broken)\b/i.test(lower)) {
+  // 5. Extensions: active if web/research, browser testing, or task management keywords appear
+  if (/\b(web|browse|browser|webapp|website|url|http|https|localhost|fetch|click|autoclick|dom|e2e|ui|screenshot|google|online|task|todo|checklist|skill|lsp|points|plan|broken)\b/i.test(lower)) {
     bundles.add('EXTENSIONS');
   }
 

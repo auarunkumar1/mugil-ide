@@ -382,7 +382,9 @@ describe('LlamaServerManager lifecycle', () => {
     const killSpy = jest.spyOn(process, 'kill').mockImplementation((_pid, _sig) => true as any);
 
     try {
-      const mgr = new LlamaServerManager({ env: mockEnv });
+      // Force the POSIX signal path regardless of host: on Windows the manager
+      // deliberately shells out to `taskkill` instead of calling process.kill.
+      const mgr = new LlamaServerManager({ env: mockEnv, platform: 'linux', stopGraceMs: 1 });
       expect(mgr.status().state).toBe('stopped');
 
       await mgr.stop();
@@ -399,7 +401,7 @@ describe('LlamaServerManager lifecycle', () => {
     const killSpy = jest.spyOn(process, 'kill').mockImplementation((_pid, _sig) => true as any);
 
     try {
-      const mgr = new LlamaServerManager({ env: mockEnv });
+      const mgr = new LlamaServerManager({ env: mockEnv, platform: 'linux' });
       mgr.killSync();
 
       expect(killSpy).toHaveBeenCalledWith(88888, 'SIGKILL');

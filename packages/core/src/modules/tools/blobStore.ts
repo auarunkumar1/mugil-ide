@@ -6,6 +6,8 @@
  * The model can inspect exact slices on demand via `read_blob`.
  */
 
+import { generatePqId } from '../security/pqIds.js';
+
 export interface BlobEntry {
   id: string;
   content: string;
@@ -16,14 +18,13 @@ export interface BlobEntry {
 export class BlobStore {
   private readonly blobs = new Map<string, BlobEntry>();
   private readonly maxEntries: number;
-  private seq = 0;
 
   constructor(maxEntries = 50) {
     this.maxEntries = maxEntries;
   }
 
   put(content: string): string {
-    const id = `blob_${(++this.seq).toString(36)}_${Date.now().toString(36).slice(-4)}`;
+    const id = generatePqId('blob', 12);
     if (this.blobs.size >= this.maxEntries) {
       const oldestKey = this.blobs.keys().next().value;
       if (oldestKey) this.blobs.delete(oldestKey);

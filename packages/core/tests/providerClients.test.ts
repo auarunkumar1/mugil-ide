@@ -237,6 +237,26 @@ describe('AnthropicClient', () => {
     expect(result.usage.totalTokens).toBe(12);
   });
 
+  it('uses a conservative max_tokens for older Claude models when omitted', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(
+      okResponse({
+        model: 'claude-3-opus-20240229',
+        content: [{ type: 'text', text: 'ok' }],
+        usage: { input_tokens: 5, output_tokens: 2 },
+      }),
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const client = new AnthropicClient({ apiKey: 'sk-ant-test' });
+    await client.complete([{ role: 'user', content: 'hello' }], {
+      model: 'claude-3-opus-20240229',
+    });
+    const body = JSON.parse((fetchMock.mock.calls[0]![1] as RequestInit).body as string) as {
+      max_tokens: number;
+    };
+    // The old default of 32,768 exceeded this model's 4,096-token ceiling.
+    expect(body.max_tokens).toBe(4096);
+  });
+
   it('extracts system messages into top-level parameter', async () => {
     const fetchMock = jest.fn().mockResolvedValue(
       okResponse({

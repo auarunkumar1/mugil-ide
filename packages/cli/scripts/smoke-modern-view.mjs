@@ -494,6 +494,44 @@ async function runScenario() {
 
     console.log('  ✓ Gallery: Skills Gallery (19), Compliance → 2 cards');
 
+    // 4. Hamburger menu dropdown scrollbar on short desktop viewport (1280x480)
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 480,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await sleep(200);
+    await cdp.evaluate(`toggleMenuDropdown(); true`);
+    const menuProbe = await cdp.evaluate(`(() => {
+      const dd = document.getElementById('header-menu-dropdown');
+      const rect = dd.getBoundingClientRect();
+      const cs = getComputedStyle(dd);
+      return {
+        isOpen: dd.classList.contains('show'),
+        overflowY: cs.overflowY,
+        scrollHeight: dd.scrollHeight,
+        clientHeight: dd.clientHeight,
+        bottom: Math.round(rect.bottom),
+        innerHeight: window.innerHeight,
+      };
+    })()`);
+    assertTrue(menuProbe.isOpen, 'hamburger menu opens', menuProbe);
+    assertEq(menuProbe.overflowY, 'auto', 'hamburger menu has vertical scrollbar (overflow-y: auto)');
+    assertTrue(
+      menuProbe.scrollHeight > menuProbe.clientHeight,
+      'hamburger menu scrolls when taller than short viewport',
+      menuProbe,
+    );
+    assertTrue(
+      menuProbe.bottom <= menuProbe.innerHeight,
+      'hamburger menu stays clamped inside viewport (not clipped off bottom)',
+      menuProbe,
+    );
+    await cdp.evaluate(`closeMenuDropdown(); true`);
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+    console.log('  ✓ Hamburger Menu: scrollable, clamped within short viewport');
+
     const rendererErrors = diagnostics.exceptions.filter((e) =>
       /MugilModernView|katex|marked|renderModernStreamChunk/.test(e),
     );

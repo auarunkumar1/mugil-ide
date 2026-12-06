@@ -267,6 +267,7 @@ export class HandoffManager {
       model: modelId,
       protocol: this.byId.get(modelId)?.protocol,
       maxTokens: options.maxTokens,
+      maxOutputTokens: this.byId.get(modelId)?.maxOutputTokens,
       temperature: options.temperature,
       thinkingLevel: options.thinkingLevel,
       thinkingBudgetTokens: options.thinkingBudgetTokens,

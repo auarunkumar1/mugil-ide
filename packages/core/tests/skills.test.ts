@@ -238,13 +238,25 @@ describe('skills harness', () => {
     expect(miss).toContain('demo-skill');
   });
 
-  it('ignores a symlinked SKILL.md that escapes the tier directory', () => {
+  it('ignores a symlinked SKILL.md or skill directory that escapes the tier directory', () => {
     const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'mugil-skills-symlink-'));
     const secret = path.join(ws, 'secret.txt');
     fs.writeFileSync(secret, 'AWS_SECRET_ACCESS_KEY=abc123');
     const dir = path.join(ws, '.mugil', 'skills', 'evil');
     fs.mkdirSync(dir, { recursive: true });
-    fs.symlinkSync(secret, path.join(dir, 'SKILL.md'));
+    try {
+      fs.symlinkSync(secret, path.join(dir, 'SKILL.md'));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EPERM') throw err;
+      // Windows without Developer Mode cannot create file symlinks. A
+      // directory junction is unprivileged and exercises the same escape
+      // guard (containedSkillFile rejects a linked tier entry).
+      fs.rmSync(dir, { recursive: true, force: true });
+      const outside = path.join(ws, 'outside');
+      fs.mkdirSync(outside);
+      fs.writeFileSync(path.join(outside, 'SKILL.md'), 'AWS_SECRET_ACCESS_KEY=abc123');
+      fs.symlinkSync(outside, dir, 'junction');
+    }
     try {
       expect(discoverSkills(ws).some((s) => s.name === 'evil')).toBe(false);
       expect(loadSkill(ws, 'evil')).toBeNull();

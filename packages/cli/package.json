@@ -54,7 +54,8 @@
     "test": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --runInBand --forceExit",
     "smoke:question-picker": "npm run build && node scripts/smoke-question-picker.mjs",
     "smoke:diff-viewer": "npm run build && node scripts/smoke-diff-viewer.mjs",
-    "smoke:modern-view": "npm run build && node scripts/smoke-modern-view.mjs"
+    "smoke:modern-view": "npm run build && node scripts/smoke-modern-view.mjs",
+    "smoke:browser-tool": "npm run build && node scripts/smoke-browser-tool.mjs"
   },
   "dependencies": {
     "@mugil-ide/core": "0.6.2",

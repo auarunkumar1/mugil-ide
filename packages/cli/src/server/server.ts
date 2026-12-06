@@ -2,7 +2,6 @@ import * as http from 'node:http';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import * as crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -18,6 +17,8 @@ import {
   writeUserEnv,
   globalStepDebugger,
   globalSecretVault,
+  createPqSessionAuthority,
+  generatePqId,
 } from '@mugil-ide/core';
 import { getWebUiHtml } from './html.js';
 import { EMBEDDED_VENDOR_ASSETS } from './embeddedVendor.js';
@@ -218,7 +219,8 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
   // Diffs are computed on a worker thread so a slow (O(N·M) worst-case) patch
   // never blocks the event loop for other requests. Disposed in close().
   const diffRunner = createDiffRunner();
-  const sessionToken = process.env.MUGIL_IDE_AUTH_TOKEN || crypto.randomBytes(24).toString('hex');
+  const pqAuthority = createPqSessionAuthority();
+  const sessionToken = process.env.MUGIL_IDE_AUTH_TOKEN || pqAuthority.mintSessionToken();
   const desiredPort = options.port !== undefined ? options.port : Number(process.env.PORT || 0);
   const isRemoteEnabled = options.remote !== false && process.env.MUGIL_IDE_LOCAL_ONLY !== '1';
   const explicitHost = options.host;
@@ -842,7 +844,13 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
 
     if (url.pathname === '/api/status' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ provider: engine.config.provider, activeModel }));
+      res.end(
+        JSON.stringify({
+          provider: engine.config.provider,
+          activeModel,
+          pqSecurity: { algorithm: pqAuthority.algorithm, nativePq: pqAuthority.nativePq },
+        }),
+      );
       return;
     }
     if (url.pathname === '/api/session/remote-stream' && req.method === 'GET') {
@@ -2231,13 +2239,24 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
         getMaxToolIterations,
         getThinkingLevel,
       } = await import('@mugil-ide/core');
+      const finiteOrNull = (v: number): number | null => (Number.isFinite(v) ? v : null);
+      const historyBudget = finiteOrNull(getHistoryBudget());
+      const maxTurns = finiteOrNull(getMaxHistoryTurns());
+      const maxOutputTokens = finiteOrNull(getMaxOutputTokens());
+      const maxToolIterations = finiteOrNull(getMaxToolIterations());
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          historyBudget: getHistoryBudget(),
-          maxTurns: getMaxHistoryTurns(),
-          maxOutputTokens: getMaxOutputTokens(),
-          maxToolIterations: getMaxToolIterations(),
+          historyBudget,
+          maxTurns,
+          maxOutputTokens,
+          maxToolIterations,
+          unlimited:
+            historyBudget === null &&
+            maxTurns === null &&
+            maxOutputTokens === null &&
+            maxToolIterations === null,
+          autoCompact: true,
           webfetchEnabled:
             process.env.MUGIL_IDE_ENABLE_WEBFETCH !== '0' &&
             process.env.MUGIL_IDE_ENABLE_WEBFETCH !== 'false',
@@ -2251,26 +2270,46 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
     if (url.pathname === '/api/config' && req.method === 'POST') {
       try {
         const data = (await readJsonBody(req)) as {
-          historyBudget?: number;
-          maxTurns?: number;
-          maxOutputTokens?: number;
-          maxToolIterations?: number;
+          historyBudget?: number | null;
+          maxTurns?: number | null;
+          maxOutputTokens?: number | null;
+          maxToolIterations?: number | null;
+          unlimited?: boolean;
           webfetchEnabled?: boolean;
           turboMode?: boolean;
           thinkingLevel?: 'off' | 'low' | 'medium' | 'high';
         };
-        if (typeof data.historyBudget === 'number' && data.historyBudget > 0) {
-          process.env.MUGIL_IDE_TOKEN_LIMIT = String(Math.floor(data.historyBudget));
-          process.env.MUGIL_IDE_HISTORY_BUDGET = String(Math.floor(data.historyBudget));
-        }
-        if (typeof data.maxTurns === 'number' && data.maxTurns > 0) {
-          process.env.MUGIL_IDE_MAX_TURNS = String(Math.floor(data.maxTurns));
-        }
-        if (typeof data.maxOutputTokens === 'number' && data.maxOutputTokens > 0) {
-          process.env.MUGIL_IDE_MAX_OUTPUT_TOKENS = String(Math.floor(data.maxOutputTokens));
-        }
-        if (typeof data.maxToolIterations === 'number' && data.maxToolIterations > 0) {
-          process.env.MUGIL_IDE_MAX_TOOL_ITERATIONS = String(Math.floor(data.maxToolIterations));
+        if (data.unlimited === true) {
+          delete process.env.MUGIL_IDE_TOKEN_LIMIT;
+          delete process.env.MUGIL_IDE_HISTORY_BUDGET;
+          delete process.env.MUGIL_IDE_MAX_TURNS;
+          delete process.env.MUGIL_IDE_MAX_OUTPUT_TOKENS;
+          delete process.env.MUGIL_IDE_OUTPUT_BUDGET;
+          delete process.env.MUGIL_IDE_MAX_TOOL_ITERATIONS;
+        } else {
+          if (data.historyBudget === null || data.historyBudget === 0) {
+            delete process.env.MUGIL_IDE_TOKEN_LIMIT;
+            delete process.env.MUGIL_IDE_HISTORY_BUDGET;
+          } else if (typeof data.historyBudget === 'number' && data.historyBudget > 0) {
+            process.env.MUGIL_IDE_TOKEN_LIMIT = String(Math.floor(data.historyBudget));
+            process.env.MUGIL_IDE_HISTORY_BUDGET = String(Math.floor(data.historyBudget));
+          }
+          if (data.maxTurns === null || data.maxTurns === 0) {
+            delete process.env.MUGIL_IDE_MAX_TURNS;
+          } else if (typeof data.maxTurns === 'number' && data.maxTurns > 0) {
+            process.env.MUGIL_IDE_MAX_TURNS = String(Math.floor(data.maxTurns));
+          }
+          if (data.maxOutputTokens === null || data.maxOutputTokens === 0) {
+            delete process.env.MUGIL_IDE_MAX_OUTPUT_TOKENS;
+            delete process.env.MUGIL_IDE_OUTPUT_BUDGET;
+          } else if (typeof data.maxOutputTokens === 'number' && data.maxOutputTokens > 0) {
+            process.env.MUGIL_IDE_MAX_OUTPUT_TOKENS = String(Math.floor(data.maxOutputTokens));
+          }
+          if (data.maxToolIterations === null || data.maxToolIterations === 0) {
+            delete process.env.MUGIL_IDE_MAX_TOOL_ITERATIONS;
+          } else if (typeof data.maxToolIterations === 'number' && data.maxToolIterations > 0) {
+            process.env.MUGIL_IDE_MAX_TOOL_ITERATIONS = String(Math.floor(data.maxToolIterations));
+          }
         }
         if (typeof data.webfetchEnabled === 'boolean') {
           process.env.MUGIL_IDE_ENABLE_WEBFETCH = data.webfetchEnabled ? '1' : '0';
@@ -2295,14 +2334,25 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           getMaxToolIterations,
           getThinkingLevel,
         } = await import('@mugil-ide/core');
+        const finiteOrNull = (v: number): number | null => (Number.isFinite(v) ? v : null);
+        const historyBudget = finiteOrNull(getHistoryBudget());
+        const maxTurns = finiteOrNull(getMaxHistoryTurns());
+        const maxOutputTokens = finiteOrNull(getMaxOutputTokens());
+        const maxToolIterations = finiteOrNull(getMaxToolIterations());
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
             ok: true,
-            historyBudget: getHistoryBudget(),
-            maxTurns: getMaxHistoryTurns(),
-            maxOutputTokens: getMaxOutputTokens(),
-            maxToolIterations: getMaxToolIterations(),
+            historyBudget,
+            maxTurns,
+            maxOutputTokens,
+            maxToolIterations,
+            unlimited:
+              historyBudget === null &&
+              maxTurns === null &&
+              maxOutputTokens === null &&
+              maxToolIterations === null,
+            autoCompact: true,
             webfetchEnabled:
               process.env.MUGIL_IDE_ENABLE_WEBFETCH !== '0' &&
               process.env.MUGIL_IDE_ENABLE_WEBFETCH !== 'false',
@@ -2381,10 +2431,9 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
 
     // Mid-task `question` tool round-trip: server asks → browser picks → answer.
     const questionResolvers = new Map<
-      number,
+      string,
       { resolve: (answer: string) => void; timer: NodeJS.Timeout }
     >();
-    let questionSeq = 0;
     // 120s default; overridable so the browser smoke can exercise the timeout
     // path in seconds instead of minutes.
     const questionTimeoutRaw = Number(process.env.MUGIL_IDE_QUESTION_TIMEOUT_MS ?? 120_000);
@@ -2393,10 +2442,9 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
 
     // Tool-permission approval round-trip: `ask`-gated call → browser modal → allow/deny.
     const approvalResolvers = new Map<
-      number,
+      string,
       { resolve: (granted: boolean) => void; timer: NodeJS.Timeout }
     >();
-    let approvalSeq = 0;
     const APPROVAL_TIMEOUT_MS = 120_000;
     /**
      * Settles any open question/approval prompt so an aborted turn unwinds now
@@ -2611,7 +2659,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       activeModel,
       {
         onQuestion: async (q) => {
-          const id = ++questionSeq;
+          const id = generatePqId('q', 12);
           broadcastPayload(
             JSON.stringify({
               type: 'question',
@@ -2631,7 +2679,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
         },
         onAsk: async (call) => {
           if (turboMode) return true;
-          const id = ++approvalSeq;
+          const id = generatePqId('apr', 12);
           let args: string;
           try {
             args = JSON.stringify(JSON.parse(call.arguments), null, 2);
@@ -2730,10 +2778,10 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
             sendStatusNow();
           }
         } else if (msg.type === 'question_answer') {
-          const entry = questionResolvers.get(Number(msg.id));
+          const entry = questionResolvers.get(String(msg.id ?? ''));
           if (entry) {
             clearTimeout(entry.timer);
-            questionResolvers.delete(Number(msg.id));
+            questionResolvers.delete(String(msg.id ?? ''));
             entry.resolve(String(msg.answer ?? ''));
             broadcastPayload(JSON.stringify({ type: 'dismiss_prompts' }));
           }
@@ -2746,10 +2794,10 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           repl.printPrompt();
           sendStatusNow();
         } else if (msg.type === 'approval_answer') {
-          const entry = approvalResolvers.get(Number(msg.id));
+          const entry = approvalResolvers.get(String(msg.id ?? ''));
           if (entry) {
             clearTimeout(entry.timer);
-            approvalResolvers.delete(Number(msg.id));
+            approvalResolvers.delete(String(msg.id ?? ''));
             entry.resolve(msg.granted !== false);
             broadcastPayload(JSON.stringify({ type: 'dismiss_prompts' }));
           }

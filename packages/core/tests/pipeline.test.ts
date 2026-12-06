@@ -1,10 +1,10 @@
 import {
   Pipeline,
-  MIN_MAX_OUTPUT_TOKENS,
   DEFAULT_MAX_OUTPUT_TOKENS,
   DEFAULT_MAX_TOOL_ITERATIONS,
   getMaxOutputTokens,
   getMaxToolIterations,
+  resolveMaxOutputTokens,
 } from '../src/pipeline.js';
 import { SmartCache } from '../src/modules/smart-cache/index.js';
 import { inputSavingsPercent } from '../src/savings.js';
@@ -501,15 +501,13 @@ describe('Pipeline', () => {
       return (client.complete as jest.Mock).mock.calls[0]![1].maxTokens as number;
     }
 
-    it('does not shrink max_tokens when history overflows the prompt budget', async () => {
+    it('does not shrink or artificially cap max_tokens when history overflows the prompt budget', async () => {
       const overflow: ChatMessage[] = [
         { role: 'user', content: 'x'.repeat(20_000) },
         { role: 'assistant', content: 'y'.repeat(20_000) },
       ];
       const maxTokens = await captureMaxTokens(overflow);
-      // The old maths floored this at 256 and cut every reply off mid-sentence.
-      expect(maxTokens).toBeGreaterThanOrEqual(MIN_MAX_OUTPUT_TOKENS);
-      expect(maxTokens).toBe(DEFAULT_MAX_OUTPUT_TOKENS);
+      expect(maxTokens).toBeUndefined();
     });
 
     it('still honours an explicit maxTokens under an overflowing history', async () => {
@@ -520,14 +518,76 @@ describe('Pipeline', () => {
       await expect(captureMaxTokens(overflow, { maxTokens: 3000 })).resolves.toBe(3000);
     });
 
-    it('supports getMaxOutputTokens with defaults and MUGIL_IDE_MAX_OUTPUT_TOKENS', () => {
-      expect(getMaxOutputTokens({})).toBe(DEFAULT_MAX_OUTPUT_TOKENS);
+    it('caps unlimited output to the remaining context room instead of overflowing it', () => {
+      // Known ceiling that fits: let the provider pick its own default.
+      expect(resolveMaxOutputTokens(100_000, Number.POSITIVE_INFINITY, 32_768)).toBeUndefined();
+      expect(resolveMaxOutputTokens(100_000, Number.POSITIVE_INFINITY, 8192)).toBeUndefined();
+      // Known ceiling larger than the room: cap to the room.
+      expect(resolveMaxOutputTokens(20_000, Number.POSITIVE_INFINITY, 32_768)).toBe(20_000);
+      expect(resolveMaxOutputTokens(50_000, Number.POSITIVE_INFINITY, 100_000)).toBe(50_000);
+      // Unknown ceiling: conservative 4k while room is tight, omitted when ample.
+      expect(resolveMaxOutputTokens(100_000, Number.POSITIVE_INFINITY)).toBeUndefined();
+      expect(resolveMaxOutputTokens(20_000, Number.POSITIVE_INFINITY)).toBe(4096);
+      expect(resolveMaxOutputTokens(2_000, Number.POSITIVE_INFINITY)).toBe(2_000);
+      expect(resolveMaxOutputTokens(500, Number.POSITIVE_INFINITY)).toBe(500);
+    });
+
+    it('keeps explicit caps inside the remaining context room', () => {
+      expect(resolveMaxOutputTokens(10_000, 3000)).toBe(3000);
+      expect(resolveMaxOutputTokens(2_000, 3000)).toBe(2000);
+    });
+
+    it('uses the routed model catalog ceiling for a small-context model', async () => {
+      const client = {
+        mock: false,
+        complete: jest.fn().mockResolvedValue({
+          provider: 'openai',
+          model: 'tiny-model',
+          content: 'answer',
+          usage: { promptTokens: 5, completionTokens: 5, totalTokens: 10 },
+          finishReason: 'stop',
+        }),
+      } as unknown as ProviderClient;
+      const pipeline = new Pipeline({
+        cache: new SmartCache({
+          backend: new MemoryBackend(),
+          ttlSeconds: 3600,
+          embedding: new LexicalEmbedding(),
+        }),
+        handoff: new HandoffManager({
+          client,
+          models: [
+            {
+              id: 'tiny-model',
+              tier: 'cheap',
+              costPerMTokIn: 0,
+              costPerMTokOut: 0,
+              contextWindow: 8000,
+              // Larger than the remaining room, so the pipeline must cap to it.
+              maxOutputTokens: 16_384,
+            },
+          ],
+        }),
+      });
+
+      await pipeline.ask('hi', { noCache: true });
+      const maxTokens = (client.complete as jest.Mock).mock.calls[0]![1].maxTokens as number;
+      // Proves the routed catalog ceiling reached the sizing logic: without it
+      // the unknown-model fallback would cap at 4,096.
+      expect(maxTokens).toBeGreaterThan(4096);
+      expect(maxTokens).toBeLessThan(8000);
+    });
+
+    it('supports getMaxOutputTokens with unlimited defaults and MUGIL_IDE_MAX_OUTPUT_TOKENS', () => {
+      expect(DEFAULT_MAX_OUTPUT_TOKENS).toBe(Number.POSITIVE_INFINITY);
+      expect(getMaxOutputTokens({})).toBe(Number.POSITIVE_INFINITY);
       expect(getMaxOutputTokens({ MUGIL_IDE_MAX_OUTPUT_TOKENS: '16384' })).toBe(16384);
       expect(getMaxOutputTokens({ MUGIL_IDE_OUTPUT_BUDGET: '4096' })).toBe(4096);
     });
 
-    it('supports getMaxToolIterations with defaults and MUGIL_IDE_MAX_TOOL_ITERATIONS', () => {
-      expect(getMaxToolIterations({})).toBe(DEFAULT_MAX_TOOL_ITERATIONS);
+    it('supports getMaxToolIterations with unlimited defaults and MUGIL_IDE_MAX_TOOL_ITERATIONS', () => {
+      expect(DEFAULT_MAX_TOOL_ITERATIONS).toBe(Number.POSITIVE_INFINITY);
+      expect(getMaxToolIterations({})).toBe(Number.POSITIVE_INFINITY);
       expect(getMaxToolIterations({ MUGIL_IDE_MAX_TOOL_ITERATIONS: '35' })).toBe(35);
     });
 

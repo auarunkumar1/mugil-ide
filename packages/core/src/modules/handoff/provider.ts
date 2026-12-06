@@ -16,6 +16,12 @@ export interface ProviderCompleteOptions {
   /** Optional catalog-selected wire protocol; clients may fall back to heuristics. */
   protocol?: 'chat' | 'messages' | 'responses';
   maxTokens?: number;
+  /**
+   * Catalog ceiling for the model's output tokens, when known. Anthropic's
+   * Messages API requires a concrete `max_tokens`; adapters use this to avoid
+   * asking for more than an older model can produce.
+   */
+  maxOutputTokens?: number;
   temperature?: number;
   thinkingLevel?: ThinkingLevel;
   thinkingBudgetTokens?: number;
@@ -368,7 +374,9 @@ export class OpenAiWireClient implements ProviderClient {
       messages: toOpenAiMessages(messages),
     };
     if (options.temperature !== undefined) body.temperature = options.temperature;
-    if (options.maxTokens !== undefined) body.max_tokens = options.maxTokens;
+    if (options.maxTokens !== undefined && Number.isFinite(options.maxTokens)) {
+      body.max_tokens = options.maxTokens;
+    }
     if (options.tools && options.tools.length > 0) {
       const tools = toOpenAiTools(options.tools);
       if (tools) {

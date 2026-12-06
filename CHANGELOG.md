@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Unlimited context, tokens, and tool calls with model-aware auto-compaction, post-quantum session & entity IDs, scrollable header menu, and a zero-dependency CDP browser testing tool with autoclicking.**
+
+### Added
+
+- **Model-aware automatic context compaction (`compactor.ts`)**:
+  - Dynamically compacts multi-turn conversation history (`autoCompactHistory`) and long mid-turn `ToolLoop` call/result chains (`compactToolLoopMessages`) when approaching the active model's physical `contextWindow` (~75% threshold).
+  - Runs non-blocking background LLM summarization in `AgentRepl` with instant structured Caveman/RTK fallback, eliminating `Context overflow` crashes on unbounded sessions.
+  - Emits `{ type: 'compacted' }` pipeline events surfaced in the REPL/Web UI.
+- **Post-quantum session tokens & entity IDs (`pqIds.ts`)**:
+  - Zero-dependency `createPqSessionAuthority()` using Node native **ML-KEM-768** (FIPS 203), **ML-DSA-65** (FIPS 204), and **SHAKE256** (FIPS 202) on Node ≥ 24.7, with automatic 256-bit CSPRNG + SHAKE256/SHA3-512 fallback on Node 20–23.
+  - Replaced `crypto.randomBytes(24)` session tokens, sequential WS question/approval IDs, `sha1` workspace session tags (with transparent legacy fallback), `Math.random()` step-debugger breakpoint IDs, sequential blob IDs, and timestamp-based worktree branch suffixes with PQ-derived identifiers.
+- **Zero-dependency CDP `browser` tool with autoclicking (`browserTool.ts`)**:
+  - Uses system Chrome/Chromium/Edge over Chrome DevTools Protocol with Node's native `WebSocket` (and pure-Node RFC 6455 fallback on Node 20–21).
+  - Supports `open`/`navigate` (including `localhost`/`127.0.0.1` for local webapp testing), `snapshot` (visible interactive element map + CSS selectors), `click`, `fill`/`type`, `select`, `press`, `wait_for`, `evaluate`, `diagnostics` (live JS exceptions, console errors, and HTTP ≥ 400 / network failures), `screenshot` (workspace-contained), and `close`.
+  - Two-mode `autoclick`: autonomous UI crawl/tester mode (discovers & clicks visible controls, reporting DOM transitions and errors) and targeted repeat/interval mode (`repeat`, `intervalMs`, `stopWhenSelector`).
+  - Integrated into `workspaceTools.ts`, `permissions.ts` (`deny` in `plan`/`explore`, `ask` in `act`), `toolPruner.ts`, and `npm run smoke:browser-tool`.
+
+### Changed
+
+- **Removed all artificial context, token, and tool-call limits**:
+  - `getHistoryBudget()`, `getMaxHistoryTurns()`, `getMaxOutputTokens()`, `getMaxToolIterations()`, `ToolLoop`, subagents (`task`), and `sessions.ts` (`MAX_ENTRIES` / `MAX_CONTENT_CHARS`) default to unlimited (`Infinity`) instead of fixed caps (e.g., 64k budget, 100 turns, 40/20 tool calls, 32k output, 1.5k local model cap, 48k tool output cap, 4k subagent cap).
+  - Updated `GET/POST /api/config` and Web UI Session Setup / Modules modals to reflect unlimited + auto-compact mode.
+  - Anthropic's required `max_tokens` now follows the model catalog's output ceiling (with conservative 4k/8k/32k family fallbacks), and unlimited output is capped to the remaining context room so older Claude models cannot reject an over-large request and near-limit prompts cannot overflow the window.
+
+### Fixed
+
+- **Hamburger menu dropdown scrollbar**: Added viewport-clamped `max-height`, `overflow-y: auto`, `overscroll-behavior: contain`, and `flex-shrink: 0` on menu items in `html.ts` so desktop and short-viewport windows scroll cleanly without clipping.
+
 ## [0.6.2] - 2026-12-04
 
 **Grounded compliance skills, a Modern View that renders markdown, GFM tables and LaTeX, and a single-line responsive top bar.**

@@ -229,6 +229,7 @@ export type PipelineEvent =
   | { type: 'handoff'; attempts: string[]; model: string; mock?: boolean }
   | { type: 'tool'; name: string; args?: string; index?: number }
   | { type: 'tool-result'; name: string; index?: number; ok: boolean; result: string }
+  | { type: 'compacted'; scope: 'history' | 'tool-loop'; removedCount: number; savedTokens: number }
   | { type: 'truncated'; finishReason: string; maxTokens: number }
   | { type: 'done'; usage: Usage }
   /**

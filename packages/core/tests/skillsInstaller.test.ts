@@ -259,7 +259,7 @@ license: Apache-2.0
     );
     expect(inferredName).toBe('my-skill');
   });
-  it('does not copy VCS data, dotenv files or symlinks when importing a folder', () => {
+  it('does not copy VCS data, dotenv files or linked paths when importing a folder', () => {
     const srcDir = path.join(root, 'leaky-skill');
     fs.mkdirSync(path.join(srcDir, 'scripts'), { recursive: true });
     fs.mkdirSync(path.join(srcDir, '.git'), { recursive: true });
@@ -274,14 +274,27 @@ license: Apache-2.0
     fs.writeFileSync(path.join(srcDir, 'scripts', 'run.sh'), '#!/bin/bash');
     const secret = path.join(root, 'outside.txt');
     fs.writeFileSync(secret, 'SECRET');
-    fs.symlinkSync(secret, path.join(srcDir, 'linked.txt'));
+    let linkedEntry = 'linked.txt';
+    try {
+      fs.symlinkSync(secret, path.join(srcDir, linkedEntry));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EPERM') throw err;
+      // Windows without Developer Mode cannot create file symlinks; junction
+      // an outside directory instead so the "never follow a link" rule is
+      // still exercised on that platform.
+      const outsideDir = path.join(root, 'outside-dir');
+      fs.mkdirSync(outsideDir);
+      fs.writeFileSync(path.join(outsideDir, 'secret.txt'), 'SECRET');
+      linkedEntry = 'linked-dir';
+      fs.symlinkSync(outsideDir, path.join(srcDir, linkedEntry), 'junction');
+    }
     const res = installFromPath(root, srcDir, { overwrite: true });
     expect(fs.existsSync(path.join(res.dir, 'SKILL.md'))).toBe(true);
     expect(fs.existsSync(path.join(res.dir, 'scripts', 'run.sh'))).toBe(true);
     expect(fs.existsSync(path.join(res.dir, '.env'))).toBe(false);
     expect(fs.existsSync(path.join(res.dir, '.git'))).toBe(false);
     expect(fs.existsSync(path.join(res.dir, 'node_modules'))).toBe(false);
-    expect(fs.existsSync(path.join(res.dir, 'linked.txt'))).toBe(false);
+    expect(fs.existsSync(path.join(res.dir, linkedEntry))).toBe(false);
   });
   it('uninstalling a missing skill creates nothing on disk', () => {
     const ws = path.join(root, 'empty-ws');

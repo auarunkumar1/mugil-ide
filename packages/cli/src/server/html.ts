@@ -774,7 +774,13 @@ export function getWebUiHtml(): string {
       border: 1px solid var(--border);
       border-radius: 8px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-      min-width: 200px;
+      min-width: 220px;
+      max-height: calc(100vh - 60px);
+      max-height: calc(100dvh - 60px);
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
       z-index: 1000;
       padding: 6px;
       flex-direction: column;
@@ -783,8 +789,13 @@ export function getWebUiHtml(): string {
     .menu-dropdown-content.show {
       display: flex;
     }
+    .menu-dropdown-content > *,
+    #menu-theme-list > * {
+      flex-shrink: 0;
+    }
     .menu-item-btn {
       width: 100%;
+      flex-shrink: 0;
       text-align: left;
       background: transparent;
       border: none;
@@ -2179,7 +2190,7 @@ export function getWebUiHtml(): string {
           </button>
           <div class="menu-divider"></div>
           <button class="menu-item-btn" onclick="closeMenuDropdown(); openSessionSetupModal();">
-            <span>🚀 Session Setup & Limits</span>
+            <span>🚀 Session Setup</span>
           </button>
           <button class="menu-item-btn" onclick="closeMenuDropdown(); openWelcomeModal();">
             <span>📦 Built-in Local AI (llama.cpp)</span>
@@ -2968,80 +2979,21 @@ export function getWebUiHtml(): string {
           <div id="setup-workspace-msg" style="display:none; font-size:11px; margin-top:6px;"></div>
         </div>
 
-        <!-- Workload Quick Presets -->
-        <div>
-          <label style="font-size:12px; font-weight:600; color:var(--text); margin-bottom:6px; display:block;">Suggested Workload Presets:</label>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" id="preset-btn-light" class="btn preset-btn" onclick="applyWorkloadPreset('light')" style="font-size:11.5px; padding:5px 12px; border-radius:6px;" title="32k context, 8k output, 10 tools, 20 turns">💬 Light Convo</button>
-            <button type="button" id="preset-btn-deep" class="btn preset-btn btn-primary" onclick="applyWorkloadPreset('deep')" style="font-size:11.5px; padding:5px 12px; border-radius:6px;" title="64k context, 32k output, 25 tools, 50 turns">🛠 Deep Development (Rec)</button>
-            <button type="button" id="preset-btn-big" class="btn preset-btn" onclick="applyWorkloadPreset('big')" style="font-size:11.5px; padding:5px 12px; border-radius:6px;" title="128k context, 64k output, 60 tools, 100 turns">🏗 Big Codebase & Audit</button>
+        <!-- Unlimited Context, Tokens & Tool Calls Banner -->
+        <div style="background:#0d1117; border:1px solid var(--border); border-radius:8px; padding:12px 14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+            <span style="font-size:12px; font-weight:600; color:var(--text);">♾️ Context, Token & Tool Call Limits:</span>
+            <span style="font-size:11px; font-weight:700; color:var(--green);">UNLIMITED · Auto-Compact Active</span>
           </div>
+          <div style="font-size:10.5px; color:#58a6ff; margin-top:2px;">• <b>Behavior:</b> Artificial turn, output-token, history-budget, and tool-iteration caps are removed.</div>
+          <div style="font-size:10px; color:var(--text-dim); margin-top:2px;">• <b>Auto Compaction:</b> Automatically compacts older turns and tool-loop chains when approaching the active model's context window.</div>
         </div>
 
-        <!-- Sliders with synced inputs & dual explanations -->
-        <div style="display:flex; flex-direction:column; gap:14px; background:#0d1117; border:1px solid var(--border); border-radius:8px; padding:14px;">
-          <!-- 1. Context Token Budget -->
-          <div>
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-              <label style="font-size:12px; font-weight:600; color:var(--text);" for="setup-history-budget">Context Token Budget:</label>
-              <div style="display:flex; align-items:center; gap:4px;">
-                <input type="number" id="setup-history-budget" value="64000" step="1000" min="1000" max="256000" oninput="syncSliderFromInput('history-budget')" style="width:80px; background:#161b22; border:1px solid var(--border); color:var(--text); padding:3px 6px; border-radius:4px; font-size:11px; text-align:right;" />
-                <span style="font-size:11px; color:var(--text-dim);">tok</span>
-              </div>
-            </div>
-            <input type="range" id="slider-history-budget" min="1000" max="256000" step="1000" value="64000" oninput="syncInputFromSlider('history-budget')" style="width:100%; accent-color:var(--accent); cursor:pointer;" />
-            <div style="font-size:10.5px; color:#58a6ff; margin-top:2px;">• <b>Def:</b> How much past conversation and project code the AI can remember at once.</div>
-            <div style="font-size:10px; color:var(--text-dim); margin-top:1px;">• <b>Technical:</b> History sliding-window budget for history compaction before sending prompt.</div>
-          </div>
-
-          <!-- 2. Max Output Tokens -->
-          <div>
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-              <label style="font-size:12px; font-weight:600; color:var(--text);" for="setup-max-output">Max Output Tokens:</label>
-              <div style="display:flex; align-items:center; gap:4px;">
-                <input type="number" id="setup-max-output" value="32768" step="1024" min="1024" max="131072" oninput="syncSliderFromInput('max-output')" style="width:80px; background:#161b22; border:1px solid var(--border); color:var(--text); padding:3px 6px; border-radius:4px; font-size:11px; text-align:right;" />
-                <span style="font-size:11px; color:var(--text-dim);">tok</span>
-              </div>
-            </div>
-            <input type="range" id="slider-max-output" min="1024" max="131072" step="1024" value="32768" oninput="syncInputFromSlider('max-output')" style="width:100%; accent-color:var(--accent); cursor:pointer;" />
-            <div style="font-size:10.5px; color:#58a6ff; margin-top:2px;">• <b>Def:</b> Maximum length of a single AI reply or file written in one step.</div>
-            <div style="font-size:10px; color:var(--text-dim); margin-top:1px;">• <b>Technical:</b> Model completion max_tokens ceiling; stops responses or reports from truncating.</div>
-          </div>
-
-          <!-- 3. Max Tool Iterations per Turn -->
-          <div>
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-              <label style="font-size:12px; font-weight:600; color:var(--text);" for="setup-max-tool-iters">Max Tool Calls per Turn:</label>
-              <div style="display:flex; align-items:center; gap:4px;">
-                <input type="number" id="setup-max-tool-iters" value="40" min="5" max="200" oninput="syncSliderFromInput('max-tool-iters')" style="width:80px; background:#161b22; border:1px solid var(--border); color:var(--text); padding:3px 6px; border-radius:4px; font-size:11px; text-align:right;" />
-                <span style="font-size:11px; color:var(--text-dim);">calls</span>
-              </div>
-            </div>
-            <input type="range" id="slider-max-tool-iters" min="5" max="200" step="1" value="40" oninput="syncInputFromSlider('max-tool-iters')" style="width:100%; accent-color:var(--accent); cursor:pointer;" />
-            <div style="font-size:10.5px; color:#58a6ff; margin-top:2px;">• <b>Def:</b> Max actions (reading/writing files, shell commands) before pausing for your approval.</div>
-            <div style="font-size:10px; color:var(--text-dim); margin-top:1px;">• <b>Technical:</b> Bounded iteration limit for ToolLoop; if reached mid-task, prompts user to extend.</div>
-          </div>
-
-          <!-- 4. Max History Turns -->
-          <div>
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-              <label style="font-size:12px; font-weight:600; color:var(--text);" for="setup-max-turns">Max History Turns:</label>
-              <div style="display:flex; align-items:center; gap:4px;">
-                <input type="number" id="setup-max-turns" value="100" min="5" max="500" oninput="syncSliderFromInput('max-turns')" style="width:80px; background:#161b22; border:1px solid var(--border); color:var(--text); padding:3px 6px; border-radius:4px; font-size:11px; text-align:right;" />
-                <span style="font-size:11px; color:var(--text-dim);">turns</span>
-              </div>
-            </div>
-            <input type="range" id="slider-max-turns" min="5" max="500" step="5" value="100" oninput="syncInputFromSlider('max-turns')" style="width:100%; accent-color:var(--accent); cursor:pointer;" />
-            <div style="font-size:10.5px; color:#58a6ff; margin-top:2px;">• <b>Def:</b> Number of conversational rounds kept before summarizing earlier turns.</div>
-            <div style="font-size:10px; color:var(--text-dim); margin-top:1px;">• <b>Technical:</b> Message eviction threshold in budgetConversationHistory.</div>
-          </div>
-        </div>
-
-        <!-- Estimated Budget per million & per turn -->
+        <!-- Estimated Pricing per 1M tokens -->
         <div style="background:#0d1117; border:1px solid var(--border); border-radius:6px; padding:12px 14px;">
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-size:12px; color:var(--text-dim); font-weight:600;">📊 Estimated Cost / Single Turn:</span>
-            <span id="setup-estimated-cost" style="font-size:14px; font-weight:700; color:var(--green);">$0.0000</span>
+            <span style="font-size:12px; color:var(--text-dim); font-weight:600;">📊 Model Token Pricing:</span>
+            <span id="setup-estimated-cost" style="font-size:14px; font-weight:700; color:var(--green);">$0.00 / 1M</span>
           </div>
           <div id="setup-pricing-detail" style="font-size:11px; color:var(--text-dim); margin-top:4px;">
             Pricing per 1M tokens: $0.00 In · $0.00 Out
@@ -3103,26 +3055,12 @@ export function getWebUiHtml(): string {
         <button class="btn" onclick="closeModulesModal()">✕</button>
       </div>
       <div style="padding:12px 16px; background:var(--panel-bg); border-bottom:1px solid var(--border);">
-        <div style="font-weight:600; font-size:12.5px; margin-bottom:6px; color:var(--text);">⚙ Context Token Limiter & History Budget</div>
-        <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-          <div style="display:flex; align-items:center; gap:6px;">
-            <label style="font-size:11px; color:var(--text-dim);" for="cfg-history-budget">Budget (Tokens):</label>
-            <input type="number" id="cfg-history-budget" style="width:90px; background:#0d1117; border:1px solid var(--border); color:var(--text); padding:3px 6px; border-radius:4px; font-size:11px;" value="64000" step="1000" min="1000" />
-          </div>
-          <div style="display:flex; align-items:center; gap:6px;">
-            <label style="font-size:11px; color:var(--text-dim);" for="cfg-max-turns">Max History Turns:</label>
-            <input type="number" id="cfg-max-turns" style="width:70px; background:#0d1117; border:1px solid var(--border); color:var(--text); padding:3px 6px; border-radius:4px; font-size:11px;" value="100" min="2" max="500" />
-          </div>
-          <div style="display:flex; align-items:center; gap:6px;">
-            <label style="font-size:11px; color:var(--text-dim);" for="cfg-max-output">Max Output Tokens:</label>
-            <input type="number" id="cfg-max-output" style="width:80px; background:#0d1117; border:1px solid var(--border); color:var(--text); padding:3px 6px; border-radius:4px; font-size:11px;" value="32768" step="1024" min="1024" />
-          </div>
-          <div style="display:flex; align-items:center; gap:6px;">
-            <label style="font-size:11px; color:var(--text-dim);" for="cfg-max-tool-iters">Max Tool Calls:</label>
-            <input type="number" id="cfg-max-tool-iters" style="width:65px; background:#0d1117; border:1px solid var(--border); color:var(--text); padding:3px 6px; border-radius:4px; font-size:11px;" value="20" min="5" max="200" />
-          </div>
-          <button class="btn btn-primary" style="padding:3px 10px; font-size:11px;" onclick="saveConfigLimits()">Save Limits</button>
-          <span id="cfg-save-status" style="font-size:11px; color:var(--green); display:none;">✓ Saved</span>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div style="font-weight:600; font-size:12.5px; color:var(--text);">♾️ Unlimited Context, Tokens & Tool Calls</div>
+          <span style="font-size:11px; color:var(--green); font-weight:600;">✓ Auto Context Compaction Active</span>
+        </div>
+        <div style="font-size:11px; color:var(--text-dim); margin-top:4px;">
+          All artificial turn, token, and tool-iteration caps are removed; older history and long tool-loop chains auto-compact dynamically based on the active model's context window.
         </div>
       </div>
       <div style="padding:10px 16px; background:var(--panel-bg); border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
@@ -3683,11 +3621,22 @@ export function getWebUiHtml(): string {
       closeMenuDropdown();
     }
 
+    function clampDropdownHeight(dd) {
+      if (!dd || !dd.classList.contains('show')) return;
+      const rect = dd.getBoundingClientRect();
+      const avail = Math.max(160, Math.floor(window.innerHeight - rect.top - 12));
+      dd.style.maxHeight = avail + 'px';
+      dd.style.overflowY = 'auto';
+    }
+
     function toggleEngineDropdown(e) {
       if (e) e.stopPropagation();
       closeMenuDropdown();
       const dd = document.getElementById('header-engine-dropdown');
-      if (dd) dd.classList.toggle('show');
+      if (dd) {
+        dd.classList.toggle('show');
+        clampDropdownHeight(dd);
+      }
     }
 
     function closeEngineDropdown() {
@@ -4244,9 +4193,6 @@ export function getWebUiHtml(): string {
       }
     }
     let currentTurboMode = false;
-    let configuredHistoryBudget = 64000;
-    let configuredMaxOutputTokens = 32768;
-    let configuredMaxToolIters = 40;
     let activeLeftTab = 'agent';
     let activeRightTab = 'files';
     let activeModelTab = 'local';
@@ -4973,14 +4919,23 @@ export function getWebUiHtml(): string {
       if (e) e.stopPropagation();
       closeEngineDropdown();
       const dd = document.getElementById('header-menu-dropdown');
-      if (dd) dd.classList.toggle('show');
+      if (dd) {
+        dd.classList.toggle('show');
+        clampDropdownHeight(dd);
+      }
     }
 
     function toggleMenuThemeSection() {
       const list = document.getElementById('menu-theme-list');
       if (!list) return;
       list.style.display = list.style.display === 'none' || !list.style.display ? 'flex' : 'none';
+      clampDropdownHeight(document.getElementById('header-menu-dropdown'));
     }
+
+    window.addEventListener('resize', () => {
+      clampDropdownHeight(document.getElementById('header-menu-dropdown'));
+      clampDropdownHeight(document.getElementById('header-engine-dropdown'));
+    });
 
     function closeMenuDropdown() {
       const dd = document.getElementById('header-menu-dropdown');
@@ -7097,33 +7052,6 @@ export function getWebUiHtml(): string {
         const res = await fetch('/api/config');
         if (res.ok) {
           const cfg = await res.json();
-          if (cfg.historyBudget) {
-            configuredHistoryBudget = cfg.historyBudget;
-            const el = document.getElementById('cfg-history-budget');
-            if (el) el.value = cfg.historyBudget;
-            const setupEl = document.getElementById('setup-history-budget');
-            if (setupEl) setupEl.value = cfg.historyBudget;
-          }
-          if (cfg.maxTurns) {
-            const el = document.getElementById('cfg-max-turns');
-            if (el) el.value = cfg.maxTurns;
-          }
-          if (cfg.maxOutputTokens) {
-            configuredMaxOutputTokens = cfg.maxOutputTokens;
-            const el = document.getElementById('cfg-max-output');
-            if (el) el.value = cfg.maxOutputTokens;
-            const setupEl = document.getElementById('setup-max-output');
-            if (setupEl) setupEl.value = cfg.maxOutputTokens;
-          }
-          if (cfg.maxToolIterations) {
-            configuredMaxToolIters = cfg.maxToolIterations;
-            const el = document.getElementById('cfg-max-tool-iters');
-            if (el) el.value = cfg.maxToolIterations;
-            const setupEl = document.getElementById('setup-max-tool-iters');
-            if (setupEl) setupEl.value = cfg.maxToolIterations;
-            const sliderEl = document.getElementById('slider-max-tool-iters');
-            if (sliderEl) sliderEl.value = cfg.maxToolIterations;
-          }
           if (cfg.turboMode !== undefined) {
             updateTurboUI(cfg.turboMode);
           }
@@ -7135,118 +7063,8 @@ export function getWebUiHtml(): string {
       } catch (e) {}
     }
 
-    async function saveConfigLimits() {
-      const budget = Number(document.getElementById('cfg-history-budget').value);
-      const turns = Number(document.getElementById('cfg-max-turns').value);
-      const maxOutput = Number(document.getElementById('cfg-max-output').value);
-      const maxToolIters = Number(document.getElementById('cfg-max-tool-iters')?.value || 20);
-      try {
-        const res = await fetch('/api/config', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ historyBudget: budget, maxTurns: turns, maxOutputTokens: maxOutput, maxToolIterations: maxToolIters }),
-        });
-        if (res.ok) {
-          configuredHistoryBudget = budget;
-          configuredMaxOutputTokens = maxOutput;
-          configuredMaxToolIters = maxToolIters;
-          const status = document.getElementById('cfg-save-status');
-          if (status) {
-            status.style.display = 'inline';
-            setTimeout(() => { status.style.display = 'none'; }, 2000);
-          }
-        }
-      } catch (e) {
-        alert('Failed to save config limits');
-      }
-    }
-
-    function syncInputFromSlider(field) {
-      const slider = document.getElementById('slider-' + field);
-      const input = document.getElementById('setup-' + field);
-      if (slider && input) {
-        input.value = slider.value;
-      }
-      updateActivePresetButton();
-      updateCostEstimate();
-      checkModelThinkingSupport(chosenId);
-    }
-
-    function syncSliderFromInput(field) {
-      const slider = document.getElementById('slider-' + field);
-      const input = document.getElementById('setup-' + field);
-      if (slider && input) {
-        slider.value = input.value;
-      }
-      updateActivePresetButton();
-      updateCostEstimate();
-    }
-
-    function highlightPresetButton(preset) {
-      ['light', 'deep', 'big'].forEach((p) => {
-        const btn = document.getElementById('preset-btn-' + p);
-        if (btn) {
-          if (p === preset) {
-            btn.classList.add('btn-primary');
-          } else {
-            btn.classList.remove('btn-primary');
-          }
-        }
-      });
-    }
-
-    function updateActivePresetButton() {
-      const b = Number(document.getElementById('setup-history-budget')?.value);
-      const o = Number(document.getElementById('setup-max-output')?.value);
-      const i = Number(document.getElementById('setup-max-tool-iters')?.value);
-      const t = Number(document.getElementById('setup-max-turns')?.value);
-      if (b === 32000 && o === 8192 && i === 10 && t === 20) {
-        highlightPresetButton('light');
-      } else if (b === 64000 && o === 32768 && i === 25 && t === 50) {
-        highlightPresetButton('deep');
-      } else if (b === 128000 && o === 65536 && i === 60 && t === 100) {
-        highlightPresetButton('big');
-      } else {
-        highlightPresetButton(null);
-      }
-    }
-
-    function applyWorkloadPreset(preset) {
-      let budget = 64000, output = 32768, iters = 40, turns = 100;
-      if (preset === 'light') {
-        budget = 32000; output = 8192; iters = 10; turns = 20;
-      } else if (preset === 'deep') {
-        budget = 64000; output = 32768; iters = 25; turns = 50;
-      } else if (preset === 'big') {
-        budget = 128000; output = 65536; iters = 60; turns = 100;
-      }
-      const setField = (name, val) => {
-        const inp = document.getElementById('setup-' + name);
-        if (inp) inp.value = val;
-        const sld = document.getElementById('slider-' + name);
-        if (sld) sld.value = val;
-      };
-      setField('history-budget', budget);
-      setField('max-output', output);
-      setField('max-tool-iters', iters);
-      setField('max-turns', turns);
-      highlightPresetButton(preset);
-      updateCostEstimate();
-    }
-
     function openSessionSetupModal() {
       populateSetupModels();
-      const setField = (name, val) => {
-        const inp = document.getElementById('setup-' + name);
-        if (inp) inp.value = val;
-        const sld = document.getElementById('slider-' + name);
-        if (sld) sld.value = val;
-      };
-      setField('history-budget', configuredHistoryBudget);
-      setField('max-output', configuredMaxOutputTokens);
-      setField('max-tool-iters', configuredMaxToolIters);
-      const maxTurnsEl = document.getElementById('cfg-max-turns');
-      setField('max-turns', maxTurnsEl ? Number(maxTurnsEl.value) || 100 : 100);
 
       const wsBadge = document.getElementById('setup-workspace-current-badge');
       if (wsBadge) wsBadge.textContent = currentWorkspaceRoot || '.';
@@ -7261,7 +7079,6 @@ export function getWebUiHtml(): string {
       const turboCb = document.getElementById('setup-turbo-checkbox');
       if (turboCb) turboCb.checked = currentTurboMode;
       onTurboCheckboxChange();
-      updateActivePresetButton();
       updateCostEstimate();
       document.getElementById('session-setup-modal').classList.add('open');
     }
@@ -7533,10 +7350,6 @@ export function getWebUiHtml(): string {
       const cloudSelect = document.getElementById('setup-cloud-model-select');
       const chosenId = cloudSelect && cloudSelect.value ? cloudSelect.value : activeModelId;
       const m = (allAvailableModels || []).find((x) => x.id === chosenId);
-      const budgetInput = document.getElementById('setup-history-budget');
-      const maxOutputInput = document.getElementById('setup-max-output');
-      const historyBudget = Number(budgetInput ? budgetInput.value : 64000) || 64000;
-      const maxOutput = Number(maxOutputInput ? maxOutputInput.value : 32768) || 32768;
 
       const costIn = (m && typeof m.costPerMTokIn === 'number') ? m.costPerMTokIn : 0;
       const costOut = (m && typeof m.costPerMTokOut === 'number') ? m.costPerMTokOut : 0;
@@ -7549,10 +7362,9 @@ export function getWebUiHtml(): string {
         if (costEl) costEl.textContent = 'Free ($0.00)';
         if (detailEl) detailEl.textContent = 'Local LLM / free provider (zero API token cost)';
       } else {
-        const turnCost = ((historyBudget * costIn) + (maxOutput * costOut)) / 1000000;
-        if (costEl) costEl.textContent = '~$' + turnCost.toFixed(4);
+        if (costEl) costEl.textContent = '$' + costIn.toFixed(2) + ' in / $' + costOut.toFixed(2) + ' out';
         if (detailEl) {
-          detailEl.textContent = 'Rate: $' + costIn.toFixed(2) + ' / 1M in · $' + costOut.toFixed(2) + ' / 1M out (at ' + Math.round(historyBudget/1000) + 'k in + ' + Math.round(maxOutput/1000) + 'k out)';
+          detailEl.textContent = 'Pricing per 1M tokens: $' + costIn.toFixed(2) + ' In · $' + costOut.toFixed(2) + ' Out (unlimited turns, auto-compacted)';
         }
       }
     }
@@ -7593,10 +7405,6 @@ export function getWebUiHtml(): string {
     }
 
     async function applySessionSetup() {
-      const budget = Number(document.getElementById('setup-history-budget').value) || 64000;
-      const maxOutput = Number(document.getElementById('setup-max-output').value) || 32768;
-      const maxToolIters = Number(document.getElementById('setup-max-tool-iters')?.value || 40);
-      const maxTurns = Number(document.getElementById('setup-max-turns')?.value || 100);
       const webfetchVal = Boolean(document.getElementById('setup-webfetch-checkbox')?.checked);
       const turboVal = Boolean(document.getElementById('setup-turbo-checkbox').checked);
 
@@ -7644,27 +7452,12 @@ export function getWebUiHtml(): string {
         await selectModel(targetModel, targetProvider);
       }
 
-      // 2. Save config limits
-      configuredHistoryBudget = budget;
-      configuredMaxOutputTokens = maxOutput;
-      configuredMaxToolIters = maxToolIters;
-      const bEl = document.getElementById('cfg-history-budget');
-      if (bEl) bEl.value = budget;
-      const oEl = document.getElementById('cfg-max-output');
-      if (oEl) oEl.value = maxOutput;
-      const tEl = document.getElementById('cfg-max-tool-iters');
-      if (tEl) tEl.value = maxToolIters;
-      const trnEl = document.getElementById('cfg-max-turns');
-      if (trnEl) trnEl.value = maxTurns;
-
+      // 2. Save config (unlimited context/tokens/tool calls + auto-compact)
       await fetch('/api/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          historyBudget: budget,
-          maxOutputTokens: maxOutput,
-          maxToolIterations: maxToolIters,
-          maxTurns: maxTurns,
+          unlimited: true,
           webfetchEnabled: webfetchVal,
           turboMode: turboVal,
           thinkingLevel: currentThinkingLevel,

@@ -9,6 +9,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { generatePqId } from '../security/pqIds.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -41,7 +42,7 @@ export class WorktreeSquadManager {
    */
   async createWorktree(agentId: string, branchName?: string): Promise<WorktreeInfo> {
     const safeId = agentId.replace(/[^a-zA-Z0-9_-]/g, '_');
-    const branch = branchName ?? `mugil/squad-${safeId}-${Date.now().toString(36)}`;
+    const branch = branchName ?? `mugil/squad-${safeId}-${generatePqId('', 8)}`;
     const worktreeDir = path.join(this.workspaceRoot, '.mugil', 'worktrees', safeId);
 
     // Clean up any stale directory if it exists

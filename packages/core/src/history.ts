@@ -46,12 +46,16 @@ export interface HistoryBudgetResult {
   compressionSavings: InputSavings;
 }
 
-export const DEFAULT_HISTORY_BUDGET = 64_000;
-export const DEFAULT_MAX_HISTORY_TURNS = 100;
+export const DEFAULT_HISTORY_BUDGET = Number.POSITIVE_INFINITY;
+export const DEFAULT_MAX_HISTORY_TURNS = Number.POSITIVE_INFINITY;
 
 export function getHistoryBudget(env: NodeJS.ProcessEnv = process.env): number {
   const custom = env.MUGIL_IDE_TOKEN_LIMIT || env.MUGIL_IDE_HISTORY_BUDGET;
   if (custom) {
+    const norm = custom.trim().toLowerCase();
+    if (norm === 'unlimited' || norm === 'infinity' || norm === '0') {
+      return Number.POSITIVE_INFINITY;
+    }
     const parsed = Number(custom);
     if (Number.isFinite(parsed) && parsed > 0) return Math.floor(parsed);
   }
@@ -61,6 +65,10 @@ export function getHistoryBudget(env: NodeJS.ProcessEnv = process.env): number {
 export function getMaxHistoryTurns(env: NodeJS.ProcessEnv = process.env): number {
   const custom = env.MUGIL_IDE_MAX_TURNS;
   if (custom) {
+    const norm = custom.trim().toLowerCase();
+    if (norm === 'unlimited' || norm === 'infinity' || norm === '0') {
+      return Number.POSITIVE_INFINITY;
+    }
     const parsed = Number(custom);
     if (Number.isFinite(parsed) && parsed > 0) return Math.floor(parsed);
   }
@@ -116,7 +124,7 @@ export function budgetConversationHistory(
       compressionSavings.savedTokens += Math.max(0, before - after);
     }
     const cost = countTokens(turn.prompt) + countTokens(turn.response);
-    if (tokens + cost > budgetTokens && kept.length > 0) {
+    if (Number.isFinite(budgetTokens) && tokens + cost > budgetTokens && kept.length > 0) {
       dropped += 1;
       evicted.unshift(rawTurn);
       evictedTokens +=

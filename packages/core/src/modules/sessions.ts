@@ -33,9 +33,12 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { SavingsBreakdown } from '../types.js';
+import { generatePqId, pqWorkspaceTag } from './security/pqIds.js';
 
 export interface SessionEntry {
   id: number;
+  /** Post-quantum unique turn identifier. */
+  pqId?: string;
   prompt: string;
   response: string;
   model?: string;
@@ -77,15 +80,26 @@ export interface SessionFile {
   stats?: SessionStats;
 }
 
-const MAX_ENTRIES = 50;
-const MAX_CONTENT_CHARS = 200_000;
+// Unlimited session entries and content lengths (auto-compacted dynamically on model context).
+
+function legacySha1WorkspaceTag(workspace: string): string {
+  return crypto.createHash('sha1').update(path.resolve(workspace)).digest('hex').slice(0, 10);
+}
 
 /**
- * Short stable tag for a workspace root, used to scope the auto-saved
- * session file per project directory.
+ * Short stable post-quantum tag for a workspace root, used to scope the
+ * auto-saved session file per project directory.
  */
 function workspaceTag(workspace: string): string {
-  return crypto.createHash('sha1').update(path.resolve(workspace)).digest('hex').slice(0, 10);
+  return pqWorkspaceTag(workspace);
+}
+
+/** Legacy SHA-1 auto-saved session file path (pre-v0.7.0 migration). */
+function legacySha1SessionFilePath(
+  env: NodeJS.ProcessEnv = process.env,
+  workspace = process.cwd(),
+): string {
+  return path.join(sessionDir(env), `last-session-${legacySha1WorkspaceTag(workspace)}.json`);
 }
 
 /**
@@ -197,10 +211,14 @@ export function saveSession(
   stats?: SessionStats,
 ): string {
   try {
+    const normalized = entries.map((e) => ({
+      ...e,
+      pqId: e.pqId || generatePqId('turn', 12),
+    }));
     const session: SessionFile = {
       version: 2,
       savedAt: Date.now(),
-      entries: entries.slice(-MAX_ENTRIES),
+      entries: normalized,
       ...(stats ? { stats } : {}),
     };
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -258,9 +276,15 @@ export function loadSessionFile(file = sessionFilePath()): {
   // On the auto-resume (startup) path, sweep up the legacy global
   // `last-session.json` from pre-workspace-scoping versions so it doesn't
   // linger on disk. Named-session loads pass an explicit file and skip this.
-  if (file === sessionFilePath()) removeLegacySessionFile();
+  const isDefaultFile = file === sessionFilePath();
+  if (isDefaultFile) removeLegacySessionFile();
+  let targetFile = file;
+  if (isDefaultFile && !fs.existsSync(targetFile)) {
+    const legacySha1 = legacySha1SessionFilePath();
+    if (fs.existsSync(legacySha1)) targetFile = legacySha1;
+  }
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf-8')) as SessionFile;
+    const parsed = JSON.parse(fs.readFileSync(targetFile, 'utf-8')) as SessionFile;
     if (
       !parsed ||
       (parsed.version !== 1 && parsed.version !== 2) ||
@@ -273,12 +297,13 @@ export function loadSessionFile(file = sessionFilePath()): {
         (e) =>
           e &&
           typeof e.prompt === 'string' &&
-          typeof e.response === 'string' &&
-          e.prompt.length < MAX_CONTENT_CHARS &&
-          e.response.length < MAX_CONTENT_CHARS,
+          typeof e.response === 'string',
       )
-      .map((e) => ({ ...e, id: Number(e.id) || 0 }))
-      .slice(-MAX_ENTRIES);
+      .map((e) => ({
+        ...e,
+        id: Number(e.id) || 0,
+        pqId: typeof e.pqId === 'string' && e.pqId.length > 0 ? e.pqId : generatePqId('turn', 12),
+      }));
     return { entries, stats: sanitizeStats(parsed.stats) };
   } catch {
     return { entries: [], stats: null };
@@ -321,7 +346,10 @@ export function loadMode(
   workspace = process.cwd(),
 ): 'plan' | 'act' | null {
   try {
-    const raw = JSON.parse(fs.readFileSync(modeFilePath(env, workspace), 'utf8')) as {
+    const primary = modeFilePath(env, workspace);
+    const legacy = path.join(sessionDir(env), `mode-${legacySha1WorkspaceTag(workspace)}.json`);
+    const target = fs.existsSync(primary) ? primary : legacy;
+    const raw = JSON.parse(fs.readFileSync(target, 'utf8')) as {
       mode?: string;
     };
     return raw.mode === 'plan' || raw.mode === 'act' ? raw.mode : null;

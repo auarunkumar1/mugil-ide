@@ -152,6 +152,13 @@ writeJson('packages/core/src/rules/registry.json', registry);
 updateChangelog(newVersion);
 
 console.log(`  ✓ bumped to ${newVersion}`);
+// Keep npm's lockfile in sync with the new workspace versions; otherwise the
+// next `npm ci` rejects the lock (it still points at the previous version).
+execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], {
+  cwd: root,
+  stdio: 'inherit',
+  shell: true,
+});
 execFileSync('npm', ['run', 'pack'], { cwd: root, stdio: 'inherit', shell: true });
 
 if (mode === 'bump' || mode === 'publish') {

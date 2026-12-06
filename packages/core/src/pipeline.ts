@@ -26,6 +26,11 @@ import { ToolLoop, type ToolLoopResult, type ToolRegistry } from './modules/tool
 import { globalStepDebugger, type StepDebugger } from './modules/tool-loop/stepDebugger.js';
 import { fireWebhooks, parseWebhookConfigs, type WebhookConfig } from './modules/webhooks.js';
 import { globalSecretVault } from './modules/security/secretVault.js';
+import {
+  autoCompactHistory,
+  computeCompactionThreshold,
+} from './modules/compaction/compactor.js';
+import type { ConversationTurn } from './history.js';
 import * as path from 'node:path';
 import { executePreflight, pruneToolSchemas, determineActiveBundles } from './modules/hybrid/index.js';
 import type { LlamaServerManager } from './modules/llamacpp/server.js';
@@ -111,15 +116,20 @@ const DEFAULT_SYSTEM_PROMPT =
  * generous: an answer cut off mid-sentence is a functional bug, not a token
  * saving.
  */
-export const DEFAULT_MAX_OUTPUT_TOKENS = 32_768;
-export const DEFAULT_MAX_TOOL_ITERATIONS = 40;
+export const DEFAULT_MAX_OUTPUT_TOKENS = Number.POSITIVE_INFINITY;
+export const DEFAULT_MAX_TOOL_ITERATIONS = Number.POSITIVE_INFINITY;
 
 /**
- * Resolves the default max tool iterations from environment or falls back to DEFAULT_MAX_TOOL_ITERATIONS.
+ * Resolves the default max tool iterations from environment or falls back to
+ * DEFAULT_MAX_TOOL_ITERATIONS (unlimited).
  */
 export function getMaxToolIterations(env: NodeJS.ProcessEnv = process.env): number {
   const custom = env.MUGIL_IDE_MAX_TOOL_ITERATIONS;
   if (custom) {
+    const norm = custom.trim().toLowerCase();
+    if (norm === 'unlimited' || norm === 'infinity' || norm === '0') {
+      return Number.POSITIVE_INFINITY;
+    }
     const parsed = Number(custom);
     if (Number.isFinite(parsed) && parsed > 0) return Math.floor(parsed);
   }
@@ -127,11 +137,16 @@ export function getMaxToolIterations(env: NodeJS.ProcessEnv = process.env): numb
 }
 
 /**
- * Resolves the default max output tokens from environment or falls back to DEFAULT_MAX_OUTPUT_TOKENS.
+ * Resolves the default max output tokens from environment or falls back to
+ * DEFAULT_MAX_OUTPUT_TOKENS (unlimited).
  */
 export function getMaxOutputTokens(env: NodeJS.ProcessEnv = process.env): number {
   const custom = env.MUGIL_IDE_MAX_OUTPUT_TOKENS || env.MUGIL_IDE_OUTPUT_BUDGET;
   if (custom) {
+    const norm = custom.trim().toLowerCase();
+    if (norm === 'unlimited' || norm === 'infinity' || norm === '0') {
+      return Number.POSITIVE_INFINITY;
+    }
     const parsed = Number(custom);
     if (Number.isFinite(parsed) && parsed > 0) return Math.floor(parsed);
   }
@@ -148,6 +163,55 @@ export const MIN_MAX_OUTPUT_TOKENS = 1024;
 
 /** Slack left for the provider's own framing when sizing max_tokens. */
 const CONTEXT_SAFETY_MARGIN = 1024;
+
+/**
+ * When output tokens are unlimited we normally omit `max_tokens`, but only
+ * while at least this much context room remains. Below it, a provider's own
+ * default (Anthropic defaults to our 32k cap) could overflow the window.
+ */
+const UNLIMITED_OUTPUT_OMIT_ROOM = 32_768;
+
+/**
+ * Conservative per-request output ceiling when the model catalog reports no
+ * `maxOutputTokens`. Erring low is safe: a lower cap only shortens one reply,
+ * while an over-large one is a hard 400 from providers that validate it.
+ */
+const DEFAULT_CONSERVATIVE_OUTPUT_TOKENS = 4096;
+
+/**
+ * Resolves the `max_tokens` value for one request from the remaining context
+ * room, the caller's preferred cap (`Infinity` when unlimited), and the
+ * model's catalog output ceiling.
+ *
+ * Returns `undefined` to let the provider choose its own default when doing so
+ * cannot overflow the remaining context; otherwise returns a finite cap.
+ */
+export function resolveMaxOutputTokens(
+  contextRoom: number,
+  preferred: number,
+  modelMaxOutputTokens?: number,
+): number | undefined {
+  if (!Number.isFinite(contextRoom) || contextRoom <= 0) return undefined;
+  const room = Math.floor(contextRoom);
+  if (Number.isFinite(preferred)) {
+    const maxTokens = Math.min(preferred, room);
+    const floor = Math.min(MIN_MAX_OUTPUT_TOKENS, room);
+    return Math.max(floor, Math.floor(maxTokens));
+  }
+  const modelCeiling =
+    typeof modelMaxOutputTokens === 'number' &&
+    Number.isFinite(modelMaxOutputTokens) &&
+    modelMaxOutputTokens > 0
+      ? Math.floor(modelMaxOutputTokens)
+      : undefined;
+  if (modelCeiling !== undefined) {
+    // Omit only when the model's own ceiling fits in the room; otherwise cap
+    // to the room so the provider cannot ask for more than remains.
+    return room < modelCeiling ? Math.max(1, room) : undefined;
+  }
+  if (room >= UNLIMITED_OUTPUT_OMIT_ROOM) return undefined;
+  return Math.max(1, Math.min(room, DEFAULT_CONSERVATIVE_OUTPUT_TOKENS));
+}
 
 /**
  * The engine pipeline: signature-strip -> token-efficient refinement ->
@@ -447,66 +511,108 @@ export class Pipeline {
     const messages: ChatMessage[] = [];
     const system = systemParts.filter((p) => p.trim().length > 0).join('\n\n');
     if (system.trim().length > 0) messages.push({ role: 'system', content: system });
-    if (options.history && options.history.length > 0) {
-      messages.push(...options.history);
+    let activeHistory = options.history ? [...options.history] : [];
+    const systemTokens = countTokens(system);
+    const toolsTokens = effectiveTools ? countTokens(JSON.stringify(effectiveTools)) : 0;
+    let historyTokens = activeHistory.reduce((acc, m) => acc + countTokens(m.content), 0);
+    let totalPromptTokens = refine.refinedTokens + systemTokens + historyTokens + toolsTokens;
+
+    const routed = this.handoff.route(totalPromptTokens, options.preferredModel);
+    const contextWindow = routed.contextWindow;
+    const modelMaxOutputTokens =
+      typeof routed.maxOutputTokens === 'number' &&
+      Number.isFinite(routed.maxOutputTokens) &&
+      routed.maxOutputTokens > 0
+        ? Math.floor(routed.maxOutputTokens)
+        : undefined;
+
+    // Auto-compact conversation history when approaching the active model's context window.
+    const compactThreshold = computeCompactionThreshold(contextWindow, CONTEXT_SAFETY_MARGIN);
+    if (activeHistory.length >= 2 && totalPromptTokens > compactThreshold) {
+      const turns: ConversationTurn[] = [];
+      for (let i = 0; i + 1 < activeHistory.length; i += 2) {
+        const u = activeHistory[i]!;
+        const a = activeHistory[i + 1]!;
+        turns.push({ prompt: u.content, response: a.content });
+      }
+      if (turns.length > 0) {
+        const availableHistoryBudget = Math.max(
+          512,
+          compactThreshold - refine.refinedTokens - systemTokens - toolsTokens,
+        );
+        const compacted = await autoCompactHistory(turns, {
+          contextWindow,
+          explicitBudget: availableHistoryBudget,
+          compactOlderTurns: true,
+        });
+        const nextHistory: ChatMessage[] = [];
+        if (compacted.compactedSummary) {
+          nextHistory.push({ role: 'user', content: compacted.compactedSummary });
+          nextHistory.push({ role: 'assistant', content: '[acknowledged earlier context]' });
+        }
+        for (const t of compacted.turns) {
+          nextHistory.push({ role: 'user', content: t.prompt });
+          nextHistory.push({ role: 'assistant', content: t.response });
+        }
+        if (activeHistory.length % 2 === 1) {
+          nextHistory.push(activeHistory[activeHistory.length - 1]!);
+        }
+        activeHistory = nextHistory;
+        historyTokens = activeHistory.reduce((acc, m) => acc + countTokens(m.content), 0);
+        totalPromptTokens = refine.refinedTokens + systemTokens + historyTokens + toolsTokens;
+        if (compacted.droppedCount > 0 || compacted.compressionSavings.savedTokens > 0) {
+          savings.savedTokens += compacted.compressionSavings.savedTokens;
+          if (savings.breakdown) {
+            savings.breakdown.caveman += compacted.compressionSavings.savedTokens;
+          }
+          emit({
+            type: 'compacted',
+            scope: 'history',
+            removedCount: compacted.droppedCount,
+            savedTokens: compacted.compressionSavings.savedTokens,
+          });
+        }
+      }
+    }
+
+    if (activeHistory.length > 0) {
+      messages.push(...activeHistory);
     }
     messages.push({ role: 'user', content: effectivePrompt });
 
-    const systemTokens = countTokens(system);
-    const historyTokens = options.history
-      ? options.history.reduce((acc, m) => acc + countTokens(m.content), 0)
-      : 0;
-    const toolsTokens = effectiveTools ? countTokens(JSON.stringify(effectiveTools)) : 0;
-    const totalPromptTokens = refine.refinedTokens + systemTokens + historyTokens + toolsTokens;
-
     const outputBudget = ponytailOutputBudget(ponytailOpts);
-    // Output budget is sized independently of the prompt-trimming budget.
-    // Previously the prompt budget was also the generation budget, so a session
-    // with history + tool schemas over budget floored max_tokens at 256 and
-    // every reply was cut off mid-sentence.
-    //
-    // Precedence: an explicit cap is a cap. When the caller passes maxTokens
-    // AND ponytail an outputBudget, the tighter of the two wins — neither
-    // silently overrides the other.
     const caps = [options.maxTokens, outputBudget].filter(
       (v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0,
     );
     const preferred = caps.length > 0 ? Math.min(...caps) : getMaxOutputTokens();
-    const contextWindow = this.handoff.route(
-      totalPromptTokens,
-      options.preferredModel,
-    ).contextWindow;
-    const sizeFor = (promptTokens: number): number => {
+    const sizeFor = (promptTokens: number): number | undefined => {
       const contextRoom = contextWindow - promptTokens - CONTEXT_SAFETY_MARGIN;
       if (!Number.isFinite(contextRoom) || contextRoom <= 0) {
         throw new Error(
           `Context overflow: prompt (${promptTokens} tokens) plus safety margin (${CONTEXT_SAFETY_MARGIN}) exceeds model context window (${contextWindow})`,
         );
       }
-      let maxTokens = preferred;
-      maxTokens = Math.min(maxTokens, contextRoom);
-      const floor = Math.min(MIN_MAX_OUTPUT_TOKENS, Math.floor(contextRoom));
-      return Math.max(floor, Math.floor(maxTokens));
+      return resolveMaxOutputTokens(contextRoom, preferred, modelMaxOutputTokens);
     };
     const maxTokens = sizeFor(totalPromptTokens);
     emit({ type: 'stage', stage: 'handoff' });
-    let cachedExtraTokens = 0;
-    let lastCountedLength = messages.length;
     const completion = hasTools
       ? await new ToolLoop({
           handoff: this.handoff,
           stepDebugger: this.stepDebugger,
           maxIterations: options.maxToolIterations ?? getMaxToolIterations(),
+          contextWindow,
           onLimitReached: options.onLimitReached,
-          // Tool results grow the context every iteration; re-size the output
-          // budget against what is actually about to be sent.
-          // Incrementally accumulate newly added message tokens (O(K) vs O(K^2)).
+          onCompact: (info) =>
+            emit({
+              type: 'compacted',
+              scope: 'tool-loop',
+              removedCount: info.removedCount,
+              savedTokens: info.savedTokens,
+            }),
           sizeMaxTokens: (msgs) => {
-            while (lastCountedLength < msgs.length) {
-              cachedExtraTokens += countTokens(msgs[lastCountedLength]!.content);
-              lastCountedLength += 1;
-            }
-            return sizeFor(totalPromptTokens + cachedExtraTokens);
+            const msgTokens = msgs.reduce((sum, m) => sum + countTokens(m.content), 0);
+            return sizeFor(msgTokens + toolsTokens);
           },
           onTool: (call, index) => {
             emit({ type: 'tool', name: call.name, args: call.arguments, index });
@@ -606,7 +712,7 @@ export class Pipeline {
     const finishReason = completion.finishReason;
     const truncated = finishReason === 'length' || finishReason === 'max_tokens';
     if (truncated) {
-      emit({ type: 'truncated', finishReason, maxTokens });
+      emit({ type: 'truncated', finishReason, maxTokens: maxTokens ?? 0 });
     }
     if (!options.noCache && !hasTools && !truncated) {
       const isAsync = options.asyncStore ?? this.asyncStore;

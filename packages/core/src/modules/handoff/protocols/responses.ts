@@ -58,7 +58,7 @@ export class ResponsesAdapter implements ProtocolAdapter {
       body.temperature = options.temperature;
     }
 
-    if (options.maxTokens !== undefined) {
+    if (options.maxTokens !== undefined && Number.isFinite(options.maxTokens)) {
       body.max_output_tokens = options.maxTokens;
     }
 
