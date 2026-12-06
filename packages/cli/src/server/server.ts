@@ -19,6 +19,10 @@ import {
   globalSecretVault,
   createPqSessionAuthority,
   generatePqId,
+  BrowserSessionManager,
+  type BrowserDriverFactory,
+  type BrowserFrame,
+  type BrowserState,
 } from '@mugil-ide/core';
 import { getWebUiHtml } from './html.js';
 import { EMBEDDED_VENDOR_ASSETS } from './embeddedVendor.js';
@@ -200,6 +204,8 @@ export interface ServerOptions {
   remote?: boolean;
   engine: Engine;
   model?: string;
+  /** Injectable browser driver (tests); defaults to local Chrome/Edge over CDP. */
+  browserDriverFactory?: BrowserDriverFactory;
   /** Called after `POST /api/shutdown` has been flushed to the browser. */
   onShutdown?: () => void;
 }
@@ -247,6 +253,27 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       }
     }
   };
+
+  // One long-lived automation browser for the IDE. The agent tools and the
+  // Browser pane share it, so frames survive turns and the pane mirrors exactly
+  // what the agent is testing.
+  let lastBrowserFrame: BrowserFrame | null = null;
+  let lastBrowserState: BrowserState | null = null;
+  const browserManager = new BrowserSessionManager(
+    process.cwd(),
+    options.browserDriverFactory,
+    {
+      onFrame: (frame) => {
+        lastBrowserFrame = frame;
+        broadcastPayload(JSON.stringify({ type: 'browser_frame', frame }));
+      },
+      onState: (state) => {
+        lastBrowserState = state;
+        if (!state.active) lastBrowserFrame = null;
+        broadcastPayload(JSON.stringify({ type: 'browser_state', state }));
+      },
+    },
+  );
 
   const tokenDir = path.join(os.homedir(), '.config', 'mugil-ide');
   const tokenFile = path.join(tokenDir, 'session.token');
@@ -2424,6 +2451,18 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
         // ignore
       }
     }
+    // Late-joining clients (refresh, second device) get the current Browser
+    // pane state and frame without waiting for the agent's next action.
+    try {
+      if (lastBrowserState) {
+        ws.send(JSON.stringify({ type: 'browser_state', state: lastBrowserState }));
+      }
+      if (lastBrowserFrame) {
+        ws.send(JSON.stringify({ type: 'browser_frame', frame: lastBrowserFrame }));
+      }
+    } catch {
+      // ignore
+    }
 
     // `ws` emits 'error' for frame-level violations (invalid opcode, bad UTF-8,
     // oversized frame). Unhandled, that event takes down the whole process.
@@ -2695,6 +2734,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
             approvalResolvers.set(id, { resolve, timer });
           });
         },
+        browserManager,
       },
     );
     activeRepl = repl;
@@ -2865,6 +2905,10 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           if (msg.cols) {
             repl?.setColumns(Number(msg.cols));
           }
+        } else if (msg.type === 'browser_refresh') {
+          await browserManager.refresh();
+        } else if (msg.type === 'browser_close') {
+          await browserManager.close();
         }
       } catch {
         // Discard malformed non-JSON WebSocket frames rather than piping directly to shell PTY
@@ -2960,6 +3004,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           } catch {
             // best-effort cleanup
           }
+          await browserManager.close().catch(() => {});
           wss.close();
           diffRunner.dispose();
           // Terminate and close all active and idle sockets so server.close()

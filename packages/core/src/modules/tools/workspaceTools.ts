@@ -741,6 +741,8 @@ export interface WorkspaceToolsOptions {
   lspConnect?: (root: string) => Promise<LspClient>;
   /** Injectable CDP browser driver factory (tests). Defaults to local Chrome/Edge. */
   browserDriverFactory?: BrowserDriverFactory;
+  /** Shared browser session (IDE/UI mode); created per call when omitted. */
+  browserManager?: BrowserSessionManager;
 }
 
 /** Extensions whose structure `extractCodeSkeleton` can actually recognise. */
@@ -922,7 +924,8 @@ export function createWorkspaceTools(
       process.env.MUGIL_IDE_ENABLE_WEBFETCH !== 'false');
   const websearchEnabled = options.websearchEnabled ?? envTruthy(process.env.MUGIL_IDE_ENABLE_EXA);
   const lspEnabled = options.lspEnabled ?? envTruthy(process.env.MUGIL_IDE_ENABLE_LSP);
-  const browserManager = new BrowserSessionManager(root, options.browserDriverFactory);
+  const browserManager =
+    options.browserManager ?? new BrowserSessionManager(root, options.browserDriverFactory);
   const toolCache = new Map<string, { result: string; mtimeMs?: number; rev: number }>();
   let workspaceRev = 0;
 

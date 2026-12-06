@@ -13,6 +13,8 @@ import type {
   SessionStats,
   ExecutionTopology,
   Usage,
+  BrowserFrame,
+  BrowserState,
 } from '@mugil-ide/core';
 import {
   fetchProviderModels,
@@ -20,6 +22,7 @@ import {
   buildCodeGraph,
   queryCodeGraph,
   createWorkspaceTools,
+  BrowserSessionManager,
   autoCompactHistory,
   computeCompactionThreshold,
   countTokens,
@@ -94,6 +97,9 @@ export interface ReplIO {
   onTurnComplete?: (turn: SessionTurn) => void;
   onModelChange?: (model: string, provider?: string) => void;
   onWorkspaceChange?: (workspace: string) => void;
+  /** Live screenshot/state from the agent's browser session, for the Browser pane. */
+  onBrowserFrame?: (frame: BrowserFrame) => void;
+  onBrowserState?: (state: BrowserState) => void;
 }
 
 export interface SessionTurn {
@@ -160,6 +166,12 @@ export interface AgentReplOptions {
    * are treated as denied (headless callers never auto-approve).
    */
   onAsk?: (call: ToolCall) => boolean | Promise<boolean>;
+  /**
+   * Shared browser session supplied by the IDE server so the screenshot pane
+   * and the agent tools share one long-lived Chrome/Edge instance. CLI callers
+   * omit it and get a lazily-created per-session manager.
+   */
+  browserManager?: BrowserSessionManager;
 }
 
 export class AgentRepl {
@@ -186,11 +198,15 @@ export class AgentRepl {
   private lastUsage?: Usage;
   private backgroundDigest: { turnCount: number; summary: string } | null = null;
   private backgroundCompacting = false;
+  private browserManager?: BrowserSessionManager;
+  private ownsBrowserManager = false;
 
   constructor(engine: Engine, io: ReplIO, initialModel?: string, options: AgentReplOptions = {}) {
     this.engine = engine;
     this.io = io;
     this.options = options;
+    this.browserManager = options.browserManager;
+    this.ownsBrowserManager = !options.browserManager;
     this.activeModel =
       initialModel ||
       process.env.MUGIL_IDE_MODEL ||
@@ -235,8 +251,23 @@ export class AgentRepl {
     };
   }
 
+  /** Lazily creates the session this REPL owns; server-supplied managers pass through. */
+  private ensureBrowserManager(): BrowserSessionManager {
+    if (!this.browserManager) {
+      this.browserManager = new BrowserSessionManager(process.cwd(), undefined, {
+        onFrame: (frame) => this.io.onBrowserFrame?.(frame),
+        onState: (state) => this.io.onBrowserState?.(state),
+      });
+    }
+    return this.browserManager;
+  }
+
   /** Closes long-lived connections (MCP stdio children). */
   public async dispose(): Promise<void> {
+    if (this.ownsBrowserManager) {
+      await this.browserManager?.close().catch(() => {});
+      this.browserManager = undefined;
+    }
     if (this.secretUnsubscribe) {
       this.secretUnsubscribe();
       this.secretUnsubscribe = undefined;
@@ -318,6 +349,7 @@ export class AgentRepl {
       this.restoreSessionStats(resumed.stats);
     }
 
+    this.browserManager?.setWorkspaceRoot(resolved);
     this.io.write(
       `\r\n  📂 ${bold(cyan('Active workspace:'))} ${bold(resolved)}\r\n` +
       `  ${dim(`Restored ${resumed.entries.length} turn${resumed.entries.length === 1 ? '' : 's'} for this workspace.`)}\r\n\r\n`,
@@ -1671,6 +1703,7 @@ export class AgentRepl {
       const permission = this.buildPermissionCheck();
       const workspace = createWorkspaceTools(process.cwd(), {
         handoff: this.engine.handoff,
+        browserManager: this.ensureBrowserManager(),
         onQuestion: this.options.onQuestion,
         subagentPermission: permission,
         // Ctrl-C must stop a running subagent, not just the parent turn.

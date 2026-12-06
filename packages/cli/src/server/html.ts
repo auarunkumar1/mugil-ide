@@ -1583,6 +1583,129 @@ export function getWebUiHtml(): string {
     .terminal-view.active { display: block; }
     .xterm { height: 100%; }
 
+    /* Browser pane (agent CDP screenshot mirror) */
+    #browser-view {
+      display: none;
+      flex-direction: column;
+      padding: 0;
+      background: var(--bg);
+    }
+    #browser-view.active { display: flex; }
+    .browser-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 6px 10px;
+      background: var(--panel-bg);
+      border-bottom: 1px solid var(--border);
+    }
+    .browser-toolbar-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .browser-toolbar-actions { display: flex; gap: 4px; }
+    .browser-badge {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--card-bg) 70%, transparent);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+    }
+    .browser-badge.live {
+      color: var(--green);
+      border-color: color-mix(in srgb, var(--green) 45%, var(--border));
+    }
+    #browser-status-text {
+      font-size: 11px;
+      color: var(--text-dim);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .browser-page-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      padding: 4px 10px;
+      border-bottom: 1px solid var(--border);
+      background: color-mix(in srgb, var(--panel-bg) 65%, transparent);
+    }
+    #browser-page-title {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 40%;
+    }
+    #browser-page-url {
+      flex: 1;
+      font-size: 10.5px;
+      color: var(--text-dim);
+      font-family: ui-monospace, monospace;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #browser-frame-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: auto;
+      background: #0b0f14;
+    }
+    #browser-frame-img {
+      display: none;
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+    }
+    #browser-empty-state {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 20px;
+      text-align: center;
+      color: var(--text-dim);
+      font-size: 11.5px;
+      line-height: 1.5;
+    }
+    #browser-empty-state code {
+      color: var(--cyan);
+      background: color-mix(in srgb, var(--card-bg) 80%, transparent);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 5px;
+    }
+    .browser-footer {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 3px 10px;
+      font-size: 10px;
+      color: var(--text-dim);
+      border-top: 1px solid var(--border);
+      background: var(--panel-bg);
+    }
+
     /* Quick Chat Input Area (5-6 Lines Multi-line) */
     .quick-input-container {
       background: var(--panel-bg);
@@ -2289,6 +2412,7 @@ export function getWebUiHtml(): string {
         <div class="pane-tabs">
           <button id="tab-agent" class="tab-btn active" onclick="switchLeftTab('agent')">🤖 AI Assistant & Tools</button>
           <button id="tab-pty" class="tab-btn" onclick="switchLeftTab('pty')">💻 Shell Terminal</button>
+          <button id="tab-browser" class="tab-btn" onclick="switchLeftTab('browser')">🌐 Browser</button>
         </div>
         <div class="mobile-chat-title" style="display:none; font-weight:600; font-size:12.5px; color:var(--text);">
           <span>🤖 AI Assistant & Thinking Stream</span>
@@ -2336,6 +2460,37 @@ export function getWebUiHtml(): string {
         </div>
         <div id="agent-view" class="terminal-view" style="display:none;"></div>
         <div id="pty-view" class="terminal-view"></div>
+
+        <!-- Browser pane: mirrors the agent's CDP browser after each action. -->
+        <div id="browser-view" class="terminal-view">
+          <div class="browser-toolbar">
+            <div class="browser-toolbar-meta">
+              <span id="browser-mode-badge" class="browser-badge">OFFLINE</span>
+              <span id="browser-status-text">No browser session</span>
+            </div>
+            <div class="browser-toolbar-actions">
+              <button class="btn" onclick="refreshBrowserFrame()" title="Capture the current page again">↻ Refresh</button>
+              <button class="btn" onclick="openBrowserExternally()" title="Open this URL in a normal browser tab">↗ Open</button>
+              <button class="btn" onclick="closeBrowserSession()" title="Close the automation browser">✕ Close</button>
+            </div>
+          </div>
+          <div class="browser-page-row">
+            <span id="browser-page-title">No page</span>
+            <span id="browser-page-url" title=""></span>
+          </div>
+          <div id="browser-frame-wrap">
+            <div id="browser-empty-state">
+              No browser session yet.<br />
+              Ask the agent to open a page, e.g.
+              <code>browser open http://localhost:3000</code>.
+            </div>
+            <img id="browser-frame-img" alt="Live screenshot of the agent's browser page" />
+          </div>
+          <div class="browser-footer">
+            <span id="browser-diag">JS 0 · Console 0 · Net 0</span>
+            <span id="browser-last-action"></span>
+          </div>
+        </div>
       </div>
 
       <!-- Multi-Line Prompt Input (5-6 Lines Height) -->
@@ -2415,6 +2570,9 @@ export function getWebUiHtml(): string {
     </button>
     <button class="mobile-dock-btn" id="dock-pty" onclick="switchMobileView('pty')">
       <span>💻</span><span>Terminal</span>
+    </button>
+    <button class="mobile-dock-btn" id="dock-browser" onclick="switchMobileView('browser')">
+      <span>🌐</span><span>Browser</span>
     </button>
     <button class="mobile-dock-btn" id="dock-files" onclick="switchMobileView('files')">
       <span>📁</span><span>Files</span>
@@ -3870,6 +4028,11 @@ export function getWebUiHtml(): string {
         filesPane.classList.add('mobile-hidden');
         diffPane.classList.add('mobile-hidden');
         switchLeftTab('pty');
+      } else if (view === 'browser') {
+        chatPane.classList.remove('mobile-hidden');
+        filesPane.classList.add('mobile-hidden');
+        diffPane.classList.add('mobile-hidden');
+        switchLeftTab('browser');
       } else if (view === 'files') {
         filesPane.classList.remove('mobile-hidden');
         filesPane.classList.remove('collapsed');
@@ -4196,6 +4359,8 @@ export function getWebUiHtml(): string {
     let activeLeftTab = 'agent';
     let activeRightTab = 'files';
     let activeModelTab = 'local';
+    let lastBrowserState = null;
+    let lastBrowserFrame = null;
     let agentTerm, ptyTerm;
     let agentFit, ptyFit;
     let ws;
@@ -4374,28 +4539,117 @@ export function getWebUiHtml(): string {
       window.addEventListener('resize', () => {
         if (activeLeftTab === 'agent') {
           if (agentViewMode === 'terminal' && agentFit) agentFit.fit();
-        } else if (ptyFit) {
+        } else if (activeLeftTab === 'pty' && ptyFit) {
           ptyFit.fit();
         }
         notifyResize();
       });
     }
 
+    function applyBrowserState(state) {
+      if (!state || typeof state !== 'object') return;
+      lastBrowserState = state;
+      const badge = document.getElementById('browser-mode-badge');
+      const status = document.getElementById('browser-status-text');
+      const title = document.getElementById('browser-page-title');
+      const url = document.getElementById('browser-page-url');
+      const diag = document.getElementById('browser-diag');
+      const action = document.getElementById('browser-last-action');
+      const img = document.getElementById('browser-frame-img');
+      const empty = document.getElementById('browser-empty-state');
+      const active = Boolean(state.active);
+      if (badge) {
+        badge.textContent = active ? (state.headless ? 'HEADLESS' : 'HEADED') : 'OFFLINE';
+        badge.classList.toggle('live', active);
+      }
+      if (status) status.textContent = active ? (state.lastError || 'Live session') : 'No browser session';
+      if (title) title.textContent = state.title || (active ? 'Untitled page' : 'No page');
+      if (url) {
+        url.textContent = state.url || '';
+        url.title = state.url || '';
+      }
+      if (diag) {
+        const d = state.diagnostics || {};
+        diag.textContent = 'JS ' + (d.exceptions || 0) + ' · Console ' + (d.consoleErrors || 0) + ' · Net ' + (d.networkErrors || 0);
+      }
+      if (action) action.textContent = state.lastAction ? 'Last action: ' + state.lastAction : '';
+      if (!active) {
+        lastBrowserFrame = null;
+        if (img) {
+          img.removeAttribute('src');
+          img.style.display = 'none';
+        }
+        if (empty) empty.style.display = 'flex';
+      }
+    }
+
+    function applyBrowserFrame(frame) {
+      if (!frame || typeof frame.dataUrl !== 'string' || !frame.dataUrl.startsWith('data:image/jpeg;base64,')) return;
+      lastBrowserFrame = frame;
+      const img = document.getElementById('browser-frame-img');
+      const empty = document.getElementById('browser-empty-state');
+      if (img) {
+        img.src = frame.dataUrl;
+        img.style.display = 'block';
+      }
+      if (empty) empty.style.display = 'none';
+      if (!lastBrowserState || !lastBrowserState.url) {
+        const title = document.getElementById('browser-page-title');
+        const url = document.getElementById('browser-page-url');
+        if (title && frame.title) title.textContent = frame.title;
+        if (url && frame.url) {
+          url.textContent = frame.url;
+          url.title = frame.url;
+        }
+      }
+    }
+
+    function refreshBrowserFrame() {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'browser_refresh' }));
+      }
+    }
+
+    function closeBrowserSession() {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'browser_close' }));
+      }
+    }
+
+    function openBrowserExternally() {
+      const raw = (lastBrowserState && lastBrowserState.url) || (lastBrowserFrame && lastBrowserFrame.url);
+      if (!raw) return;
+      try {
+        const u = new URL(raw);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
+        window.open(u.toString(), '_blank', 'noopener,noreferrer');
+      } catch (e) {
+        // ignore malformed URLs
+      }
+    }
+
     function switchLeftTab(tab) {
       activeLeftTab = tab;
       document.getElementById('tab-agent').classList.toggle('active', tab === 'agent');
       document.getElementById('tab-pty').classList.toggle('active', tab === 'pty');
+      const browserTab = document.getElementById('tab-browser');
+      if (browserTab) browserTab.classList.toggle('active', tab === 'browser');
       const toggleBar = document.querySelector('.view-mode-toggle-bar');
       if (toggleBar) toggleBar.style.display = tab === 'agent' ? 'flex' : 'none';
 
       const modernView = document.getElementById('modern-agent-view');
       const agentView = document.getElementById('agent-view');
       const ptyView = document.getElementById('pty-view');
+      const browserView = document.getElementById('browser-view');
 
       if (tab === 'agent') {
         if (ptyView) {
           ptyView.classList.remove('active');
           ptyView.style.display = 'none';
+        }
+        if (browserView) {
+          browserView.classList.remove('active');
+          browserView.style.display = 'none';
         }
         if (agentViewMode === 'modern') {
           if (modernView) modernView.classList.remove('hidden-view');
@@ -4414,11 +4668,29 @@ export function getWebUiHtml(): string {
         }
         const chatInput = document.getElementById('chat-input');
         if (chatInput) chatInput.focus();
+      } else if (tab === 'browser') {
+        if (modernView) modernView.classList.add('hidden-view');
+        if (agentView) {
+          agentView.classList.remove('active');
+          agentView.style.display = 'none';
+        }
+        if (ptyView) {
+          ptyView.classList.remove('active');
+          ptyView.style.display = 'none';
+        }
+        if (browserView) {
+          browserView.classList.add('active');
+          browserView.style.display = 'flex';
+        }
       } else {
         if (modernView) modernView.classList.add('hidden-view');
         if (agentView) {
           agentView.classList.remove('active');
           agentView.style.display = 'none';
+        }
+        if (browserView) {
+          browserView.classList.remove('active');
+          browserView.style.display = 'none';
         }
         if (ptyView) {
           ptyView.classList.add('active');
@@ -4431,7 +4703,7 @@ export function getWebUiHtml(): string {
       setTimeout(() => {
         if (tab === 'agent') {
           if (agentViewMode === 'terminal' && agentFit) agentFit.fit();
-        } else {
+        } else if (tab === 'pty') {
           if (ptyFit) ptyFit.fit();
           if (ptyTerm) ptyTerm.focus();
         }
@@ -4685,6 +4957,10 @@ export function getWebUiHtml(): string {
           } else if (msg.type === 'pty_data') {
             ptyTerm.write(msg.data);
             ptyTerm.scrollToBottom();
+          } else if (msg.type === 'browser_state') {
+            applyBrowserState(msg.state);
+          } else if (msg.type === 'browser_frame') {
+            applyBrowserFrame(msg.frame);
           } else if (msg.type === 'llamacpp_progress') {
             const fill = document.getElementById('welcome-llamacpp-fill');
             const prog = document.getElementById('welcome-llamacpp-progress');

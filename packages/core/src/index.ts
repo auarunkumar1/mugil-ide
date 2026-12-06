@@ -151,6 +151,9 @@ export {
   type BrowserActionArgs,
   type BrowserDriver,
   type BrowserDriverFactory,
+  type BrowserFrame,
+  type BrowserState,
+  type BrowserSessionEvents,
 } from './modules/tools/browserTool.js';
 export { BlobStore, globalBlobStore } from './modules/tools/blobStore.js';
 export type { BlobEntry } from './modules/tools/blobStore.js';

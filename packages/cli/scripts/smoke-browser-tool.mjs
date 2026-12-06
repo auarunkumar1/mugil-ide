@@ -51,11 +51,27 @@ async function main() {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address();
   const baseUrl = `http://127.0.0.1:${addr.port}`;
-  const mgr = new BrowserSessionManager(tmpWs);
+  const frames = [];
+  const states = [];
+  const mgr = new BrowserSessionManager(tmpWs, undefined, {
+    onFrame: (frame) => frames.push(frame),
+    onState: (state) => states.push(state),
+  });
 
   try {
     const openRes = JSON.parse(await mgr.run({ action: 'open', url: baseUrl }));
     assertTrue(openRes.ok && openRes.title === 'Webapp Test Target', 'open webapp', openRes);
+    assertTrue(frames.length > 0, 'open emitted a Browser pane frame', { frames: frames.length });
+    assertTrue(
+      frames[frames.length - 1].dataUrl.startsWith('data:image/jpeg;base64,'),
+      'frame is a JPEG data URL',
+      { prefix: frames[frames.length - 1].dataUrl.slice(0, 32) },
+    );
+    assertTrue(
+      states.some((s) => s.active && typeof s.url === 'string' && s.url.startsWith(baseUrl)),
+      'state reports the live page',
+      states,
+    );
 
     const snapRes = JSON.parse(await mgr.run({ action: 'snapshot' }));
     assertTrue(snapRes.interactiveCount >= 4, 'snapshot finds interactive controls', snapRes);
@@ -92,6 +108,11 @@ async function main() {
 
     const closeRes = JSON.parse(await mgr.run({ action: 'close' }));
     assertTrue(closeRes.closed, 'close browser session', closeRes);
+    assertTrue(
+      states[states.length - 1].active === false,
+      'close emits an inactive Browser pane state',
+      states[states.length - 1],
+    );
     console.log('\nBrowser tool E2E smoke passed ✔');
   } finally {
     await mgr.close();

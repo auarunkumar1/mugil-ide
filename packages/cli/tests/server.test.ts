@@ -158,6 +158,37 @@ function waitForMessage<T>(
 }
 
 describe('Mugil IDE PTY + xterm.js Web Server', () => {
+  it('answers browser_refresh with an inactive state when no browser session exists', async () => {
+    const engine = createEngine(loadConfig());
+    const server = await startIdeServer({ engine, port: 0 });
+    const ws = new WebSocket(`ws://localhost:${server.port}/ws`);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        ws.on('open', resolve);
+        ws.on('error', reject);
+      });
+      const state = await new Promise<{ active: boolean }>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('browser_state timeout')), 3000);
+        ws.on('message', (data) => {
+          try {
+            const msg = JSON.parse(data.toString());
+            if (msg.type === 'browser_state') {
+              clearTimeout(timer);
+              resolve(msg.state);
+            }
+          } catch {
+            // ignore unrelated frames
+          }
+        });
+        ws.send(JSON.stringify({ type: 'browser_refresh' }));
+      });
+      expect(state.active).toBe(false);
+    } finally {
+      ws.terminate();
+      await server.close();
+    }
+  });
+
   it('starts the server and serves HTML and JSON status', async () => {
     const engine = createEngine(loadConfig());
     const server = await startIdeServer({ engine, port: 0 });
@@ -181,6 +212,11 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
     expect(html).toContain("type: 'cancel_turn'");
     // Busy state is visible in the status bar, not just on the Stop button.
     expect(html).toContain('id="status-busy"');
+    // Browser pane lives next to the agent/shell tabs and mirrors CDP frames.
+    expect(html).toContain('id="tab-browser"');
+    expect(html).toContain('id="browser-view"');
+    expect(html).toContain('id="browser-frame-img"');
+    expect(html).toContain("type: 'browser_refresh'");
     // Vendored assets, no CDN dependency (offline-capable).
     expect(html).toContain('/vendor/xterm/xterm.js');
     expect(html).not.toContain('cdn.jsdelivr');

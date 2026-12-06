@@ -85,6 +85,36 @@ export interface BrowserDriver {
 
 export type BrowserDriverFactory = (options: { headless: boolean }) => Promise<BrowserDriver>;
 
+/** A JPEG frame captured from the live page for the in-IDE Browser pane. */
+export interface BrowserFrame {
+  dataUrl: string;
+  url: string;
+  title: string;
+  width: number;
+  height: number;
+  timestamp: number;
+}
+
+/** Coarse session state mirrored into the Browser pane. */
+export interface BrowserState {
+  active: boolean;
+  headless: boolean;
+  url?: string;
+  title?: string;
+  diagnostics: {
+    consoleErrors: number;
+    exceptions: number;
+    networkErrors: number;
+  };
+  lastAction?: string;
+  lastError?: string;
+}
+
+export interface BrowserSessionEvents {
+  onFrame?: (frame: BrowserFrame) => void;
+  onState?: (state: BrowserState) => void;
+}
+
 const BLOCKED_METADATA_HOSTS = new Set([
   '169.254.169.254',
   'metadata.google.internal',
@@ -503,11 +533,24 @@ export class BrowserSessionManager {
     networkErrors: [],
   };
   private exitHookInstalled = false;
+  private lastAction?: string;
+  private lastError?: string;
 
   constructor(
-    private readonly workspaceRoot: string,
+    private workspaceRoot: string,
     private readonly driverFactory: BrowserDriverFactory = launchDefaultBrowserDriver,
+    private readonly events: BrowserSessionEvents = {},
   ) {}
+
+  /** Keeps screenshot paths aligned after the IDE switches workspace. */
+  setWorkspaceRoot(root: string): void {
+    if (root.trim().length > 0) this.workspaceRoot = root;
+  }
+
+  /** Current coarse state, for UIs that connect after the last action. */
+  getState(): BrowserState {
+    return this.buildState(undefined);
+  }
 
   private async ensureSession(headless?: boolean): Promise<CdpTransport> {
     if (this.driver) return this.driver.cdp;
@@ -637,6 +680,116 @@ export class BrowserSessionManager {
   }
 
   async run(args: BrowserActionArgs): Promise<string> {
+    this.lastAction = args.action;
+    this.lastError = undefined;
+    try {
+      const result = await this.runAction(args);
+      if (typeof result === 'string' && result.startsWith('Error:')) this.lastError = result;
+      await this.publish(args.action);
+      return result;
+    } catch (err) {
+      this.lastError = err instanceof Error ? err.message : String(err);
+      await this.publish(args.action).catch(() => {});
+      throw err;
+    }
+  }
+
+  /** Forces a fresh frame/state, used by the Browser pane's Refresh button. */
+  async refresh(): Promise<void> {
+    const cdp = this.driver?.cdp;
+    if (!cdp) {
+      this.emitState(undefined);
+      return;
+    }
+    const meta = await this.readMeta(cdp);
+    this.emitState(meta);
+    const frame = await this.captureFrame(cdp, meta);
+    if (frame) this.events.onFrame?.(frame);
+  }
+
+  private async publish(action: string): Promise<void> {
+    const cdp = this.driver?.cdp;
+    if (!cdp) {
+      this.emitState(undefined);
+      return;
+    }
+    // Let input/reactive updates paint before grabbing the frame.
+    if (action !== 'screenshot') await sleep(60);
+    const meta = await this.readMeta(cdp);
+    this.emitState(meta);
+    if (action === 'diagnostics' || action === 'close') return;
+    const frame = await this.captureFrame(cdp, meta);
+    if (frame) this.events.onFrame?.(frame);
+  }
+
+  private emitState(meta?: { url: string; title: string }): void {
+    this.events.onState?.(this.buildState(meta));
+  }
+
+  private buildState(meta?: { url: string; title: string }): BrowserState {
+    return {
+      active: this.driver !== null,
+      headless: this.headless,
+      url: meta?.url,
+      title: meta?.title,
+      diagnostics: {
+        consoleErrors: this.diagnostics.consoleErrors.length,
+        exceptions: this.diagnostics.exceptions.length,
+        networkErrors: this.diagnostics.networkErrors.length,
+      },
+      lastAction: this.lastAction,
+      lastError: this.lastError,
+    };
+  }
+
+  private async readMeta(
+    cdp: CdpTransport,
+  ): Promise<{ url: string; title: string } | undefined> {
+    try {
+      return await this.evaluate<{ url: string; title: string }>(
+        cdp,
+        '({ url: location.href, title: document.title })',
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async captureFrame(
+    cdp: CdpTransport,
+    meta?: { url: string; title: string },
+  ): Promise<BrowserFrame | null> {
+    try {
+      const shot = await cdp.send('Page.captureScreenshot', {
+        format: 'jpeg',
+        quality: 70,
+        captureBeyondViewport: false,
+      });
+      const data = typeof shot.data === 'string' ? shot.data : '';
+      if (!data) return null;
+      let dims = { width: 0, height: 0 };
+      try {
+        dims = await this.evaluate<{ width: number; height: number }>(
+          cdp,
+          '({ width: window.innerWidth, height: window.innerHeight })',
+        );
+      } catch {
+        /* dimensions are cosmetic */
+      }
+      return {
+        dataUrl: `data:image/jpeg;base64,${data}`,
+        url: meta?.url ?? '',
+        title: meta?.title ?? '',
+        width: Number(dims.width) || 0,
+        height: Number(dims.height) || 0,
+        timestamp: Date.now(),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private async runAction(args: BrowserActionArgs): Promise<string> {
     if (args.action === 'close') {
       await this.close();
       return JSON.stringify({ ok: true, action: 'close', closed: true });
@@ -1132,9 +1285,14 @@ export class BrowserSessionManager {
   }
 
   async close(): Promise<void> {
-    if (!this.driver) return;
+    this.lastAction = 'close';
+    if (!this.driver) {
+      this.emitState(undefined);
+      return;
+    }
     const d = this.driver;
     this.driver = null;
     await d.close().catch(() => {});
+    this.emitState(undefined);
   }
 }

@@ -532,6 +532,60 @@ async function runScenario() {
     await cdp.send('Emulation.clearDeviceMetricsOverride');
     console.log('  ✓ Hamburger Menu: scrollable, clamped within short viewport');
 
+    // 5. Browser pane in the main pane: state + JPEG frame render next to Shell.
+    await cdp.evaluate(`switchLeftTab('browser'); true`);
+    await cdp.evaluate(`(() => {
+      applyBrowserState({
+        active: true,
+        headless: true,
+        url: 'http://localhost:3000/app',
+        title: 'Demo App',
+        diagnostics: { consoleErrors: 1, exceptions: 0, networkErrors: 2 },
+        lastAction: 'open',
+      });
+      applyBrowserFrame({
+        dataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//2Q==',
+        url: 'http://localhost:3000/app',
+        title: 'Demo App',
+        width: 800,
+        height: 600,
+        timestamp: Date.now(),
+      });
+      return true;
+    })()`);
+    const browserProbe = await cdp.evaluate(`(() => {
+      const pane = document.getElementById('browser-view');
+      const img = document.getElementById('browser-frame-img');
+      return {
+        tabActive: document.getElementById('tab-browser').className.includes('active'),
+        display: getComputedStyle(pane).display,
+        badge: document.getElementById('browser-mode-badge').textContent,
+        title: document.getElementById('browser-page-title').textContent,
+        diag: document.getElementById('browser-diag').textContent,
+        imgDisplay: getComputedStyle(img).display,
+        imgSrc: img.getAttribute('src') || '',
+        hasOpen: !!document.querySelector('button[onclick="openBrowserExternally()"]'),
+      };
+    })()`);
+    assertTrue(browserProbe.tabActive, 'Browser tab is active', browserProbe);
+    assertEq(browserProbe.display, 'flex', 'Browser pane fills the main pane');
+    assertEq(browserProbe.badge, 'HEADLESS', 'Browser badge shows HEADLESS');
+    assertEq(browserProbe.title, 'Demo App', 'Browser title updates from state');
+    assertTrue(
+      browserProbe.diag.includes('Console 1') && browserProbe.diag.includes('Net 2'),
+      'Browser diagnostics counts update',
+      browserProbe,
+    );
+    assertEq(browserProbe.imgDisplay, 'block', 'Browser frame is visible');
+    assertTrue(
+      browserProbe.imgSrc.startsWith('data:image/jpeg;base64,'),
+      'Browser frame is a JPEG data URL',
+      browserProbe,
+    );
+    assertTrue(browserProbe.hasOpen, 'Browser Open externally button exists', browserProbe);
+    await cdp.evaluate(`switchLeftTab('agent'); true`);
+    console.log('  ✓ Browser pane: state + JPEG frame render in the main pane');
+
     const rendererErrors = diagnostics.exceptions.filter((e) =>
       /MugilModernView|katex|marked|renderModernStreamChunk/.test(e),
     );

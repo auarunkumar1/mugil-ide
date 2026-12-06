@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Hamburger menu dropdown scrollbar**: Added viewport-clamped `max-height`, `overflow-y: auto`, `overscroll-behavior: contain`, and `flex-shrink: 0` on menu items in `html.ts` so desktop and short-viewport windows scroll cleanly without clipping.
+- **Browser pane visibility**: The `browser` tool now mirrors its live Chrome/Edge page into a **Browser** tab next to **Shell** after every action, with URL/title, `HEADLESS`/`HEADED` state, JS/console/network counts, **Refresh frame**, **Open externally**, and **Close browser** controls. One browser session is shared across turns and replayed to late-joining IDE clients.
 
 ## [0.6.2] - 2026-12-04
 
