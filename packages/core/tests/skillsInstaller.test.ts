@@ -80,6 +80,19 @@ describe('Skills Gallery & Installer', () => {
     expect(sudarshan!.content).toContain('CODATA');
   });
 
+  it('ships the Playwright E2E skill with webapp testing guidance and triggers', () => {
+    const skill = CURATED_GALLERY_SKILLS.find((s) => s.id === 'playwright-e2e');
+    expect(skill).toBeDefined();
+    expect(skill!.category).toBe('Testing');
+    expect(skill!.triggers).toEqual(
+      expect.arrayContaining(['playwright', 'e2e test', 'end to end test', 'browser test']),
+    );
+    expect(skill!.tools).toContain('run_command');
+    expect(skill!.content).toContain('page.getByRole');
+    expect(skill!.content).toContain('page.route');
+    expect(skill!.upstreamUrl).toContain('github.com/microsoft/playwright');
+  });
+
   it('installs a skill from gallery into workspace tier (.mugil/skills)', async () => {
     const res = await installFromGallery(root, 'playwright-e2e', { target: 'workspace' });
     expect(res.ok).toBe(true);

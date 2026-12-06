@@ -97,13 +97,27 @@ async function main() {
     );
     assertTrue(crawlRes.mode === 'crawl' && crawlRes.clickedCount >= 3, 'crawl autoclick visited controls', crawlRes);
 
+    const framesBeforeShot = frames.length;
     const shotRes = JSON.parse(
       await mgr.run({ action: 'screenshot', path: 'artifacts/smoke.png' }),
     );
+    const shotPath = path.join(tmpWs, 'artifacts', 'smoke.png');
     assertTrue(
-      shotRes.ok && fs.existsSync(path.join(tmpWs, 'artifacts', 'smoke.png')),
+      shotRes.ok && fs.existsSync(shotPath),
       'screenshot saved in workspace',
       shotRes,
+    );
+    const shotBytes = fs.readFileSync(shotPath);
+    const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    assertTrue(
+      shotBytes.length > 100 && shotBytes.subarray(0, 8).equals(pngMagic),
+      'screenshot is a real non-empty PNG',
+      { bytes: shotBytes.length },
+    );
+    assertTrue(
+      frames.length > framesBeforeShot,
+      'screenshot also updates the Browser pane frame',
+      { before: framesBeforeShot, after: frames.length },
     );
 
     const closeRes = JSON.parse(await mgr.run({ action: 'close' }));

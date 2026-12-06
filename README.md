@@ -201,6 +201,7 @@ Every tool call respects the active permission policy: **Act** asks before dange
 - byte-exact undo for text and binary assets
 - interactive step debugger for tool calls
 - in-IDE **Browser** pane that mirrors the agent's Chrome/Edge page after each browser action, with a manual URL bar, diagnostics, and an “Open externally” button
+- built-in CDP browser automation with **autoclick** (targeted repeat and autonomous crawl) and workspace-contained **screenshots**, plus a curated **Playwright E2E** skill in the gallery for full test suites
 - session history, named sessions, and resume
 - remote device streaming over LAN with a QR code
 
