@@ -108,9 +108,10 @@ async function main() {
       shotRes,
     );
     const shotBytes = fs.readFileSync(shotPath);
-    const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const pngMagic = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    const isPng = pngMagic.every((byte, i) => shotBytes[i] === byte);
     assertTrue(
-      shotBytes.length > 100 && shotBytes.subarray(0, 8).equals(pngMagic),
+      shotBytes.length > 100 && isPng,
       'screenshot is a real non-empty PNG',
       { bytes: shotBytes.length },
     );
