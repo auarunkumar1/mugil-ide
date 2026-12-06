@@ -189,6 +189,65 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
     }
   });
 
+  it('opens a Browser-pane URL over WebSocket and streams a frame/state', async () => {
+    const engine = createEngine(loadConfig());
+    const cdp = {
+      send: async (method: string, params?: Record<string, unknown>) => {
+        if (method === 'Runtime.evaluate') {
+          const expr = String(params?.expression || '');
+          if (expr.includes('document.readyState')) return { result: { value: 'complete' } };
+          if (expr.includes('location.href, title')) {
+            return { result: { value: { url: 'http://localhost:3000/', title: 'Manual Preview' } } };
+          }
+          if (expr.includes('innerWidth')) {
+            return { result: { value: { width: 800, height: 600 } } };
+          }
+          return { result: { value: true } };
+        }
+        if (method === 'Page.captureScreenshot') {
+          return { data: Buffer.from('fake-jpeg-bytes').toString('base64') };
+        }
+        return {};
+      },
+      onEvent: () => {},
+      close: () => {},
+    };
+    const server = await startIdeServer({
+      engine,
+      port: 0,
+      browserDriverFactory: async () => ({ cdp, close: async () => {} }),
+    });
+    const ws = new WebSocket(`ws://localhost:${server.port}/ws`);
+    const messages: any[] = [];
+    try {
+      await new Promise<void>((resolve, reject) => {
+        ws.on('open', resolve);
+        ws.on('error', reject);
+      });
+      ws.on('message', (data) => {
+        try {
+          messages.push(JSON.parse(data.toString()));
+        } catch {
+          // ignore
+        }
+      });
+      ws.send(JSON.stringify({ type: 'browser_open', url: 'http://localhost:3000/' }));
+
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline && !messages.some((m) => m.type === 'browser_frame')) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      const state = messages.filter((m) => m.type === 'browser_state').pop()?.state;
+      expect(state.active).toBe(true);
+      expect(state.url).toBe('http://localhost:3000/');
+      const frame = messages.find((m) => m.type === 'browser_frame')?.frame;
+      expect(frame.dataUrl).toMatch(/^data:image\/jpeg;base64,/);
+    } finally {
+      ws.terminate();
+      await server.close();
+    }
+  });
+
   it('starts the server and serves HTML and JSON status', async () => {
     const engine = createEngine(loadConfig());
     const server = await startIdeServer({ engine, port: 0 });

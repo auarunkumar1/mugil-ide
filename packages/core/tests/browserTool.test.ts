@@ -187,10 +187,12 @@ describe('browser tool (zero-dep CDP + autoclicking)', () => {
       });
 
       await mgr.run({ action: 'open', url: 'http://localhost:3000/' });
+      expect(states[0]?.busy).toBe(true);
       expect(frames.length).toBeGreaterThan(0);
       expect(frames[frames.length - 1]!.dataUrl).toMatch(/^data:image\/jpeg;base64,/);
       const live = states[states.length - 1]!;
       expect(live.active).toBe(true);
+      expect(live.busy).toBe(false);
       expect(live.headless).toBe(true);
       expect(live.url).toBe('http://localhost:3000/');
 
@@ -198,6 +200,29 @@ describe('browser tool (zero-dep CDP + autoclicking)', () => {
       await mgr.run({ action: 'close' });
       expect(states[states.length - 1]!.active).toBe(false);
       expect(frames.length).toBe(framesBeforeClose);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('surfaces launch failures as an error state instead of failing silently', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mugil-browser-fail-'));
+    try {
+      const states: BrowserState[] = [];
+      const mgr = new BrowserSessionManager(
+        tmpRoot,
+        async () => {
+          throw new Error('no Chrome binary');
+        },
+        { onState: (state) => states.push(state) },
+      );
+      await expect(
+        mgr.run({ action: 'open', url: 'http://localhost:3000/' }),
+      ).rejects.toThrow(/no Chrome binary/);
+      const final = states[states.length - 1]!;
+      expect(final.active).toBe(false);
+      expect(final.busy).toBe(false);
+      expect(final.lastError).toContain('no Chrome binary');
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
@@ -227,6 +252,17 @@ describe('browser tool (zero-dep CDP + autoclicking)', () => {
     );
     expect(snapOut.interactiveCount).toBe(2);
     await mgr.close();
+  });
+
+  it('activates the browser bundle for localhost/site preview prompts', () => {
+    for (const prompt of [
+      'preview the trust site',
+      'open localhost:8099',
+      'check the dev server on port 3000',
+      'look at the html frontend',
+    ]) {
+      expect(determineActiveBundles(prompt)).toContain('EXTENSIONS');
+    }
   });
 
   it('wires into workspaceTools, permissions (deny in plan, ask in act), and hybrid toolPruner', async () => {

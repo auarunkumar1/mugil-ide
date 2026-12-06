@@ -49,7 +49,7 @@ export function determineActiveBundles(
   }
 
   // 5. Extensions: active if web/research, browser testing, or task management keywords appear
-  if (/\b(web|browse|browser|webapp|website|url|http|https|localhost|fetch|click|autoclick|dom|e2e|ui|screenshot|google|online|task|todo|checklist|skill|lsp|points|plan|broken)\b/i.test(lower)) {
+  if (/\b(web|browse|browser|webapp|website|site|sites|server|port|preview|html|css|frontend|url|http|https|localhost|127\.0\.0\.1|fetch|click|autoclick|dom|e2e|ui|screenshot|google|online|task|todo|checklist|skill|lsp|points|plan|broken)\b/i.test(lower)) {
     bundles.add('EXTENSIONS');
   }
 

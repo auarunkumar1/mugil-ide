@@ -449,6 +449,7 @@ export const WORKSPACE_TOOL_DEFINITIONS: ToolDefinition[] = [
     name: 'browser',
     description:
       'Interactive headless/headed Chromium browser tool (zero-dep CDP) for testing websites and local/remote webapps with autoclicking. ' +
+      'Use this for every http(s) or localhost preview instead of curl/run_command: after starting a dev server, call action:"open" with its URL so the IDE Browser pane mirrors the page. ' +
       'Supports open/navigate (including http://localhost), snapshot (lists visible interactive elements & CSS selectors), click, ' +
       'autoclick (crawls & clicks all visible controls reporting JS/console/network errors, OR repeat-clicks a target with intervalMs), ' +
       'fill/type, select, press, wait_for, evaluate, diagnostics, screenshot (saved in workspace), and close.',

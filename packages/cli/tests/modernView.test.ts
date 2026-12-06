@@ -93,6 +93,13 @@ describe('modernView render', () => {
     expect(MugilModernView.render('bad $\\frac{1$ math')).toContain('math-fallback');
   });
 
+  it('opens rendered links in a new tab so the IDE session is never replaced', () => {
+    const html = MugilModernView.renderMarkdown('[localhost](http://127.0.0.1:8099/)');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain('href="http://127.0.0.1:8099/"');
+  });
+
   it('renders OSC 8 citations as real anchors', () => {
     const html = MugilModernView.render(
       'Read \u001b]8;;https://example.com/paper\u001b\\this paper\u001b]8;;\u001b\\.',
@@ -105,7 +112,7 @@ describe('modernView render', () => {
     const html = MugilModernView.render(
       'Claim \u001b]8;;https://example.com/paper\u001b\\[1]\u001b]8;;\u001b\\.',
     );
-    expect(html).toMatch(/<a href="https:\/\/example\.com\/paper">\[1\]<\/a>/);
+    expect(html).toMatch(/<a href="https:\/\/example\.com\/paper"[^>]*>\[1\]<\/a>/);
     expect(html).not.toContain('class="katex"');
   });
 

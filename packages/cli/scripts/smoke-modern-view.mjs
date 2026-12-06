@@ -564,7 +564,9 @@ async function runScenario() {
         diag: document.getElementById('browser-diag').textContent,
         imgDisplay: getComputedStyle(img).display,
         imgSrc: img.getAttribute('src') || '',
+        urlValue: document.getElementById('browser-page-url').value,
         hasOpen: !!document.querySelector('button[onclick="openBrowserExternally()"]'),
+        hasGo: !!document.querySelector('button[onclick="openBrowserUrl()"]'),
       };
     })()`);
     assertTrue(browserProbe.tabActive, 'Browser tab is active', browserProbe);
@@ -583,6 +585,43 @@ async function runScenario() {
       browserProbe,
     );
     assertTrue(browserProbe.hasOpen, 'Browser Open externally button exists', browserProbe);
+    assertTrue(browserProbe.urlValue === 'http://localhost:3000/app', 'Browser URL bar mirrors state', browserProbe);
+    assertTrue(browserProbe.hasGo, 'Browser Go button exists', browserProbe);
+
+    await cdp.evaluate(`(() => {
+      applyBrowserState({
+        active: false,
+        headless: true,
+        busy: true,
+        lastAction: 'open',
+        diagnostics: { consoleErrors: 0, exceptions: 0, networkErrors: 0 },
+      });
+      return true;
+    })()`);
+    const busyProbe = await cdp.evaluate(`(() => ({
+      badge: document.getElementById('browser-mode-badge').textContent,
+      status: document.getElementById('browser-status-text').textContent,
+    }))()`);
+    assertEq(busyProbe.badge, 'STARTING', 'Browser pane shows startup progress');
+    assertTrue(busyProbe.status.includes('open'), 'Browser pane names the running action', busyProbe);
+
+    await cdp.evaluate(`(() => {
+      applyBrowserState({
+        active: false,
+        headless: true,
+        busy: false,
+        lastError: 'Error: no Chrome binary',
+        diagnostics: { consoleErrors: 0, exceptions: 0, networkErrors: 0 },
+      });
+      return true;
+    })()`);
+    const errorProbe = await cdp.evaluate(`(() => ({
+      badge: document.getElementById('browser-mode-badge').textContent,
+      status: document.getElementById('browser-status-text').textContent,
+    }))()`);
+    assertEq(errorProbe.badge, 'ERROR', 'Browser pane surfaces launch errors');
+    assertTrue(errorProbe.status.includes('no Chrome binary'), 'Browser pane shows the failure reason', errorProbe);
+
     await cdp.evaluate(`switchLeftTab('agent'); true`);
     console.log('  ✓ Browser pane: state + JPEG frame render in the main pane');
 

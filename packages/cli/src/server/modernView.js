@@ -97,7 +97,14 @@
         return escapeHtml(html);
       };
       r.link = function (href, title, text) {
-        return safeUrl(href) ? originalLink(href, title, text) : String(text == null ? '' : text);
+        if (!safeUrl(href)) return String(text == null ? '' : text);
+        // Never navigate the IDE tab away from the session: links open in a
+        // new tab with no opener. Insert after the existing attributes so the
+        // normal `<a href="...">` shape is preserved.
+        return originalLink(href, title, text).replace(
+          /^(<a\b[^>]*)>/,
+          '$1 target="_blank" rel="noopener noreferrer">',
+        );
       };
       r.image = function (href, title, text) {
         return safeUrl(href) ? originalImage(href, title, text) : escapeHtml(text);

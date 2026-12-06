@@ -1622,6 +1622,10 @@ export function getWebUiHtml(): string {
       color: var(--green);
       border-color: color-mix(in srgb, var(--green) 45%, var(--border));
     }
+    .browser-badge.error {
+      color: #f85149;
+      border-color: color-mix(in srgb, #f85149 45%, var(--border));
+    }
     #browser-status-text {
       font-size: 11px;
       color: var(--text-dim);
@@ -1649,12 +1653,18 @@ export function getWebUiHtml(): string {
     }
     #browser-page-url {
       flex: 1;
+      min-width: 0;
       font-size: 10.5px;
-      color: var(--text-dim);
+      color: var(--text);
       font-family: ui-monospace, monospace;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 3px 7px;
+    }
+    #browser-page-url:focus {
+      outline: none;
+      border-color: var(--accent);
     }
     #browser-frame-wrap {
       position: relative;
@@ -2476,13 +2486,13 @@ export function getWebUiHtml(): string {
           </div>
           <div class="browser-page-row">
             <span id="browser-page-title">No page</span>
-            <span id="browser-page-url" title=""></span>
+            <input id="browser-page-url" type="text" placeholder="http://localhost:3000" title="Enter a URL to preview in the browser pane" onkeydown="if(event.key==='Enter'){event.preventDefault();openBrowserUrl();}" />
+            <button class="btn" onclick="openBrowserUrl()" title="Open this URL in the browser pane">Go</button>
           </div>
           <div id="browser-frame-wrap">
             <div id="browser-empty-state">
-              No browser session yet.<br />
-              Ask the agent to open a page, e.g.
-              <code>browser open http://localhost:3000</code>.
+              <span id="browser-empty-title">No browser session yet.</span>
+              <span>Ask the agent to open a page, e.g. <code>browser open http://localhost:3000</code>.</span>
             </div>
             <img id="browser-frame-img" alt="Live screenshot of the agent's browser page" />
           </div>
@@ -4361,6 +4371,7 @@ export function getWebUiHtml(): string {
     let activeModelTab = 'local';
     let lastBrowserState = null;
     let lastBrowserFrame = null;
+    let browserSessionSeen = false;
     let agentTerm, ptyTerm;
     let agentFit, ptyFit;
     let ws;
@@ -4546,8 +4557,17 @@ export function getWebUiHtml(): string {
       });
     }
 
+    function revealBrowserPane() {
+      if (activeLeftTab === 'browser') return;
+      if (window.innerWidth <= 768) switchMobileView('browser');
+      else switchLeftTab('browser');
+    }
+
     function applyBrowserState(state) {
       if (!state || typeof state !== 'object') return;
+      const firstActivity = !browserSessionSeen && (state.busy || state.active);
+      if (state.busy || state.active) browserSessionSeen = true;
+      if (!state.active && !state.busy) browserSessionSeen = false;
       lastBrowserState = state;
       const badge = document.getElementById('browser-mode-badge');
       const status = document.getElementById('browser-status-text');
@@ -4557,15 +4577,30 @@ export function getWebUiHtml(): string {
       const action = document.getElementById('browser-last-action');
       const img = document.getElementById('browser-frame-img');
       const empty = document.getElementById('browser-empty-state');
+      const emptyTitle = document.getElementById('browser-empty-title');
       const active = Boolean(state.active);
+      const busy = Boolean(state.busy);
       if (badge) {
-        badge.textContent = active ? (state.headless ? 'HEADLESS' : 'HEADED') : 'OFFLINE';
-        badge.classList.toggle('live', active);
+        badge.classList.remove('error');
+        if (state.lastError) {
+          badge.textContent = 'ERROR';
+          badge.classList.remove('live');
+          badge.classList.add('error');
+        } else {
+          badge.textContent = busy
+            ? (active ? 'WORKING' : 'STARTING')
+            : (active ? (state.headless ? 'HEADLESS' : 'HEADED') : 'OFFLINE');
+          badge.classList.toggle('live', active && !busy);
+        }
       }
-      if (status) status.textContent = active ? (state.lastError || 'Live session') : 'No browser session';
+      if (status) {
+        if (state.lastError) status.textContent = String(state.lastError).replace(/^Error:\\s*/i, '');
+        else if (busy) status.textContent = (state.lastAction || 'Working') + '…';
+        else status.textContent = active ? 'Live session' : 'No browser session';
+      }
       if (title) title.textContent = state.title || (active ? 'Untitled page' : 'No page');
       if (url) {
-        url.textContent = state.url || '';
+        if (document.activeElement !== url) url.value = state.url || '';
         url.title = state.url || '';
       }
       if (diag) {
@@ -4573,6 +4608,11 @@ export function getWebUiHtml(): string {
         diag.textContent = 'JS ' + (d.exceptions || 0) + ' · Console ' + (d.consoleErrors || 0) + ' · Net ' + (d.networkErrors || 0);
       }
       if (action) action.textContent = state.lastAction ? 'Last action: ' + state.lastAction : '';
+      if (emptyTitle) {
+        emptyTitle.textContent = active
+          ? (busy ? 'Capturing browser frame…' : 'Waiting for the page frame…')
+          : 'No browser session yet.';
+      }
       if (!active) {
         lastBrowserFrame = null;
         if (img) {
@@ -4581,10 +4621,15 @@ export function getWebUiHtml(): string {
         }
         if (empty) empty.style.display = 'flex';
       }
+      // Reveal the pane the first time a browser session starts, so the user
+      // sees what the agent is doing instead of a silent background browser.
+      if (firstActivity) revealBrowserPane();
     }
 
     function applyBrowserFrame(frame) {
       if (!frame || typeof frame.dataUrl !== 'string' || !frame.dataUrl.startsWith('data:image/jpeg;base64,')) return;
+      const firstFrame = !browserSessionSeen;
+      browserSessionSeen = true;
       lastBrowserFrame = frame;
       const img = document.getElementById('browser-frame-img');
       const empty = document.getElementById('browser-empty-state');
@@ -4598,10 +4643,26 @@ export function getWebUiHtml(): string {
         const url = document.getElementById('browser-page-url');
         if (title && frame.title) title.textContent = frame.title;
         if (url && frame.url) {
-          url.textContent = frame.url;
+          if (document.activeElement !== url) url.value = frame.url;
           url.title = frame.url;
         }
       }
+      const emptyTitle = document.getElementById('browser-empty-title');
+      if (emptyTitle) emptyTitle.textContent = frame.title || 'Browser page';
+      if (firstFrame) revealBrowserPane();
+    }
+
+    function normalizeBrowserUrl(raw) {
+      const value = String(raw || '').trim();
+      if (!value) return '';
+      return /^https?:\\/\\//i.test(value) ? value : 'http://' + value;
+    }
+
+    function openBrowserUrl() {
+      const input = document.getElementById('browser-page-url');
+      const target = normalizeBrowserUrl(input ? input.value : '');
+      if (!target || !ws || ws.readyState !== WebSocket.OPEN) return;
+      ws.send(JSON.stringify({ type: 'browser_open', url: target }));
     }
 
     function refreshBrowserFrame() {
@@ -4617,10 +4678,15 @@ export function getWebUiHtml(): string {
     }
 
     function openBrowserExternally() {
-      const raw = (lastBrowserState && lastBrowserState.url) || (lastBrowserFrame && lastBrowserFrame.url);
-      if (!raw) return;
+      const input = document.getElementById('browser-page-url');
+      const raw =
+        (lastBrowserState && lastBrowserState.url) ||
+        (lastBrowserFrame && lastBrowserFrame.url) ||
+        (input ? input.value : '');
+      const target = normalizeBrowserUrl(raw);
+      if (!target) return;
       try {
-        const u = new URL(raw);
+        const u = new URL(target);
         if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
         window.open(u.toString(), '_blank', 'noopener,noreferrer');
       } catch (e) {

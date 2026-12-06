@@ -200,7 +200,7 @@ Every tool call respects the active permission policy: **Act** asks before dange
 - hunk-by-hunk review and reversion
 - byte-exact undo for text and binary assets
 - interactive step debugger for tool calls
-- in-IDE **Browser** pane that mirrors the agent's Chrome/Edge page after each browser action, with diagnostics and an “Open externally” button
+- in-IDE **Browser** pane that mirrors the agent's Chrome/Edge page after each browser action, with a manual URL bar, diagnostics, and an “Open externally” button
 - session history, named sessions, and resume
 - remote device streaming over LAN with a QR code
 

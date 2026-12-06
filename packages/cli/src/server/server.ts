@@ -2905,6 +2905,9 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           if (msg.cols) {
             repl?.setColumns(Number(msg.cols));
           }
+        } else if (msg.type === 'browser_open') {
+          const url = String(msg.url || '').trim();
+          if (url) await browserManager.run({ action: 'open', url, headless: true });
         } else if (msg.type === 'browser_refresh') {
           await browserManager.refresh();
         } else if (msg.type === 'browser_close') {

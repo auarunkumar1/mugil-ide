@@ -108,6 +108,8 @@ export interface BrowserState {
   };
   lastAction?: string;
   lastError?: string;
+  /** True while an action is in flight (launch/navigate/click/etc.). */
+  busy?: boolean;
 }
 
 export interface BrowserSessionEvents {
@@ -682,6 +684,9 @@ export class BrowserSessionManager {
   async run(args: BrowserActionArgs): Promise<string> {
     this.lastAction = args.action;
     this.lastError = undefined;
+    // Surface work immediately: launching Chrome can take seconds, and a
+    // silent pane looks broken.
+    this.emitState(undefined, true);
     try {
       const result = await this.runAction(args);
       if (typeof result === 'string' && result.startsWith('Error:')) this.lastError = result;
@@ -696,6 +701,7 @@ export class BrowserSessionManager {
 
   /** Forces a fresh frame/state, used by the Browser pane's Refresh button. */
   async refresh(): Promise<void> {
+    this.emitState(undefined, true);
     const cdp = this.driver?.cdp;
     if (!cdp) {
       this.emitState(undefined);
@@ -722,11 +728,11 @@ export class BrowserSessionManager {
     if (frame) this.events.onFrame?.(frame);
   }
 
-  private emitState(meta?: { url: string; title: string }): void {
-    this.events.onState?.(this.buildState(meta));
+  private emitState(meta?: { url: string; title: string }, busy = false): void {
+    this.events.onState?.(this.buildState(meta, busy));
   }
 
-  private buildState(meta?: { url: string; title: string }): BrowserState {
+  private buildState(meta?: { url: string; title: string }, busy = false): BrowserState {
     return {
       active: this.driver !== null,
       headless: this.headless,
@@ -739,6 +745,7 @@ export class BrowserSessionManager {
       },
       lastAction: this.lastAction,
       lastError: this.lastError,
+      busy,
     };
   }
 
