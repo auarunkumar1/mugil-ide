@@ -155,6 +155,32 @@ describe('Workspace Tools', () => {
     expect(out).toContain('12345');
   });
 
+  it('run_command background mode returns immediately for a long-lived server', async () => {
+    const started = Date.now();
+    const out = await toolRegistry.run_command({
+      id: 'bg1',
+      name: 'run_command',
+      arguments: JSON.stringify({
+        command: 'node -e "setTimeout(() => {}, 1500)"',
+        background: true,
+      }),
+    } as unknown as ToolCall);
+    expect(out).toContain('Started background command');
+    expect(Date.now() - started).toBeLessThan(1200);
+  });
+
+  it('run_command background mode reports an immediate failure instead of claiming success', async () => {
+    const out = await toolRegistry.run_command({
+      id: 'bg2',
+      name: 'run_command',
+      arguments: JSON.stringify({
+        command: 'definitely-not-a-real-command-mugil-xyz',
+        background: true,
+      }),
+    } as unknown as ToolCall);
+    expect(out).toMatch(/Error: background command exited immediately/);
+  });
+
   it('rejects binary files on read', async () => {
     const binary = path.join(root, '.test_binary.bin');
     fs.writeFileSync(binary, Buffer.from([0x00, 0x01, 0x02, 0xff]));

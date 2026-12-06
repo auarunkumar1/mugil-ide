@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Hamburger menu dropdown scrollbar**: Added viewport-clamped `max-height`, `overflow-y: auto`, `overscroll-behavior: contain`, and `flex-shrink: 0` on menu items in `html.ts` so desktop and short-viewport windows scroll cleanly without clipping.
 - **Browser pane visibility**: The `browser` tool now mirrors its live Chrome/Edge page into a **Browser** tab next to **Shell** after every action, with URL/title, `HEADLESS`/`HEADED` state, JS/console/network counts, **Refresh frame**, **Open externally**, and **Close browser** controls. The pane auto-opens on the first session, includes a URL bar with **Go** for manual previews, and shows `STARTING`/`WORKING`/`ERROR` states instead of failing silently. One browser session is shared across turns and replayed to late-joining IDE clients.
 - **Chat links no longer replace the IDE session**: Modern View anchors now open with `target="_blank" rel="noopener noreferrer"`, so clicking a `localhost`/`127.0.0.1` URL opens a new tab instead of navigating away from the editor.
+- **Dev-server startup no longer hangs**: `run_command` accepts `background: true` for long-lived servers/watch processes. It detaches with ignored stdio, returns immediately with a PID, and lets the agent proceed to `browser open`; it also reports immediate background exits instead of claiming success.
 
 ## [0.6.2] - 2026-12-04
 

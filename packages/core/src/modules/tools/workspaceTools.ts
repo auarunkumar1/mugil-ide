@@ -228,7 +228,7 @@ export const WORKSPACE_TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'run_command',
     description:
-      'Execute a shell command in the workspace root and return its (compressed) output. Test/build commands support Delta Mode which diffs failures and collapses unchanged stack traces. Timeout is 60 seconds (configurable via MUGIL_IDE_COMMAND_TIMEOUT); output is capped at ~2 MB. Prefer non-interactive commands (e.g. "npm test -- --runInBand", "npm run typecheck", "git status"). Explain to the user what a state-changing command will do before running it. This tool may require user approval.',
+      'Execute a shell command in the workspace root and return its (compressed) output. Test/build commands support Delta Mode which diffs failures and collapses unchanged stack traces. Timeout is 60 seconds (configurable via MUGIL_IDE_COMMAND_TIMEOUT); output is capped at ~2 MB. Prefer non-interactive commands (e.g. "npm test -- --runInBand", "npm run typecheck", "git status"). For long-lived dev servers or watch processes, pass background:true instead of using start/nohup hacks: it returns immediately with a PID instead of blocking on the server output pipe. Explain to the user what a state-changing command will do before running it. This tool may require user approval.',
     parameters: {
       type: 'object',
       properties: {
@@ -240,6 +240,11 @@ export const WORKSPACE_TOOL_DEFINITIONS: ToolDefinition[] = [
           type: 'boolean',
           description:
             'When true (default for tests/builds), enables Delta Mode to collapse unchanged failures and surface new/resolved errors.',
+        },
+        background: {
+          type: 'boolean',
+          description:
+            'Run a long-lived server/watch command detached and return immediately with its PID. Use this for dev servers before browser open.',
         },
       },
       required: ['command'],
@@ -449,7 +454,7 @@ export const WORKSPACE_TOOL_DEFINITIONS: ToolDefinition[] = [
     name: 'browser',
     description:
       'Interactive headless/headed Chromium browser tool (zero-dep CDP) for testing websites and local/remote webapps with autoclicking. ' +
-      'Use this for every http(s) or localhost preview instead of curl/run_command: after starting a dev server, call action:"open" with its URL so the IDE Browser pane mirrors the page. ' +
+      'Use this for every http(s) or localhost preview instead of curl/run_command: start long-lived dev servers with run_command {background:true}, then call action:"open" with the URL so the IDE Browser pane mirrors the page. ' +
       'Supports open/navigate (including http://localhost), snapshot (lists visible interactive elements & CSS selectors), click, ' +
       'autoclick (crawls & clicks all visible controls reporting JS/console/network errors, OR repeat-clicks a target with intervalMs), ' +
       'fill/type, select, press, wait_for, evaluate, diagnostics, screenshot (saved in workspace), and close.',
@@ -1468,6 +1473,7 @@ export function createWorkspaceTools(
         command: string;
         timeout?: number;
         delta?: boolean;
+        background?: boolean;
       };
       if (!args.command) return 'Error: command parameter is required.';
       // A token such as [MUGIL_SECRET_...] is only a placeholder for the model;
@@ -1484,6 +1490,44 @@ export function createWorkspaceTools(
             ? Math.floor(envTimeout)
             : 60_000;
       invalidateCache();
+
+      // Long-lived dev servers must not inherit the tool's stdout/stderr pipes:
+      // Node waits for those pipes to close, so `start /b`/`nohup` look like a
+      // hang until the 60s timeout. Detach with ignored stdio and return a PID.
+      if (args.background) {
+        return new Promise<string>((resolve) => {
+          const child = spawn(command, {
+            cwd: root,
+            shell: true,
+            detached: true,
+            windowsHide: true,
+            stdio: 'ignore',
+          });
+          let settled = false;
+          const finish = (message: string): void => {
+            if (settled) return;
+            settled = true;
+            child.unref();
+            resolve(message);
+          };
+          child.on('error', (err) =>
+            finish(`Error: failed to start background command: ${err.message}`),
+          );
+          child.once('exit', (code, signal) => {
+            finish(
+              `Error: background command exited immediately (${code ?? signal ?? 'unknown'}).`,
+            );
+          });
+          // Give spawn a moment to surface an immediate ENOENT/exit before returning.
+          setTimeout(() => {
+            finish(
+              `✓ Started background command (pid ${child.pid ?? 'unknown'}). ` +
+                `It keeps running after this tool returns; use browser open with its localhost URL to preview it. Stop it with PID ${child.pid ?? 'unknown'} if needed.`,
+            );
+          }, 150);
+        });
+      }
+
       return new Promise<string>((resolve) => {
         // spawn (not exec): execFile silently drops `detached`, so exec cannot
         // put the command in its own process group. Without that, a timeout
