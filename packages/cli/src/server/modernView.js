@@ -32,6 +32,11 @@
         .replace(/'/g, '&#39;');
     }
 
+    /** CR-only and CRLF inputs break fence/table line parsing; normalize first. */
+    function normalizeNewlines(value) {
+      return String(value == null ? '' : value).replace(/\r\n?/g, '\n');
+    }
+
     /** Only schemes that cannot execute script are allowed through. */
     function safeUrl(url) {
       var value = String(url == null ? '' : url).trim();
@@ -135,7 +140,7 @@
     }
 
     function renderMarkdown(text) {
-      var src = String(text == null ? '' : text);
+      var src = normalizeNewlines(text);
       if (typeof marked === 'undefined' || !marked || typeof marked.Marked !== 'function') {
         return escapeHtml(src);
       }
@@ -148,13 +153,20 @@
 
     // -------------------------------------------------------------- tables
 
-    // GFM table separator, e.g. "|---|---|" / "--- | :---:".
-    var TABLE_SEPARATOR = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/;
+    // GFM table separator. Models sometimes emit one or two dashes; normalize
+    // them to at least three before marked sees the table.
+    var TABLE_SEPARATOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/;
     var TABLE_ROW = /\|/;
     var FENCE_OPEN = /^([ \t]{0,3})(`{3,}|~{3,})(.*)$/;
 
     function isTableSeparator(line) {
       return TABLE_SEPARATOR.test(line != null ? line : '');
+    }
+
+    function normalizeSeparatorDashes(line) {
+      return String(line).replace(/-+/g, function (run) {
+        return run.length < 3 ? '---' : run;
+      });
     }
 
     /**
@@ -167,6 +179,7 @@
       var out = [];
       for (var i = 0; i < lines.length; i += 1) {
         var line = lines[i];
+        if (isTableSeparator(line)) line = normalizeSeparatorDashes(line);
         if (
           i > 0 &&
           isTableSeparator(line) &&
@@ -190,6 +203,44 @@
         if (isTableSeparator(lines[i])) return true;
       }
       return false;
+    }
+
+    /** True when a fenced body is overwhelmingly table rows/headings. */
+    /**
+     * Some models flatten several GFM rows onto one line (often after a fence
+     * is stripped). Recover rows joined by "| |" when the line clearly contains
+     * a table separator or many cells.
+     */
+    function normalizeCollapsedTables(text) {
+      return String(text == null ? '' : text)
+        .split('\n')
+        .map(function (line) {
+          if (!/\|\s+\|/.test(line)) return line;
+          var pipes = (line.match(/\|/g) || []).length;
+          if (pipes < 6) return line;
+          if (/-{2,}/.test(line) || pipes >= 8) {
+            return line.replace(/\|\s+\|/g, '|\n|');
+          }
+          return line;
+        })
+        .join('\n');
+    }
+
+    function looksLikeTableBody(body) {
+      if (!containsTable(body)) return false;
+      var lines = String(body)
+        .split('\n')
+        .map(function (line) { return line.trim(); })
+        .filter(Boolean);
+      var nonTable = lines.filter(function (line) {
+        return (
+          !TABLE_ROW.test(line) &&
+          !isTableSeparator(line) &&
+          !/^#{1,6}\s/.test(line) &&
+          !/:$/.test(line)
+        );
+      });
+      return nonTable.length <= 1;
     }
 
     /**
@@ -236,8 +287,17 @@
           continue;
         }
         var body = lines.slice(i + 1, closeAt).join('\n');
-        var isMarkdownInfo = info === '' || info === 'markdown' || info === 'md';
-        if (isMarkdownInfo && containsTable(body)) {
+        var isMarkdownInfo =
+          info === '' ||
+          info === 'markdown' ||
+          info === 'md' ||
+          info === 'text' ||
+          info === 'txt' ||
+          info === 'plaintext' ||
+          info === 'console' ||
+          info === 'output' ||
+          info === 'log';
+        if ((isMarkdownInfo || looksLikeTableBody(body)) && containsTable(body)) {
           flushSegment();
           out.push('');
           out.push(normalizeTableSpacing(body));
@@ -335,7 +395,9 @@
 
     function render(text) {
       try {
-        var clean = normalizeTables(sanitizeAnsi(text));
+        var clean = normalizeTables(
+          normalizeCollapsedTables(sanitizeAnsi(normalizeNewlines(text))),
+        );
         var extracted = extractMath(clean);
         var html = renderMarkdown(extracted.text);
         return injectMath(html, extracted.math);
@@ -396,7 +458,7 @@
      * fence or display-math span as escaped text until it closes.
      */
     function renderStream(text) {
-      var clean = sanitizeAnsi(text);
+      var clean = sanitizeAnsi(normalizeNewlines(text));
       var boundary = clean.length;
       var fenceStart = findOpenFenceStart(clean);
       if (fenceStart >= 0) boundary = Math.min(boundary, fenceStart);

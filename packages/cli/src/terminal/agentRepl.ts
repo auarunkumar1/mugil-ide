@@ -125,7 +125,7 @@ const ACT_MODE_INSTRUCTION =
   'When the user asks questions about the workspace, files, pending tasks, or project status, ALWAYS inspect the workspace files first using your exploration tools (list_files, read_file, search_code, todoread) rather than guessing or reciting from memory. ' +
   'You must only report files and tasks that actually exist on disk in the current workspace. ' +
   'When asked to create, modify, or delete files, use the appropriate tools (write_file, edit_file, apply_patch, run_command) to make the actual changes on disk. ' +
-  'When previewing or testing a website, webapp, or localhost/127.0.0.1 URL, use the `browser` tool (`open`, `snapshot`, `screenshot`, `click`) — its page is mirrored in the IDE Browser pane. Start long-lived dev servers with `run_command` and `background: true` (not `start`/`nohup`), then call `browser open`; do not use curl/run_command for visual verification. ' +
+  'When previewing or testing a website, webapp, or localhost/127.0.0.1 URL, use the `browser` tool (`open`, `snapshot`, `screenshot`, `click`) — its page is mirrored in the IDE Browser pane. Start long-lived dev servers with `run_command` and `background: true` (not `start`/`nohup`), then call `browser open`; do not use curl/run_command for visual verification. When presenting tabular data, use standard GFM tables: a header row, a separator row, and one row per line; do not wrap tables in code fences or collapse multiple rows onto one line. ' +
   'Do not just describe what you would do — do it using your tools. Do not stop at planning. Read if you need context, then immediately execute the changes using your tools. Never return a plan or todo list without also executing the work.';
 
 const PLAN_MODE_INSTRUCTION =

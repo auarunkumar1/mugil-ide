@@ -194,6 +194,54 @@ describe('modernView render', () => {
     expect(html).not.toContain('<pre>');
   });
 
+  it('unwraps tables from text/console/output fences', () => {
+    for (const lang of ['text', 'txt', 'plaintext', 'console', 'output', 'log']) {
+      const html = MugilModernView.render(
+        '```' + lang + '\n| Law | Statement |\n|---|---|\n| First | Inertia |\n```',
+      );
+      expect(html).toContain('<table>');
+      expect(html).not.toContain('<pre>');
+    }
+  });
+
+  it('recovers table rows collapsed onto one line', () => {
+    const html = MugilModernView.render(
+      '| Law | Statement | Example | | --- | --- | --- | | First | Inertia | Rest | | Second | F=ma | Motion |',
+    );
+    expect(html).toContain('<table>');
+    expect(html).toContain('<th>Law</th>');
+    expect(html).toContain('<td>Second</td>');
+    expect(html).not.toContain('| Law | Statement |');
+  });
+
+  it('normalizes short table separators and unknown fenced languages', () => {
+    const short = MugilModernView.render('| Law | Statement |\n|-|-|\n| First | Inertia |');
+    expect(short).toContain('<table>');
+    const fenced = MugilModernView.render(
+      '```json\n| Law | Statement |\n|---|---|\n| First | Inertia |\n```',
+    );
+    expect(fenced).toContain('<table>');
+    expect(fenced).not.toContain('<pre>');
+  });
+
+  it('renders CRLF and CR-only tables instead of collapsing rows', () => {
+    for (const eol of ['\r\n', '\r']) {
+      const html = MugilModernView.render(
+        ['| Law | Statement |', '|---|---|', '| First | Inertia |'].join(eol),
+      );
+      expect(html).toContain('<table>');
+      expect(html).not.toContain('| Law | Statement |');
+    }
+  });
+
+  it('unwraps CRLF fenced text tables', () => {
+    const html = MugilModernView.render(
+      ['```text', '| Law | Statement |', '|---|---|', '| First | Inertia |', '```'].join('\r\n'),
+    );
+    expect(html).toContain('<table>');
+    expect(html).not.toContain('<pre>');
+  });
+
   it('keeps genuine code fences untouched', () => {
     const html = MugilModernView.render('```js\nconst a = 1; // a | b\n```');
     expect(html).toContain('<pre><code');
