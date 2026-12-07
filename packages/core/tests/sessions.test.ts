@@ -146,6 +146,43 @@ describe('sessions', () => {
     expect(path.basename(alpha)).not.toBe('last-session.json');
   });
 
+  it('rejects auto-saved sessions with another workspace identity', () => {
+    const env = { MUGIL_IDE_CACHE_DIR: dir } as NodeJS.ProcessEnv;
+    const previous = process.env.MUGIL_IDE_CACHE_DIR;
+    process.env.MUGIL_IDE_CACHE_DIR = dir;
+    try {
+      const betaFile = sessionFilePath(env, '/projects/beta');
+      // Simulate the old bug: A's turns written into B's auto-save path.
+      saveSession([entry(1)], betaFile, undefined, '/projects/alpha');
+      expect(loadSessionFile(betaFile, '/projects/beta').entries).toEqual([]);
+
+      const alphaFile = sessionFilePath(env, '/projects/alpha');
+      saveSession([entry(1)], alphaFile, undefined, '/projects/alpha');
+      expect(loadSessionFile(alphaFile, '/projects/alpha').entries).toHaveLength(1);
+    } finally {
+      if (previous === undefined) delete process.env.MUGIL_IDE_CACHE_DIR;
+      else process.env.MUGIL_IDE_CACHE_DIR = previous;
+    }
+  });
+
+  it('does not auto-resume legacy version-2 auto-save files', () => {
+    const env = { MUGIL_IDE_CACHE_DIR: dir } as NodeJS.ProcessEnv;
+    const previous = process.env.MUGIL_IDE_CACHE_DIR;
+    process.env.MUGIL_IDE_CACHE_DIR = dir;
+    try {
+      const betaFile = sessionFilePath(env, '/projects/beta');
+      fs.writeFileSync(
+        betaFile,
+        JSON.stringify({ version: 2, savedAt: 1, entries: [entry(1)] }),
+        'utf-8',
+      );
+      expect(loadSessionFile(betaFile, '/projects/beta').entries).toEqual([]);
+    } finally {
+      if (previous === undefined) delete process.env.MUGIL_IDE_CACHE_DIR;
+      else process.env.MUGIL_IDE_CACHE_DIR = previous;
+    }
+  });
+
   it('auto-save/load/clear round-trip through the workspace-scoped default path', () => {
     const prev = process.env.MUGIL_IDE_CACHE_DIR;
     process.env.MUGIL_IDE_CACHE_DIR = dir;
@@ -186,7 +223,7 @@ describe('sessions', () => {
     }
   });
 
-  it('persists session stats (version 2) and restores them', () => {
+  it('persists session stats (version 3) and restores them', () => {
     // NOTE: a dedicated file — the describe-level `file` is the legacy
     // `last-session.json` name, which the cleanup test expects to be absent.
     const statsFile = path.join(dir, 'stats-test.json');
@@ -206,7 +243,7 @@ describe('sessions', () => {
       version: number;
       stats: SessionStats;
     };
-    expect(saved.version).toBe(2);
+    expect(saved.version).toBe(3);
     expect(saved.stats).toEqual(stats);
 
     const loaded = loadSessionFile(statsFile);

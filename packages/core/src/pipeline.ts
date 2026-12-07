@@ -301,6 +301,10 @@ export class Pipeline {
     // a caller that assembles its own prompt — so no cleartext credential is
     // refined into the cache or written into the outgoing request.
     const prompt = globalSecretVault.tokenize(rawPrompt).text;
+    // Pin cache reads/writes to the workspace this turn started in. A switch
+    // while the request is in flight must not move the result into another
+    // project's cache scope.
+    const cacheNamespace = path.resolve(options.workspaceDir || process.cwd());
 
     // 1. Signature removal + refinement
     emit({ type: 'stage', stage: 'signature' });
@@ -345,7 +349,10 @@ export class Pipeline {
     // vision requests until the key includes an image digest.
     const hasImages = Boolean(options.images && options.images.length > 0);
     if (!options.noCache && !hasTools && !hasImages) {
-      cacheLookup = await this.cache.lookup(prompt, { model: cacheModel });
+      cacheLookup = await this.cache.lookup(prompt, {
+        model: cacheModel,
+        namespace: cacheNamespace,
+      });
       // If we are currently running with a LIVE provider, ignore any stale
       // cached mock responses! The stored `mock` flag is authoritative; legacy
       // entries (written before the flag existed) fall back to the [mock]
@@ -737,6 +744,7 @@ export class Pipeline {
         completion.mock ?? false,
         // Mark concatenations so they never seed another concatenation.
         cacheLookup.kind === 'partial',
+        cacheNamespace,
       );
       if (isAsync) {
         void storeTask.catch(() => {});

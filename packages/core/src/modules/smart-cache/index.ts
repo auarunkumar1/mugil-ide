@@ -11,9 +11,10 @@ export interface SmartCacheOptions {
   /**
    * Scopes every cache key to a namespace (e.g. the workspace directory), so
    * one project's cached answers are never served for another project that
-   * happens to ask the same question.
+   * happens to ask the same question. A function is re-evaluated for every
+   * lookup/store, so switching workspaces changes the scope.
    */
-  namespace?: string;
+  namespace?: string | (() => string);
   /**
    * Minimum fraction of a new prompt that must already be cached before a
    * partial (continuation) hit is allowed. Without this, any two prompts
@@ -45,6 +46,12 @@ export interface SmartCacheOptions {
  *     cached response covers the shared part and only the delta needs a
  *     fresh completion.
  */
+/**
+ * Bumped when the workspace-scoping contract changes. Entries written under
+ * older scopes are ignored rather than accidentally matching after an upgrade.
+ */
+const CACHE_SCOPE_VERSION = 'workspace-v2';
+
 export interface CacheMetrics {
   lookups: number;
   hits: number;
@@ -103,7 +110,8 @@ export class SmartCache {
   private readonly ttlSeconds: number;
   private readonly embedding: EmbeddingProvider;
   private readonly threshold: number;
-  private readonly namespace: string | undefined;
+  private readonly namespace: string | (() => string) | undefined;
+  private lastNamespace: string | undefined;
   private readonly partialMinRatio: number;
   private readonly partialMinChars: number;
   private readonly prefixTrie = new PrefixTrie<string>();
@@ -126,6 +134,24 @@ export class SmartCache {
     this.partialMinRatio = resolveRatio(options.partialMinRatio);
     this.partialMinChars = options.partialMinChars ?? 40;
     this.maxTrieEntries = Math.max(1, options.maxTrieEntries ?? 2000);
+  }
+
+  /**
+   * Resolves the workspace scope for this operation. A per-request override
+   * pins a turn to the workspace it started in even if `process.cwd()` changes
+   * while the request is in flight.
+   */
+  private resolveNamespace(override?: string): string | undefined {
+    const resolved =
+      override ?? (typeof this.namespace === 'function' ? this.namespace() : this.namespace);
+    if (resolved !== this.lastNamespace) {
+      this.lastNamespace = resolved;
+      // Keys in the trie belong to the old scope; scope checks would reject
+      // them, but clearing keeps the fast path honest and bounded.
+      this.prefixTrie.clear();
+      this.triePrompts.clear();
+    }
+    return resolved;
   }
 
   /** Number of prompts currently in the prefix trie (diagnostics/tests). */
@@ -157,14 +183,18 @@ export class SmartCache {
     this.stores = 0;
   }
 
-  async lookup(prompt: string, options: { model?: string } = {}): Promise<CacheLookupResult> {
+  async lookup(
+    prompt: string,
+    options: { model?: string; namespace?: string } = {},
+  ): Promise<CacheLookupResult> {
     const normalized = normalizePrompt(prompt);
     if (normalized.length === 0) return {};
     this.lookups += 1;
     const model = options.model;
+    const namespace = this.resolveNamespace(options.namespace);
 
     // 1. Exact
-    const exact = await this.backend.get(cacheKeyFor(normalized, model, this.namespace));
+    const exact = await this.backend.get(cacheKeyFor(normalized, model, namespace));
     if (exact) {
       this.exactHits += 1;
       return { entry: exact, kind: 'exact' };
@@ -172,14 +202,14 @@ export class SmartCache {
 
     // 2. Partial — a stored prompt that is a literal prefix of this one is a
     // stronger signal than fuzzy similarity, so it beats semantic.
-    const partial = await this.partialLookup(normalized, model);
+    const partial = await this.partialLookup(normalized, model, namespace);
     if (partial) {
       this.partialHits += 1;
       return partial;
     }
 
     // 3. Semantic
-    const semantic = await this.semanticLookup(normalized, model);
+    const semantic = await this.semanticLookup(normalized, model, namespace);
     if (semantic) {
       this.semanticHits += 1;
       return { entry: semantic.entry, kind: 'semantic' };
@@ -206,13 +236,16 @@ export class SmartCache {
     mock?: boolean,
     /** True when the response is a concatenation of an earlier answer plus a delta. */
     partial?: boolean,
+    /** Per-request workspace scope; defaults to the instance namespace. */
+    namespace?: string,
   ): Promise<void> {
     const normalized = normalizePrompt(prompt);
     if (normalized.length === 0) return;
     this.stores += 1;
     const now = Date.now();
+    const scope = this.resolveNamespace(namespace);
     const entry: CacheEntry = {
-      key: cacheKeyFor(normalized, keyModel, this.namespace),
+      key: cacheKeyFor(normalized, keyModel, scope),
       prompt: normalized,
       response,
       model,
@@ -246,6 +279,7 @@ export class SmartCache {
   async clear(): Promise<void> {
     this.prefixTrie.clear();
     this.triePrompts.clear();
+    this.lastNamespace = undefined;
     await this.backend.clear();
   }
 
@@ -257,7 +291,8 @@ export class SmartCache {
 
   private async semanticLookup(
     normalized: string,
-    model?: string,
+    model: string | undefined,
+    namespace: string | undefined,
   ): Promise<{ entry: CacheEntry } | undefined> {
     const query = await this.embedding.embed(normalized);
     let best: CacheEntry | undefined;
@@ -266,7 +301,7 @@ export class SmartCache {
       const entry = await this.backend.get(key);
       if (!entry?.embedding) continue;
       if (entry.partial) continue;
-      if (!matchesScope(entry, model, this.namespace)) continue;
+      if (!matchesScope(entry, model, namespace)) continue;
       const score = cosineSimilarity(query, entry.embedding);
       if (score > bestScore) {
         best = entry;
@@ -288,7 +323,8 @@ export class SmartCache {
 
   private async partialLookup(
     normalized: string,
-    model?: string,
+    model: string | undefined,
+    namespace: string | undefined,
   ): Promise<CacheLookupResult | undefined> {
     // 1. Fast Trie lookup for longest prefix
     const trieHit = this.prefixTrie.findLongestPrefix(normalized);
@@ -297,7 +333,7 @@ export class SmartCache {
       if (
         entry &&
         !entry.partial &&
-        matchesScope(entry, model, this.namespace) &&
+        matchesScope(entry, model, namespace) &&
         this.isContinuation(entry.prompt, normalized)
       ) {
         return {
@@ -320,7 +356,7 @@ export class SmartCache {
       if (promptLen >= normLen || (best && promptLen <= best.prompt.length)) {
         continue;
       }
-      if (!matchesScope(entry, model, this.namespace)) continue;
+      if (!matchesScope(entry, model, namespace)) continue;
       if (entry.partial) continue;
       if (this.isContinuation(entry.prompt, normalized)) {
         best = entry;
@@ -341,8 +377,8 @@ export class SmartCache {
  * for another project or another model.
  */
 function cacheKeyFor(normalized: string, model?: string, namespace?: string): string {
-  const scope = [namespace, model].filter(Boolean).join('\n');
-  return scope ? exactKey(`${scope}\n${normalized}`) : exactKey(normalized);
+  const scope = [CACHE_SCOPE_VERSION, namespace, model].filter(Boolean).join('\n');
+  return exactKey(`${scope}\n${normalized}`);
 }
 
 /**

@@ -179,6 +179,59 @@ describe('SmartCache', () => {
     expect(a.entry?.response).toBe('A: use sort');
   });
 
+  it('re-scopes one cache instance when the workspace changes', async () => {
+    let workspace = '/workspace/a';
+    const cache = new SmartCache({
+      backend: new MemoryBackend(),
+      ttlSeconds: 3600,
+      embedding: new LexicalEmbedding(),
+      namespace: () => workspace,
+    });
+    await cache.store('Summarize context.md', 'Project A summary', 'm');
+    expect((await cache.lookup('Summarize context.md')).entry?.response).toBe(
+      'Project A summary',
+    );
+
+    workspace = '/workspace/b';
+    expect((await cache.lookup('Summarize context.md')).entry).toBeUndefined();
+    await cache.store('Summarize context.md', 'Project B summary', 'm');
+
+    workspace = '/workspace/a';
+    expect((await cache.lookup('Summarize context.md')).entry?.response).toBe(
+      'Project A summary',
+    );
+    workspace = '/workspace/b';
+    expect((await cache.lookup('Summarize context.md')).entry?.response).toBe(
+      'Project B summary',
+    );
+  });
+
+  it('honors a per-request namespace override while a turn is in flight', async () => {
+    let workspace = '/workspace/a';
+    const cache = new SmartCache({
+      backend: new MemoryBackend(),
+      ttlSeconds: 3600,
+      embedding: new LexicalEmbedding(),
+      namespace: () => workspace,
+    });
+    await cache.store(
+      'Review the attached document',
+      'A answer',
+      'm',
+      undefined,
+      undefined,
+      false,
+      false,
+      '/workspace/a',
+    );
+    workspace = '/workspace/b';
+    expect(
+      (await cache.lookup('Review the attached document', { namespace: '/workspace/a' })).entry
+        ?.response,
+    ).toBe('A answer');
+    expect((await cache.lookup('Review the attached document')).entry).toBeUndefined();
+  });
+
   it('tracks cache metrics and hit rates', async () => {
     const cache = makeCache(0.3);
     await cache.store('Add two numbers.', 'sum(a, b)', 'm');

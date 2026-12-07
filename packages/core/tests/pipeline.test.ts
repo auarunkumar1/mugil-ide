@@ -54,6 +54,48 @@ describe('Pipeline', () => {
     expect(second.provider).toBe('cache');
   });
 
+  it('scopes cache entries to the turn workspace, not the process cwd', async () => {
+    const client = {
+      mock: false,
+      complete: jest.fn().mockResolvedValue({
+        provider: 'openai',
+        model: 'workspace-model',
+        content: 'workspace answer',
+        usage: { promptTokens: 5, completionTokens: 5, totalTokens: 10 },
+        finishReason: 'stop',
+      }),
+    };
+    const cache = new SmartCache({
+      backend: new MemoryBackend(),
+      ttlSeconds: 3600,
+      embedding: new LexicalEmbedding(),
+    });
+    const handoff = new HandoffManager({
+      client: client as unknown as ProviderClient,
+      models: MODELS,
+    });
+    const pipeline = new Pipeline({ cache, handoff, tokenBudget: 10000 });
+    const prompt = 'Summarize the attached context';
+
+    const a = await pipeline.ask(prompt, {
+      noRefine: true,
+      workspaceDir: '/workspace/a',
+    });
+    const b = await pipeline.ask(prompt, {
+      noRefine: true,
+      workspaceDir: '/workspace/b',
+    });
+    const aAgain = await pipeline.ask(prompt, {
+      noRefine: true,
+      workspaceDir: '/workspace/a',
+    });
+
+    expect(a.cache.hit).toBe(false);
+    expect(b.cache.hit).toBe(false);
+    expect(aAgain.cache.hit).toBe(true);
+    expect(client.complete).toHaveBeenCalledTimes(2);
+  });
+
   it('bypasses the prompt-only cache when images are attached', async () => {
     const client = {
       mock: false,

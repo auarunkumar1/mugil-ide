@@ -827,6 +827,28 @@ async function runScenario() {
     await cdp.evaluate(`scrollModernToBottom(); true`);
     console.log('  ✓ Responsive chat: 320–1920, tables/code scroll, lazy Raw, sticky scroll');
 
+    // 10. Workspace changes clear stale transcript and attachment state.
+    const resetProbe = await cdp.evaluate(`(() => {
+      const stream = document.getElementById('modern-chat-stream');
+      const bubble = document.createElement('div');
+      bubble.className = 'chat-bubble assistant';
+      bubble.textContent = 'stale workspace A answer';
+      stream.appendChild(bubble);
+      sessionTurns = [{ id: 99 }];
+      pendingAttachments = [{ name: 'stale.md', status: 'ready' }];
+      renderAttachmentChips();
+      resetModernWorkspaceView();
+      return {
+        chat: stream.children.length,
+        chips: document.querySelectorAll('.attachment-chip').length,
+        turns: sessionTurns.length,
+      };
+    })()`);
+    assertEq(resetProbe.chat, 0, 'workspace change clears the chat transcript');
+    assertEq(resetProbe.chips, 0, 'workspace change clears pending attachments');
+    assertEq(resetProbe.turns, 0, 'workspace change clears turn state');
+    console.log('  ✓ Workspace changes clear stale chat and attachments');
+
     const rendererErrors = diagnostics.exceptions.filter((e) =>
       /MugilModernView|katex|marked|renderModernStreamChunk/.test(e),
     );

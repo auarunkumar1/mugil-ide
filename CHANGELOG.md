@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Workspace isolation:** cache lookups and stores are pinned to the workspace that started the turn, with a versioned cache scope that invalidates pre-fix entries. Session autosave now writes to the previous workspace before changing directories, and session files carry a workspace identity.
+- **Workspace switching:** switching is rejected while a turn is running, stale chat and attachment chips are cleared, and attachment descriptors are tied to the workspace that uploaded them.
+
 ## [0.8.1] - 2026-12-07
 
 ### Fixed

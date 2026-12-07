@@ -198,7 +198,7 @@ export class AgentRepl {
   private secretUnsubscribe?: () => void;
   private activeStreamMarkdown?: StreamMarkdown;
   private lastUsage?: Usage;
-  private backgroundDigest: { turnCount: number; summary: string } | null = null;
+  private backgroundDigest: { turnCount: number; summary: string; workspace: string } | null = null;
   private backgroundCompacting = false;
   private browserManager?: BrowserSessionManager;
   private ownsBrowserManager = false;
@@ -322,8 +322,20 @@ export class AgentRepl {
     return process.cwd();
   }
 
-  public switchWorkspace(newWorkspace: string): void {
+  public switchWorkspace(newWorkspace: string, previousWorkspace = process.cwd()): void {
     const resolved = path.resolve(newWorkspace);
+    const previous = path.resolve(previousWorkspace);
+    if (this.isTurnActive) {
+      this.io.write(
+        `\r\n  ${yellow('⚠')} Stop the running turn before switching workspaces — the cache and session must stay pinned to one project.\r\n\r\n`,
+      );
+      return;
+    }
+    // Auto-save the old workspace under its own tag before changing cwd. The
+    // server may already have chdir'd, so use the explicit previous root.
+    if (this.messageHistory.length > 0) {
+      this.autoSaveSession(previous);
+    }
     if (path.resolve(process.cwd()) !== resolved) {
       try {
         process.chdir(resolved);
@@ -334,18 +346,16 @@ export class AgentRepl {
         return;
       }
     }
-    // Auto-save current session before switching if there are turns
-    if (this.messageHistory.length > 0) {
-      this.autoSaveSession();
-    }
     // Reset message history & stats for clean workspace boundary
     this.messageHistory = [];
     this.turns = [];
     this.stats = AgentRepl.defaultStats();
+    this.backgroundDigest = null;
+    this.lastUsage = undefined;
 
     // Switch to target workspace session if one exists
     const file = sessionFilePath(process.env, resolved);
-    const resumed = loadSessionFile(file);
+    const resumed = loadSessionFile(file, resolved);
     if (resumed.entries.length > 0) {
       this.restoreSessionEntries(resumed.entries);
       this.restoreSessionStats(resumed.stats);
@@ -367,6 +377,15 @@ export class AgentRepl {
    */
   public get isBusy(): boolean {
     return this.isProcessing && !this.turnAbort?.signal.aborted;
+  }
+
+  /**
+   * True until the turn has fully unwound, including a cancellation. Workspace
+   * switches must wait for this stricter state so an aborted turn cannot
+   * autosave its old history into the new workspace.
+   */
+  public get isTurnActive(): boolean {
+    return this.isProcessing;
   }
 
   /**
@@ -1169,6 +1188,7 @@ export class AgentRepl {
             'You are a conversation compactor. Output only the summary, with no preamble.',
           ponytail: { outputBudget: 1200 },
           history: [{ role: 'user', content: rendered }],
+          workspaceDir: process.cwd(),
         },
       );
       const summary = result.response.trim();
@@ -1217,6 +1237,7 @@ export class AgentRepl {
     if (olderTurns.length === 0) return;
 
     this.backgroundCompacting = true;
+    const digestWorkspace = process.cwd();
     const rendered = renderConversationForSummary(olderTurns);
     void this.engine.pipeline
       .ask(
@@ -1233,7 +1254,11 @@ export class AgentRepl {
       .then((res) => {
         const text = res.response.trim();
         if (text.length > 0) {
-          this.backgroundDigest = { turnCount: olderTurns.length, summary: text };
+          this.backgroundDigest = {
+            turnCount: olderTurns.length,
+            summary: text,
+            workspace: digestWorkspace,
+          };
         }
       })
       .catch(() => {
@@ -1540,18 +1565,20 @@ export class AgentRepl {
     }));
   }
 
-  private async saveCurrentSession(file?: string): Promise<string> {
+  private async saveCurrentSession(file?: string, workspace = process.cwd()): Promise<string> {
     const entries = this.sessionEntries();
     if (entries.length === 0) return '';
-    const saved = saveSession(entries, file, this.statsToSession());
+    const targetFile = file ?? sessionFilePath(process.env, workspace);
+    const saved = saveSession(entries, targetFile, this.statsToSession(), workspace);
     // saveSession() degrades to '' on a write failure; surface that to
     // explicit callers (/session) while automatic saves just warn once.
-    if (!saved) throw new Error(`could not write session file${file ? ` (${file})` : ''}`);
+    if (!saved) throw new Error(`could not write session file (${targetFile})`);
     return saved;
   }
   /** Fire-and-forget autosave: a failed write must never escape the turn. */
-  private autoSaveSession(): void {
-    void this.saveCurrentSession().catch((err: unknown) => {
+  private autoSaveSession(workspace = process.cwd()): void {
+    const file = sessionFilePath(process.env, workspace);
+    void this.saveCurrentSession(file, workspace).catch((err: unknown) => {
       if (this.autoSaveFailed) return;
       this.autoSaveFailed = true;
       this.io.write(
@@ -1826,7 +1853,11 @@ export class AgentRepl {
         this.engine.handoff.route(0, activeMod).contextWindow ??
         128_000;
       const rawBudget = getHistoryBudget();
-      const cachedDigest = this.backgroundDigest;
+      const cachedDigest =
+        this.backgroundDigest &&
+        path.resolve(this.backgroundDigest.workspace) === path.resolve(process.cwd())
+          ? this.backgroundDigest
+          : null;
       const budgeted = await autoCompactHistory(turnsForBudget, {
         contextWindow: modelContextWindow,
         explicitBudget: Number.isFinite(rawBudget) ? rawBudget : undefined,

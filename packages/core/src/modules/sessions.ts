@@ -23,7 +23,8 @@
  * Since format version 2 the file also carries the session's token/savings
  * metrics (`SessionStats`), so `/stats` survives a reconnect — the file is
  * rewritten automatically after every completed turn and whenever the
- * session state changes (`/undo`, `/reset`).
+ * session state changes (`/undo`, `/reset`). Version 3 adds the workspace
+ * root so auto-resume can reject a file whose identity does not match.
  *
  * Credit: session-resume pattern inspired by OpenCode — https://github.com/sst/opencode
  * See ATTRIBUTIONS.md at the repository root for the full credit list.
@@ -73,11 +74,13 @@ export interface SessionStats {
 }
 
 export interface SessionFile {
-  version: 1 | 2;
+  version: 1 | 2 | 3;
   savedAt: number;
   entries: SessionEntry[];
-  /** Present in version-2 files. */
+  /** Present in version-2 and version-3 files. */
   stats?: SessionStats;
+  /** Present in version-3 files; the workspace root that wrote the session. */
+  workspace?: string;
 }
 
 // Unlimited session entries and content lengths (auto-compacted dynamically on model context).
@@ -209,6 +212,7 @@ export function saveSession(
   entries: SessionEntry[],
   file = sessionFilePath(),
   stats?: SessionStats,
+  workspace = process.cwd(),
 ): string {
   try {
     const normalized = entries.map((e) => ({
@@ -216,7 +220,8 @@ export function saveSession(
       pqId: e.pqId || generatePqId('turn', 12),
     }));
     const session: SessionFile = {
-      version: 2,
+      version: 3,
+      workspace: path.resolve(workspace),
       savedAt: Date.now(),
       entries: normalized,
       ...(stats ? { stats } : {}),
@@ -269,26 +274,41 @@ function sanitizeStats(stats: unknown): SessionStats | null {
  * Loads a saved conversation + session metrics; empty / null when absent,
  * corrupt, or of an unknown version. Accepts version-1 files (entries only).
  */
-export function loadSessionFile(file = sessionFilePath()): {
+export function loadSessionFile(
+  file = sessionFilePath(),
+  workspace = process.cwd(),
+): {
   entries: SessionEntry[];
   stats: SessionStats | null;
 } {
+  const expectedWorkspace = path.resolve(workspace);
   // On the auto-resume (startup) path, sweep up the legacy global
   // `last-session.json` from pre-workspace-scoping versions so it doesn't
   // linger on disk. Named-session loads pass an explicit file and skip this.
-  const isDefaultFile = file === sessionFilePath();
+  const isDefaultFile = file === sessionFilePath(process.env, expectedWorkspace);
   if (isDefaultFile) removeLegacySessionFile();
   let targetFile = file;
   if (isDefaultFile && !fs.existsSync(targetFile)) {
-    const legacySha1 = legacySha1SessionFilePath();
+    const legacySha1 = legacySha1SessionFilePath(process.env, expectedWorkspace);
     if (fs.existsSync(legacySha1)) targetFile = legacySha1;
   }
   try {
     const parsed = JSON.parse(fs.readFileSync(targetFile, 'utf-8')) as SessionFile;
     if (
       !parsed ||
-      (parsed.version !== 1 && parsed.version !== 2) ||
+      (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3) ||
       !Array.isArray(parsed.entries)
+    ) {
+      return { entries: [], stats: null };
+    }
+    // Auto-resume files written before workspace identity was stored cannot
+    // be trusted: older versions could save one workspace's turns under
+    // another workspace's filename. Named sessions remain explicitly opt-in.
+    if (isDefaultFile && parsed.version !== 3) return { entries: [], stats: null };
+    if (
+      isDefaultFile &&
+      parsed.version === 3 &&
+      (!parsed.workspace || path.resolve(parsed.workspace) !== expectedWorkspace)
     ) {
       return { entries: [], stats: null };
     }
@@ -311,8 +331,11 @@ export function loadSessionFile(file = sessionFilePath()): {
 }
 
 /** Loads a saved conversation (entries only); [] when absent, corrupt, or mismatched. */
-export function loadSession(file = sessionFilePath()): SessionEntry[] {
-  return loadSessionFile(file).entries;
+export function loadSession(
+  file = sessionFilePath(),
+  workspace = process.cwd(),
+): SessionEntry[] {
+  return loadSessionFile(file, workspace).entries;
 }
 
 /** Removes the session file (no-op when absent). */

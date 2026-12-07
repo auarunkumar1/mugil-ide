@@ -168,6 +168,8 @@ interface AttachmentDescriptor {
   size?: number;
   kind?: string;
   path?: string;
+  /** Absolute workspace root that received the upload. */
+  workspace?: string;
 }
 
 async function preparePromptAttachments(
@@ -195,6 +197,17 @@ async function preparePromptAttachments(
   for (const descriptor of descriptors) {
     if (!descriptor || typeof descriptor !== 'object') {
       return { prompt, images: [], display: prompt, error: 'Invalid attachment descriptor.' };
+    }
+    if (
+      descriptor.workspace &&
+      path.resolve(String(descriptor.workspace)) !== path.resolve(process.cwd())
+    ) {
+      return {
+        prompt,
+        images: [],
+        display: prompt,
+        error: `Attachment "${descriptor.name || 'unknown'}" belongs to another workspace. Remove it and attach the file again.`,
+      };
     }
     const stored = resolveStoredAttachment(String(descriptor.path || ''));
     if (!stored) {
@@ -1270,10 +1283,20 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
             created = true;
           }
           if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
-            process.chdir(target);
+            const previousRoot = process.cwd();
+            if ([...activeRepls].some((r) => r.isTurnActive)) {
+              res.writeHead(409, { 'Content-Type': 'application/json' });
+              res.end(
+                JSON.stringify({
+                  error: 'Stop the running turn before switching workspaces',
+                }),
+              );
+              return;
+            }
+            if (activeRepls.size === 0) process.chdir(target);
             for (const r of activeRepls) {
               try {
-                r.switchWorkspace(target);
+                r.switchWorkspace(target, previousRoot);
               } catch {
                 // ignore
               }
@@ -1465,6 +1488,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
               size: buf.length,
               kind: imageMime ? 'image' : 'document',
               path: relPath,
+              workspace: path.resolve(process.cwd()),
             },
           }),
         );

@@ -532,8 +532,9 @@ export function createEngine(config: AppConfig) {
     ttlSeconds: currentConfig.cacheTtlSeconds,
     embedding,
     // Scope cached answers to the workspace directory so the same question in
-    // two different projects never serves the other project's answer.
-    namespace: process.cwd(),
+    // two different projects never serves the other project's answer. Resolve
+    // the directory per operation: workspace switching calls process.chdir().
+    namespace: () => process.cwd(),
   });
   let client = createClient(currentConfig);
   const handoff = new HandoffManager({

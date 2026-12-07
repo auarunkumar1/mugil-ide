@@ -4205,6 +4205,7 @@ export function getWebUiHtml(): string {
         att.size = data.attachment.size;
         att.kind = data.attachment.kind;
         att.name = data.attachment.name || att.name;
+        att.workspace = data.attachment.workspace || '';
         att.dataBase64 = '';
         att.status = 'ready';
       } catch (err) {
@@ -4261,6 +4262,39 @@ export function getWebUiHtml(): string {
     function clearPendingAttachments() {
       pendingAttachments = [];
       renderAttachmentChips();
+    }
+
+    function resetModernWorkspaceView() {
+      const stream = document.getElementById('modern-chat-stream');
+      if (stream) stream.innerHTML = '';
+      currentAssistantBubble = null;
+      currentToolCard = null;
+      sessionTurns = [];
+      isThinking = false;
+      thinkingStartTime = 0;
+      if (thinkingTimer) {
+        clearInterval(thinkingTimer);
+        thinkingTimer = null;
+      }
+      const thinkingContainer = document.getElementById('thinking-container');
+      if (thinkingContainer) thinkingContainer.style.display = 'none';
+      const thinkingBody = document.getElementById('thinking-body');
+      if (thinkingBody) thinkingBody.textContent = '';
+      const thinkingBadge = document.getElementById('thinking-badge');
+      if (thinkingBadge) thinkingBadge.textContent = '0s';
+      const chips = document.getElementById('turn-chips');
+      if (chips) {
+        chips.innerHTML = '';
+        const startChip = document.createElement('span');
+        startChip.className = 'turn-chip';
+        startChip.textContent = '#1 (Session Start)';
+        startChip.onclick = function () { sendAgentCmd('/history'); };
+        chips.appendChild(startChip);
+      }
+      clearPendingAttachments();
+      rawAgentBuffer = '';
+      if (typeof agentTerm !== 'undefined' && agentTerm) agentTerm.clear();
+      scrollModernToBottom();
     }
 
     async function waitForAttachmentUploads() {
@@ -5524,6 +5558,7 @@ export function getWebUiHtml(): string {
             size: att.size,
             kind: att.kind,
             path: att.path,
+            workspace: att.workspace,
           };
         }),
       );
@@ -5571,6 +5606,7 @@ export function getWebUiHtml(): string {
             renderModernStreamChunk(msg.data);
           } else if (msg.type === 'workspace_changed') {
             if (msg.root) {
+              resetModernWorkspaceView();
               currentWorkspaceRoot = msg.root;
               const wsBadge = document.getElementById('setup-workspace-current-badge');
               if (wsBadge) wsBadge.textContent = msg.root;

@@ -18,6 +18,7 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -559,6 +560,62 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
       expect(user!.content).toContain('DOCX pipeline context');
     } finally {
       ws.terminate();
+      for (const dir of cleanup) rmSync(dir, { recursive: true, force: true });
+      await server.close();
+      await engine.backend.close();
+    }
+  });
+
+  it('rejects attachment descriptors from another workspace', async () => {
+    const engine = scriptedEngine({
+      mock: false,
+      complete: async () => {
+        throw new Error('model should not be called');
+      },
+    });
+    const server = await startIdeServer({ engine, port: 0, model: 'gpt-4o' });
+    const cleanup: string[] = [];
+    try {
+      const uploadRes = await fetch(`${server.url}/api/attachments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'context.md',
+          mime: 'text/markdown',
+          dataBase64: Buffer.from('# Context', 'utf8').toString('base64'),
+        }),
+      });
+      expect(uploadRes.status).toBe(200);
+      const uploaded = (await uploadRes.json()) as {
+        attachment: { id: string; path: string; workspace: string };
+      };
+      cleanup.push(join(process.cwd(), '.mugil', 'attachments', uploaded.attachment.id));
+
+      const ws = new WebSocket(`ws://localhost:${server.port}/ws`);
+      try {
+        await new Promise<void>((resolve) => ws.on('open', () => resolve()));
+        ws.send(
+          JSON.stringify({
+            type: 'agent_input',
+            data: 'Review this\r',
+            attachments: [
+              {
+                ...uploaded.attachment,
+                workspace: join(process.cwd(), 'some-other-workspace'),
+                kind: 'document',
+              },
+            ],
+          }),
+        );
+        const data = await waitForMessage<{ data: string }>(
+          ws,
+          (m) => m.type === 'agent_data' && m.data.includes('belongs to another workspace'),
+        );
+        expect(data.data).toContain('belongs to another workspace');
+      } finally {
+        ws.terminate();
+      }
+    } finally {
       for (const dir of cleanup) rmSync(dir, { recursive: true, force: true });
       await server.close();
       await engine.backend.close();
@@ -2418,6 +2475,119 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
       process.chdir(origCwd);
       if (fs.existsSync(tmpBase)) fs.rmSync(tmpBase, { recursive: true, force: true });
       await server.close();
+    }
+  });
+
+  it('keeps autosaved history in the workspace that produced it', async () => {
+    const origCwd = process.cwd();
+    const tmpBase = mkdtempSync(join(tmpdir(), 'mugil-ws-session-test-'));
+    const workspaceA = join(tmpBase, 'alpha');
+    const workspaceB = join(tmpBase, 'beta');
+    mkdirSync(workspaceA, { recursive: true });
+    mkdirSync(workspaceB, { recursive: true });
+    const client: ProviderClient = {
+      mock: false,
+      complete: async () => scriptedResult({ content: 'answer from alpha' }),
+    };
+    const engine = scriptedEngine(client);
+    const server = await startIdeServer({ engine, port: 0, model: 'gpt-4o' });
+    const ws = new WebSocket(`ws://localhost:${server.port}/ws`);
+
+    try {
+      await new Promise<void>((resolve) => ws.on('open', () => resolve()));
+      const switchToA = await fetch(`${server.url}/api/workspace/switch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: workspaceA }),
+      });
+      expect(switchToA.status).toBe(200);
+
+      ws.send(JSON.stringify({ type: 'agent_input', data: 'alpha-only prompt\r' }));
+      await waitForMessage(ws, (m) => m.type === 'turn_complete');
+
+      const switchToB = await fetch(`${server.url}/api/workspace/switch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: workspaceB }),
+      });
+      expect(switchToB.status).toBe(200);
+
+      const fileA = sessionFilePath(process.env, workspaceA);
+      const fileB = sessionFilePath(process.env, workspaceB);
+      expect(existsSync(fileA)).toBe(true);
+      const sessionA = JSON.parse(readFileSync(fileA, 'utf8')) as {
+        version: number;
+        workspace: string;
+        entries: Array<{ prompt: string }>;
+      };
+      expect(sessionA.version).toBe(3);
+      expect(path.resolve(sessionA.workspace)).toBe(path.resolve(workspaceA));
+      expect(sessionA.entries.some((entry) => entry.prompt.includes('alpha-only prompt'))).toBe(
+        true,
+      );
+      if (existsSync(fileB)) {
+        const sessionB = JSON.parse(readFileSync(fileB, 'utf8')) as {
+          entries: Array<{ prompt: string }>;
+        };
+        expect(sessionB.entries.some((entry) => entry.prompt.includes('alpha-only prompt'))).toBe(
+          false,
+        );
+      }
+    } finally {
+      ws.terminate();
+      process.chdir(origCwd);
+      rmSync(tmpBase, { recursive: true, force: true });
+      await server.close();
+      await engine.backend.close();
+    }
+  });
+
+  it('rejects a workspace switch while a turn is running', async () => {
+    const origCwd = process.cwd();
+    const tmpBase = mkdtempSync(join(tmpdir(), 'mugil-ws-busy-test-'));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const client: ProviderClient = {
+      mock: false,
+      complete: async () => {
+        await gate;
+        return scriptedResult({ content: 'finished' });
+      },
+    };
+    const engine = scriptedEngine(client);
+    const server = await startIdeServer({ engine, port: 0, model: 'gpt-4o' });
+    const ws = new WebSocket(`ws://localhost:${server.port}/ws`);
+
+    try {
+      await new Promise<void>((resolve) => ws.on('open', () => resolve()));
+      ws.send(JSON.stringify({ type: 'agent_input', data: 'hold this turn\r' }));
+      await waitForMessage(ws, (m) => m.type === 'status' && m.busy === true);
+
+      const blocked = await fetch(`${server.url}/api/workspace/switch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: tmpBase }),
+      });
+      expect(blocked.status).toBe(409);
+
+      release();
+      await waitForMessage(ws, (m) => m.type === 'turn_complete');
+
+      const allowed = await fetch(`${server.url}/api/workspace/switch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: tmpBase }),
+      });
+      expect(allowed.status).toBe(200);
+    } finally {
+      release();
+      ws.terminate();
+      process.chdir(origCwd);
+      rmSync(tmpBase, { recursive: true, force: true });
+      await server.close();
+      await engine.backend.close();
     }
   });
 
