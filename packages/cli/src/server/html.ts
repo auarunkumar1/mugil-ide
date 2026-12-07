@@ -12,9 +12,9 @@ export function getWebUiHtml(): string {
   <script src="/vendor/xterm/addon-fit.js"></script>
   <script src="/vendor/xterm/addon-web-links.js"></script>
   <link rel="stylesheet" href="/vendor/web/katex.min.css" />
-  <script src="/vendor/web/marked.min.js"></script>
+  <script src="/vendor/web/marked.min.js?v=marked18"></script>
   <script src="/vendor/web/katex.min.js"></script>
-  <script src="/vendor/web/modernView.js"></script>
+  <script src="/vendor/web/modernView.js?v=marked18-tables2"></script>
   <style>
     :root {
       color-scheme: dark;
@@ -2537,6 +2537,7 @@ export function getWebUiHtml(): string {
       <div class="view-mode-toggle-bar">
         <button id="view-toggle-modern" class="view-toggle-btn active" onclick="switchAgentViewMode('modern')">✨ Modern View</button>
         <button id="view-toggle-terminal" class="view-toggle-btn" onclick="switchAgentViewMode('terminal')">💻 Raw Terminal</button>
+        <span id="modern-renderer-badge" title="Modern View renderer build" style="margin-left:auto; padding:0 6px; font-size:9.5px; color:var(--text-dim); font-family:ui-monospace,monospace;">marked 18</span>
       </div>
 
       <div id="terminal-container">
