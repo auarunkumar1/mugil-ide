@@ -1143,6 +1143,56 @@ export function getWebUiHtml(): string {
       border-color: var(--green);
       color: var(--green);
     }
+    .tool-call-card {
+      margin: 4px 12px;
+      border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--panel-bg) 72%, transparent);
+      color: var(--text-dim);
+      font-size: calc(11px * var(--font-scale));
+      overflow: hidden;
+    }
+    .tool-call-card > summary {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      cursor: pointer;
+      list-style: none;
+      user-select: none;
+      font-family: ui-monospace, monospace;
+    }
+    .tool-call-card > summary::-webkit-details-marker { display: none; }
+    .tool-call-card > summary::before {
+      content: '▸';
+      flex-shrink: 0;
+      transition: transform 0.15s;
+    }
+    .tool-call-card[open] > summary::before { transform: rotate(90deg); }
+    .tool-call-card .tool-status { flex-shrink: 0; }
+    .tool-call-card .tool-status.ok { color: var(--green); }
+    .tool-call-card .tool-status.error { color: #f85149; }
+    .tool-call-card .tool-name { color: var(--text); font-weight: 600; flex-shrink: 0; }
+    .tool-call-card .tool-args {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tool-call-card .tool-body {
+      border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+      padding: 6px 9px;
+    }
+    .tool-call-card .tool-result {
+      margin: 0;
+      max-height: 220px;
+      overflow: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      color: var(--text-dim);
+    }
+    .tool-call-card.error { border-color: color-mix(in srgb, #f85149 45%, var(--border)); }
     .scroll-bottom-pill {
       position: absolute;
       bottom: 14px;
@@ -1460,6 +1510,10 @@ export function getWebUiHtml(): string {
         margin: 2px 8px !important;
         padding: 3px 8px !important;
         font-size: 11px !important;
+      }
+      .tool-call-card {
+        margin: 4px 8px !important;
+        font-size: calc(11px * var(--font-scale)) !important;
       }
 
       /* Mobile Input Area */
@@ -3858,6 +3912,7 @@ export function getWebUiHtml(): string {
     let thinkingStartTime = 0;
     let thinkingTimer = null;
     let currentAssistantBubble = null;
+    let currentToolCard = null;
     let currentIsLocalEngine = false;
 
     /** Menu fallback for the Modern/Raw toggle (hidden on mobile). */
@@ -3956,6 +4011,68 @@ export function getWebUiHtml(): string {
       else updateScrollBottomPill();
     }
 
+    function parseToolCall(text) {
+      const match = /^⚡\\s*Tool Call:\\s*([A-Za-z0-9_.:-]+)\\s*(?:\\((.*)\\))?$/s.exec(
+        String(text == null ? '' : text).replace(/\\r/g, '').trim(),
+      );
+      if (!match) return null;
+      return { name: match[1], args: String(match[2] || '').trim() };
+    }
+
+    function parseToolResult(text) {
+      const match = /^([✓✗])\\s*Tool (?:Result|Error):\\s*([\\s\\S]*)$/.exec(
+        String(text == null ? '' : text).replace(/\\r/g, '').trim(),
+      );
+      if (!match) return null;
+      return { ok: match[1] === '✓', result: match[2].trim() };
+    }
+
+    function renderToolCall(tool) {
+      const modernChat = document.getElementById('modern-chat-stream');
+      if (!modernChat) return;
+      const stick = isModernNearBottom();
+      currentAssistantBubble = null;
+
+      const card = document.createElement('details');
+      card.className = 'tool-call-card';
+      const summary = document.createElement('summary');
+      const status = document.createElement('span');
+      status.className = 'tool-status';
+      status.textContent = '⚡';
+      const name = document.createElement('span');
+      name.className = 'tool-name';
+      name.textContent = tool.name;
+      const args = document.createElement('span');
+      args.className = 'tool-args';
+      args.textContent = tool.args ? '(' + tool.args + ')' : '';
+      args.title = tool.args || '';
+      summary.append(status, name, args);
+
+      const body = document.createElement('div');
+      body.className = 'tool-body';
+      const result = document.createElement('pre');
+      result.className = 'tool-result';
+      result.textContent = 'Waiting for result…';
+      body.append(result);
+      card.append(summary, body);
+      modernChat.appendChild(card);
+      currentToolCard = { card, status, result };
+
+      if (stick) scrollModernToBottom();
+      else updateScrollBottomPill();
+    }
+
+    function updateToolResult(res) {
+      if (!currentToolCard) renderToolCall({ name: 'tool', args: '' });
+      if (!currentToolCard) return;
+      const { card, status, result } = currentToolCard;
+      status.textContent = res.ok ? '✓' : '✗';
+      status.classList.toggle('ok', res.ok);
+      status.classList.toggle('error', !res.ok);
+      card.classList.toggle('error', !res.ok);
+      result.textContent = res.result || (res.ok ? 'done' : 'failed');
+    }
+
     function renderModernStreamChunk(rawChunk) {
       if (!rawChunk) return;
       const clean = (typeof MugilModernView !== 'undefined' ? MugilModernView.sanitizeAnsi(rawChunk) : rawChunk).replace(/\\x1b\\[[0-9;]*[a-zA-Z]/g, '');
@@ -4004,6 +4121,18 @@ export function getWebUiHtml(): string {
         return;
       }
 
+      // Tool calls/results are rendered as collapsed grey cards, not chat text.
+      const toolCall = parseToolCall(clean);
+      if (toolCall) {
+        renderToolCall(toolCall);
+        return;
+      }
+      const toolResult = parseToolResult(clean);
+      if (toolResult) {
+        updateToolResult(toolResult);
+        return;
+      }
+
       // Check if user input echo
       if (clean.startsWith('👤') || clean.startsWith('User:') || clean.startsWith('> ') || (clean.includes('Turn #') && clean.includes('User'))) {
         const bubble = document.createElement('div');
@@ -4011,17 +4140,6 @@ export function getWebUiHtml(): string {
         bubble.innerHTML = '<div class="chat-bubble-header"><span>👤 You</span></div><div class="chat-bubble-content">' + escapeHtml(clean) + '</div>';
         modernChat.appendChild(bubble);
         currentAssistantBubble = null;
-        if (stick) scrollModernToBottom();
-        else updateScrollBottomPill();
-        return;
-      }
-
-      // Check tool calls
-      if (clean.includes('Running tool:') || clean.includes('Tool call:')) {
-        const toolCard = document.createElement('div');
-        toolCard.className = 'tool-card running';
-        toolCard.textContent = '⚡ ' + clean.trim();
-        modernChat.appendChild(toolCard);
         if (stick) scrollModernToBottom();
         else updateScrollBottomPill();
         return;

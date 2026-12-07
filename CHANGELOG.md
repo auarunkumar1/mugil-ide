@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Collapsible tool-call cards:** Modern View renders each `⚡ Tool Call` / `✓ Tool Result` / `✗ Tool Error` as a minimized grey details card with the tool name, argument summary, and result body. Cards stay collapsed by default and expand on click, replacing the plain-text tool lines.
+
 ### Changed
 
 - **Modern View: marked 18.4.0 + responsive chat.** Upgraded the offline Markdown renderer from marked 12 to marked 18.4.0 using a dedicated `marked.Marked` instance and token-based renderer overrides. Tables are wrapped in scroll containers; assistant prose no longer inherits `white-space: pre-wrap`; chat text respects `--font-scale` on mobile, tablet, and desktop; long code/URLs/tables scroll inside their own containers instead of widening the page. Open code fences and display math are held as escaped streaming tails until they close.

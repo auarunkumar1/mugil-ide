@@ -692,6 +692,40 @@ async function runScenario() {
     }
     await cdp.send('Emulation.clearDeviceMetricsOverride');
 
+    // 7. Tool calls render as collapsed grey cards.
+    await cdp.evaluate(`renderModernStreamChunk('⚡ Tool Call: run_command(cmd: "npm test")'); true`);
+    const toolProbe = await cdp.evaluate(`(() => {
+      const cards = document.querySelectorAll('.tool-call-card');
+      const card = cards[cards.length - 1];
+      return {
+        count: cards.length,
+        open: !!card.open,
+        name: card.querySelector('.tool-name')?.textContent || '',
+        args: card.querySelector('.tool-args')?.textContent || '',
+        bg: getComputedStyle(card).backgroundColor,
+      };
+    })()`);
+    assertTrue(toolProbe.count >= 1, 'tool call card renders', toolProbe);
+    assertEq(toolProbe.name, 'run_command', 'tool call card names the tool');
+    assertTrue(toolProbe.args.includes('npm test'), 'tool call card shows arguments', toolProbe);
+    assertEq(toolProbe.open, false, 'tool call card is minimized by default');
+    assertTrue(toolProbe.bg !== 'rgba(0, 0, 0, 0)', 'tool call card has a grey surface', toolProbe);
+
+    await cdp.evaluate(`renderModernStreamChunk('✓ Tool Result: tests passed'); true`);
+    const toolResultProbe = await cdp.evaluate(`(() => {
+      const cards = document.querySelectorAll('.tool-call-card');
+      const card = cards[cards.length - 1];
+      return {
+        status: card.querySelector('.tool-status')?.textContent || '',
+        result: card.querySelector('.tool-result')?.textContent || '',
+        open: !!card.open,
+      };
+    })()`);
+    assertEq(toolResultProbe.status, '✓', 'tool result updates status');
+    assertTrue(toolResultProbe.result.includes('tests passed'), 'tool result is stored in the card', toolResultProbe);
+    assertEq(toolResultProbe.open, false, 'tool result card stays minimized');
+    console.log('  ✓ Tool calls: collapsed grey cards with result updates');
+
     const sticky = await cdp.evaluate(`(() => {
       const v = document.getElementById('modern-agent-view');
       const pill = document.getElementById('scroll-bottom-pill');
