@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-07
+
 ### Added
 
 - **Collapsible tool-call cards:** Modern View renders each `⚡ Tool Call` / `✓ Tool Result` / `✗ Tool Error` as a minimized grey details card with the tool name, argument summary, and result body. Cards stay collapsed by default and expand on click, replacing the plain-text tool lines.
@@ -814,3 +816,5 @@ a browser-based autonomous AI IDE (there is no TUI / terminal CLI).
 [0.6.2]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.6.2
 
 [0.7.0]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.7.0
+
+[0.8.0]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.0
