@@ -441,6 +441,64 @@ export class AgentRepl {
     this.io.write(promptStr);
   }
 
+  /**
+   * Ask before a secret-bearing prompt is sent through a remote provider.
+   * Continuing keeps the real values in the local vault and sends only the
+   * masked [MUGIL_SECRET_...] placeholders; cancelling returns cleanly to the
+   * prompt instead of failing the turn.
+   */
+  private async confirmSecretContinuation(
+    count: number,
+    tokens: string[],
+  ): Promise<'continue' | 'continue-once' | 'always' | 'cancel'> {
+    if (
+      count <= 0 ||
+      !this.engine.handoff.requiresLocalProviderForSecrets(this.getActiveModel())
+    ) {
+      return 'continue';
+    }
+
+    const once = 'Continue this turn with masked secrets';
+    const always = 'Always allow masked secrets this session';
+    const cancel = 'Cancel and switch model';
+    if (!this.options.onQuestion) {
+      this.io.write(
+        `\r\n  ${yellow('🔒')} ${count} secret${count === 1 ? '' : 's'} detected. ` +
+          `${dim('The active provider is remote and the secret policy is "local-only". ' +
+            'Switch to a local model, or set MUGIL_IDE_SECRET_POLICY=redact to send masked placeholders.')}\r\n`,
+      );
+      return 'cancel';
+    }
+
+    let answer = '';
+    try {
+      answer = await this.options.onQuestion({
+        header: 'Secret detected',
+        question:
+          `${count} secret${count === 1 ? '' : 's'} detected (${tokens.join(', ')}). ` +
+          'The real values stay in the local vault. Sending to a remote model will use ' +
+          'the masked [MUGIL_SECRET_...] placeholders instead. Continue this turn?',
+        options: [once, always, cancel],
+      });
+    } catch {
+      return 'cancel';
+    }
+
+    if (answer === always) {
+      this.engine.handoff.setSecretPolicy('redact');
+      this.engine.config.secretPolicy = 'redact';
+      this.io.write(
+        `\r\n  ${green('✓')} ${dim('Masked-secret continuation enabled for this session.')}\r\n`,
+      );
+      return 'always';
+    }
+    if (answer === once) return 'continue-once';
+    this.io.write(
+      `\r\n  ${yellow('🔒')} ${dim('Secret not sent. Choose a local model, or enable masked-secret continuation, then resend.')}\r\n`,
+    );
+    return 'cancel';
+  }
+
   public async handleInput(rawLine: string, images?: ImageAttachment[]): Promise<void> {
     this.stopLogoAnimation();
     const line = rawLine.trim();
@@ -476,7 +534,26 @@ export class AgentRepl {
       );
     }
 
-    await this.executePrompt(tokenized.text, images);
+    const secretDecision =
+      tokenized.count > 0
+        ? await this.confirmSecretContinuation(tokenized.count, tokenized.tokens)
+        : 'continue';
+    if (secretDecision === 'cancel') {
+      this.printPrompt();
+      return;
+    }
+
+    const previousPolicy = this.engine.handoff.getSecretPolicy();
+    if (secretDecision === 'continue-once') {
+      this.engine.handoff.setSecretPolicy('redact');
+    }
+    try {
+      await this.executePrompt(tokenized.text, images);
+    } finally {
+      if (secretDecision === 'continue-once') {
+        this.engine.handoff.setSecretPolicy(previousPolicy);
+      }
+    }
     this.printPrompt();
   }
 
@@ -2200,16 +2277,30 @@ export class AgentRepl {
         }
       } else {
         const errMsg = err instanceof Error ? err.message : String(err);
+        const isSecretLeak = err instanceof Error && err.name === 'SecretLeakError';
         const isTimeout = errMsg.toLowerCase().includes('timeout');
-        this.io.write(
-          `\r\n${red('✗ Error executing request:')} ${errMsg}\r\n`,
-        );
-        if (isTimeout) {
+        if (isSecretLeak) {
+          // A tool result or history entry surfaced a secret after the turn
+          // started. Nothing crossed the network; return to the prompt and give
+          // the user the explicit masked-continuation path instead of a raw
+          // security exception.
           this.io.write(
-            `  ${yellow('💡 Laptop Performance Tip:')} ${dim('If running a local model on CPU, consider using a faster 1.5B or 3B model (3–10x faster) or increase timeout with MUGIL_IDE_COMPLETION_TIMEOUT_MS.')}\r\n`,
+            `\r\n  ${yellow('🔒')} ${dim('Secret protection paused this turn before anything was sent to a remote provider.')}\r\n`,
           );
+          this.io.write(
+            `  ${dim('Resend the request and choose "Continue this turn with masked secrets", or switch to a local model.')}\r\n\r\n`,
+          );
+        } else {
+          this.io.write(
+            `\r\n${red('✗ Error executing request:')} ${errMsg}\r\n`,
+          );
+          if (isTimeout) {
+            this.io.write(
+              `  ${yellow('💡 Laptop Performance Tip:')} ${dim('If running a local model on CPU, consider using a faster 1.5B or 3B model (3–10x faster) or increase timeout with MUGIL_IDE_COMPLETION_TIMEOUT_MS.')}\r\n`,
+            );
+          }
+          this.io.write('\r\n');
         }
-        this.io.write('\r\n');
       }
     } finally {
       this.activeStreamMarkdown = undefined;

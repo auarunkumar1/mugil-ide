@@ -3211,10 +3211,11 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
               sendStatusNow();
               return;
             }
-            const tokenized = globalSecretVault.tokenize(prepared.prompt).text;
+            // Pass the raw prompt: AgentRepl performs the authoritative
+            // tokenization and can ask for consent before a remote send.
             const display = globalSecretVault.tokenize(prepared.display).text;
             sendAgentData(display + '\r\n');
-            await repl.handleInput(tokenized, prepared.images);
+            await repl.handleInput(prepared.prompt, prepared.images);
             sendStatusNow();
             return;
           }

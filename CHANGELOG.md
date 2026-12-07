@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Graceful secret-detection flow:** a secret-bearing prompt routed to a remote provider no longer ends with a hard `SecretLeakError`. The turn pauses and offers **Continue this turn with masked secrets**, **Always allow masked secrets this session**, or **Cancel**. Continuing sends only `[MUGIL_SECRET_...]` placeholders; cancelling returns to the prompt without sending anything. The default `local-only` policy is restored after a one-turn consent.
+
 ## [0.8.0] - 2026-12-07
 
 ### Added

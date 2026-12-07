@@ -99,8 +99,42 @@ export class HandoffManager {
     this.providerV2 = options.providerV2 ?? false;
   }
 
+  getSecretPolicy(): 'local-only' | 'redact' {
+    return this.secretPolicy;
+  }
+
   setSecretPolicy(policy: 'local-only' | 'redact'): void {
     this.secretPolicy = policy;
+  }
+
+  /** Whether the active client points at a local runtime rather than a remote API. */
+  isCurrentClientLocal(): boolean {
+    return (
+      Boolean((this.client as any)?.isLocal) ||
+      ('providerKind' in this.client &&
+        ['llamacpp', 'ollama', 'lmstudio', 'custom'].includes(
+          (this.client as any).providerKind,
+        )) ||
+      ('name' in this.client &&
+        ['llamacpp', 'ollama', 'lmstudio', 'local'].includes(
+          (this.client as any).name,
+        ))
+    );
+  }
+
+  /**
+   * True when a secret-bearing prompt would be blocked by the current
+   * local-only policy. Callers can ask the user for explicit consent and
+   * temporarily switch to `redact` instead of failing the turn.
+   */
+  requiresLocalProviderForSecrets(preferredModel?: string): boolean {
+    if (this.secretPolicy !== 'local-only') return false;
+    if (!this.isCurrentClientLocal()) return true;
+    if (preferredModel) {
+      const preferred = this.byId.get(preferredModel);
+      if (preferred && !this.isModelLocal(preferred)) return true;
+    }
+    return false;
   }
 
   setSensitivePolicy(policy: 'secrets' | 'secrets+pii'): void {
@@ -202,17 +236,7 @@ export class HandoffManager {
         ),
     );
 
-    const clientIsLocal =
-      Boolean((this.client as any)?.isLocal) ||
-      ('providerKind' in this.client &&
-        ['llamacpp', 'ollama', 'lmstudio', 'custom'].includes(
-          (this.client as any).providerKind,
-        )) ||
-      ('name' in this.client &&
-        ['llamacpp', 'ollama', 'lmstudio', 'local'].includes(
-          (this.client as any).name,
-        ));
-
+    const clientIsLocal = this.isCurrentClientLocal();
     const secretLocalOnly = this.secretPolicy === 'local-only' && hasSecrets;
 
     if (secretLocalOnly) {

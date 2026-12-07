@@ -908,6 +908,109 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
     }
   });
 
+  it('asks before a secret-bearing remote turn and continues with masked values', async () => {
+    let calls = 0;
+    let captured: import('@mugil-ide/core').ChatMessage[] = [];
+    const client: ProviderClient = {
+      mock: false,
+      complete: async (messages) => {
+        calls += 1;
+        captured = messages;
+        return scriptedResult({ content: 'Masked request completed.' });
+      },
+    };
+    const engine = scriptedEngine(client);
+    const server = await startIdeServer({ engine, port: 0, model: 'gpt-4o' });
+    const secret = ['sk-ant-', 'api03-abcdef12345678901234567890'].join('');
+    const ws = new WebSocket(`ws://localhost:${server.port}/ws`);
+
+    try {
+      await new Promise<void>((resolve) => ws.on('open', () => resolve()));
+      ws.send(JSON.stringify({ type: 'agent_input', data: `Use ${secret} in the config\r` }));
+
+      const question = await waitForMessage<{
+        id: number;
+        header: string;
+        question: string;
+        options: string[];
+      }>(ws, (m) => m.type === 'question');
+      expect(question.header).toBe('Secret detected');
+      expect(question.question).toContain('real values stay in the local vault');
+      expect(question.options).toContain('Continue this turn with masked secrets');
+      expect(question.options).toContain('Cancel and switch model');
+
+      ws.send(
+        JSON.stringify({
+          type: 'question_answer',
+          id: question.id,
+          answer: 'Continue this turn with masked secrets',
+        }),
+      );
+
+      const turn = await waitForMessage<{ turn: { response: string } }>(
+        ws,
+        (m) => m.type === 'turn_complete',
+      );
+      expect(turn.turn.response).toContain('Masked request completed.');
+      expect(calls).toBe(1);
+      const serialized = JSON.stringify(captured);
+      expect(serialized).not.toContain(secret);
+      expect(serialized).toContain('[MUGIL_SECRET_');
+      // The one-turn consent must not permanently downgrade the policy.
+      expect(engine.handoff.getSecretPolicy()).toBe('local-only');
+    } finally {
+      ws.terminate();
+      await server.close();
+      await engine.backend.close();
+    }
+  });
+
+  it('cancels a secret prompt gracefully and keeps the session usable', async () => {
+    let calls = 0;
+    const client: ProviderClient = {
+      mock: false,
+      complete: async () => {
+        calls += 1;
+        return scriptedResult({ content: 'Normal turn after cancel.' });
+      },
+    };
+    const engine = scriptedEngine(client);
+    const server = await startIdeServer({ engine, port: 0, model: 'gpt-4o' });
+    const secret = ['sk-ant-', 'api03-abcdef12345678901234567890'].join('');
+    const ws = new WebSocket(`ws://localhost:${server.port}/ws`);
+
+    try {
+      await new Promise<void>((resolve) => ws.on('open', () => resolve()));
+      ws.send(JSON.stringify({ type: 'agent_input', data: `Use ${secret}\r` }));
+      const question = await waitForMessage<{ id: number; options: string[] }>(
+        ws,
+        (m) => m.type === 'question',
+      );
+      ws.send(
+        JSON.stringify({
+          type: 'question_answer',
+          id: question.id,
+          answer: 'Cancel and switch model',
+        }),
+      );
+      await waitForMessage(ws, (m) => m.type === 'status' && m.busy === false);
+      expect(calls).toBe(0);
+      expect(engine.handoff.getSecretPolicy()).toBe('local-only');
+
+      ws.send(JSON.stringify({ type: 'agent_input', data: 'hello\r' }));
+      const turn = await waitForMessage<{ turn: { response: string } }>(
+        ws,
+        (m) => m.type === 'turn_complete',
+      );
+      expect(turn.turn.response).toContain('Normal turn after cancel.');
+      expect(calls).toBe(1);
+    } finally {
+      ws.terminate();
+      await server.close();
+      await engine.backend.close();
+    }
+  });
+
   it('round-trips a mid-task question over WebSocket (question tool)', async () => {
     let calls = 0;
     const fedBack: string[] = [];

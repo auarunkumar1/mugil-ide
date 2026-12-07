@@ -6,7 +6,7 @@
 
 [![GitHub Release](https://img.shields.io/github/v/release/auarunkumar1/mugil-ide?label=release&color=1f6feb&style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![CI](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml/badge.svg)](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml)
-[![Tests: 853 Passing](https://img.shields.io/badge/tests-853%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
+[![Tests: 856 Passing](https://img.shields.io/badge/tests-856%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platforms: Windows · macOS · Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![Node: 20 | 22](https://img.shields.io/badge/node-20%20%7C%2022-339933.svg?style=flat-square)](https://nodejs.org/)
@@ -272,7 +272,7 @@ Mugil IDE is built for local-first use:
 - **No telemetry.** The IDE does not phone home.
 - **In-memory secret vault.** Detected credentials are replaced with `[MUGIL_SECRET_TYPE_N]` tokens. Real values stay in process memory and are never written to session files, cache, logs, or webhooks.
 - **Known-key registry.** Configured provider keys are registered as exact known secrets at startup and on reconfiguration.
-- **Local-only default.** With `MUGIL_IDE_SECRET_POLICY=local-only`, a secret-bearing turn requires a local provider client. If the active client is remote, the turn fails closed instead of sending anything.
+- **Local-only default.** With `MUGIL_IDE_SECRET_POLICY=local-only`, a secret-bearing turn requires a local provider client. If the active client is remote, Mugil IDE pauses before sending and offers **Continue this turn with masked secrets**, **Always allow masked secrets this session**, or cancel. Cancel sends nothing; continuing sends only the vault placeholders.
 - **Explicit redact mode.** Set `MUGIL_IDE_SECRET_POLICY=redact` if you want to send vault placeholders to a cloud model.
 - **Outbound guard.** Media prompts, web search, `webfetch`, remote MCP calls, webhooks, provider headers, and provider request bodies are sanitized before egress.
 - **Provider keys are credentials, not context.** A provider key is sent only in its own authorization header; it is never placed in model-visible content.

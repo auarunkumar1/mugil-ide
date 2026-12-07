@@ -202,6 +202,32 @@ describe('Secret Boundary & Non-Blocking User Alerts (Phase 2)', () => {
       expect(complete).not.toHaveBeenCalled();
     });
 
+    it('exposes the policy and whether the current route needs local handling', () => {
+      const remoteClient = {
+        name: 'opencode',
+        mock: false,
+        complete: jest.fn(),
+      } as any;
+      const remote = new HandoffManager({
+        client: remoteClient,
+        models,
+        secretPolicy: 'local-only',
+      });
+      expect(remote.getSecretPolicy()).toBe('local-only');
+      expect(remote.isCurrentClientLocal()).toBe(false);
+      expect(remote.requiresLocalProviderForSecrets('remote-model')).toBe(true);
+      remote.setSecretPolicy('redact');
+      expect(remote.requiresLocalProviderForSecrets('remote-model')).toBe(false);
+
+      const local = new HandoffManager({
+        client: { name: 'ollama', mock: false, complete: jest.fn() } as any,
+        models,
+        secretPolicy: 'local-only',
+      });
+      expect(local.isCurrentClientLocal()).toBe(true);
+      expect(local.requiresLocalProviderForSecrets()).toBe(false);
+    });
+
     it('allows a secret-bearing turn through a local client', async () => {
       const complete = jest.fn().mockResolvedValue({
         provider: 'ollama',

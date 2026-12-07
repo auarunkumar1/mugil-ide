@@ -5484,28 +5484,6 @@ export function getWebUiHtml(): string {
     // this is a warning, not the guarantee.
     // NOTE: this block lives inside a TS template literal, so every regex
     // backslash must be doubled or the browser receives a broken pattern.
-    const CLIENT_SECRET_PATTERNS = [
-      ['OpenAI key', /\\bsk-proj-[A-Za-z0-9_-]{15,}|\\bsk-[A-Za-z0-9]{30,}/],
-      ['Anthropic key', /\\bsk-ant-[A-Za-z0-9_-]{15,}/],
-      ['OpenRouter key', /\\bsk-or-v1-[A-Za-z0-9_-]{15,}/],
-      ['Google key', /\\bAIza[0-9A-Za-z_-]{30,}/],
-      ['AWS access key', /\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b/],
-      ['GitHub token', /\\bgh[pousr]_[A-Za-z0-9]{20,}/],
-      ['Slack token', /\\bxox[baprs]-[A-Za-z0-9-]{20,}/],
-      ['Stripe key', /\\bsk_live_[A-Za-z0-9]{20,}/],
-      ['Hugging Face token', /\\bhf_[A-Za-z0-9]{20,}/],
-      ['Bearer token', /\\bBearer\\s+[A-Za-z0-9\\-._~+/]{16,}/],
-      ['Connection password', /\\b(?:postgres(?:ql)?|mysql|mongodb(?:\\+srv)?|redis|rediss|amqp|amqps):\\/\\/[^:\\s/@]+:[^@\\s/]+@/],
-      ['Private key', /-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/],
-      ['Password flag', /(?:--password|--passwd|--api[-_]?key|--token|--secret)[=\\s]+[^\\s]{6,}/i],
-    ];
-    function lintSecrets(text) {
-      const hits = [];
-      for (const [label, re] of CLIENT_SECRET_PATTERNS) {
-        if (re.test(text)) hits.push(label);
-      }
-      return hits;
-    }
     async function submitQuickInput() {
       const input = document.getElementById('chat-input');
       let val = input.value.trim();
@@ -5535,18 +5513,6 @@ export function getWebUiHtml(): string {
       if (isSlash && readyAttachments.length > 0) {
         alert('Attachments can be sent with a prompt, not a slash command.');
         return;
-      }
-      if (!isSlash) {
-        const hits = lintSecrets(val);
-        if (hits.length > 0) {
-          const ok = confirm(
-            '🔒 Secret detected in your message: ' + hits.join(', ') + '\\n\\n' +
-            'It will be replaced by a [MUGIL_SECRET_...] token before the model or any provider sees it. ' +
-            'The real value stays in this process memory and is only used by local tools (run_command).\\n\\n' +
-            'Send anyway?'
-          );
-          if (!ok) return;
-        }
       }
       sendAgentCmd(
         val,
