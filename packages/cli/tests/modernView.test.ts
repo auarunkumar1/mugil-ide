@@ -204,6 +204,26 @@ describe('modernView render', () => {
     }
   });
 
+  it('unwraps a fenced block containing headings and multiple tables', () => {
+    const html = MugilModernView.render(
+      [
+        '```text',
+        'Production dependencies',
+        '| Library | Version |',
+        '|---|---|',
+        '| marked | 18.4.0 |',
+        'Dev dependencies',
+        '| Library | Version |',
+        '|---|---|',
+        '| typescript | 5.9.3 |',
+        '```',
+      ].join('\n'),
+    );
+    expect(html).toContain('<table>');
+    expect(html).not.toContain('<pre>');
+    expect(html).toContain('Production dependencies');
+  });
+
   it('recovers table rows collapsed onto one line', () => {
     const html = MugilModernView.render(
       '| Law | Statement | Example | | --- | --- | --- | | First | Inertia | Rest | | Second | F=ma | Motion |',

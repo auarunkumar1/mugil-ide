@@ -228,19 +228,12 @@
 
     function looksLikeTableBody(body) {
       if (!containsTable(body)) return false;
-      var lines = String(body)
+      var rows = String(body)
         .split('\n')
-        .map(function (line) { return line.trim(); })
-        .filter(Boolean);
-      var nonTable = lines.filter(function (line) {
-        return (
-          !TABLE_ROW.test(line) &&
-          !isTableSeparator(line) &&
-          !/^#{1,6}\s/.test(line) &&
-          !/:$/.test(line)
-        );
-      });
-      return nonTable.length <= 1;
+        .filter(function (line) {
+          return TABLE_ROW.test(line) && line.trim().length > 0;
+        });
+      return rows.length >= 2;
     }
 
     /**

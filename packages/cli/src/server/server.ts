@@ -472,6 +472,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
 
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-cache, must-revalidate',
         'Content-Security-Policy':
           "default-src 'self' 'unsafe-inline'; connect-src 'self' ws: http:; img-src 'self' data: https:;",
         ...setCookie,
@@ -492,7 +493,10 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       const type = name.endsWith('.css')
         ? 'text/css; charset=utf-8'
         : 'application/javascript; charset=utf-8';
-      res.writeHead(200, { 'Content-Type': type });
+      res.writeHead(200, {
+        'Content-Type': type,
+        'Cache-Control': 'no-cache, must-revalidate',
+      });
       if (EMBEDDED_VENDOR_ASSETS[name]) {
         res.end(EMBEDDED_VENDOR_ASSETS[name]);
         return;
@@ -533,7 +537,10 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           : name.endsWith('.LICENSE')
             ? 'text/plain; charset=utf-8'
             : 'application/javascript; charset=utf-8';
-      res.writeHead(200, { 'Content-Type': type });
+      res.writeHead(200, {
+        'Content-Type': type,
+        'Cache-Control': 'no-cache, must-revalidate',
+      });
       const embedded = EMBEDDED_VENDOR_ASSETS[name];
       if (embedded !== undefined) {
         // Fonts are embedded as base64; everything else is UTF-8 text.

@@ -281,10 +281,17 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
     expect(html).not.toContain('cdn.jsdelivr');
 
     // Vendored xterm assets are served locally.
+    expect(htmlRes.headers.get('cache-control')).toContain('no-cache');
+
     const jsRes = await fetch(`${server.url}/vendor/xterm/xterm.js`);
     expect(jsRes.status).toBe(200);
     expect(jsRes.headers.get('content-type')).toContain('javascript');
+    expect(jsRes.headers.get('cache-control')).toContain('no-cache');
     expect((await jsRes.text()).length).toBeGreaterThan(1000);
+
+    const rendererRes = await fetch(`${server.url}/vendor/web/modernView.js`);
+    expect(rendererRes.status).toBe(200);
+    expect(rendererRes.headers.get('cache-control')).toContain('no-cache');
     const cssRes = await fetch(`${server.url}/vendor/xterm/xterm.css`);
     expect(cssRes.status).toBe(200);
     expect(cssRes.headers.get('content-type')).toContain('text/css');
