@@ -6,7 +6,7 @@
 
 [![GitHub Release](https://img.shields.io/github/v/release/auarunkumar1/mugil-ide?label=release&color=1f6feb&style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![CI](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml/badge.svg)](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml)
-[![Tests: 821 Passing](https://img.shields.io/badge/tests-821%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
+[![Tests: 853 Passing](https://img.shields.io/badge/tests-853%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platforms: Windows · macOS · Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![Node: 20 | 22](https://img.shields.io/badge/node-20%20%7C%2022-339933.svg?style=flat-square)](https://nodejs.org/)
@@ -36,6 +36,7 @@ It is designed for developers who want **cloud-model capability without cloud-on
 - [Compatibility](#compatibility)
 - [Configuration](#configuration)
 - [CLI and MCP](#cli-and-mcp)
+- [What is new in v0.8.0](#what-is-new-in-v080)
 - [What is new in v0.7.0](#what-is-new-in-v070)
 - [What is new in v0.6.2](#what-is-new-in-v062)
 - [What is new in v0.6.0](#what-is-new-in-v060)
@@ -384,6 +385,42 @@ mugil-ide llamacpp stop
 # Run the MCP server
 mugil-ide-mcp
 ```
+
+---
+
+## What is new in v0.8.0
+
+v0.8.0 is the **Readable Chat & Attachments** release. Modern View now renders like a real Markdown client instead of a terminal transcript, tool calls stay out of the way, and prompts can carry images, PDFs, DOCX files, and plain-text documents.
+
+### Modern View and chat rendering
+
+- **marked 18.4.0** replaces marked 12, using a dedicated `marked.Marked` instance and token-based renderer overrides.
+- Real **GFM tables**, headings, lists, links, code blocks, KaTeX math, and reasoning output render in the assistant transcript; tables and long code scroll inside their own containers instead of widening the page.
+- Responsive chat from **320 px to 1920 px**, readable `--font-scale` sizing, no inherited `white-space: pre-wrap`, and sticky-bottom scrolling with a "new output" pill when you scroll back.
+- On `turn_complete`, the final assistant bubble is replaced with the **raw model response** and re-rendered, so terminal box-drawing tables cannot leak into the transcript.
+- Tool calls, results, and errors render as **collapsed grey cards** with the tool name, argument summary, and expandable result body.
+- The Shell keeps xterm.js; **Raw Terminal** is lazy-initialized and replayed from a capped buffer only when selected.
+
+### Attachments (Phases A + B)
+
+- **📎 attach, drag/drop, and paste** in the prompt box, with removable preview chips, upload/error states, and image thumbnails.
+- **Images:** PNG, JPEG, GIF, and WebP. Large images downscale to 1600 px in the browser and are sent as vision content blocks to OpenAI, Anthropic, and Responses-compatible models.
+- **Documents:** PDF, DOCX, `.txt`, `.md`, `.csv`, `.json`, and `.log`. PDF/DOCX text is extracted server-side with Mammoth and `pdf-parse`; PDFs are capped at 80 pages and 200k characters, and the text still passes through the prompt-context budget with its workspace path exposed for `read_file`.
+- **Safety:** magic-byte validation for images/PDF/DOCX, path-traversal checks, a 20 MB office-file cap, ZIP64/decompressed-size guards, 10 files per prompt, 25 MB per file, and 7-day pruning under `.mugil/attachments/`.
+- Image requests bypass the prompt-only cache, so two different screenshots can never reuse one answer.
+
+### Browser and release polish
+
+- Modern View HTML and vendored assets send `Cache-Control: no-cache` and carry cache-busted URLs, so a restart cannot leave an old renderer in the tab.
+- The chat layout, attachment chips, and tool-call cards stay inside the viewport on desktop, tablet, and mobile widths.
+
+### Quality gate
+
+- **853 tests** across core, CLI, docs, and MCP, including PDF/DOCX extraction fixtures, provider vision-block mappings, cache-bypass coverage, and upload/storage tests.
+- Real-browser smoke covers Modern View rendering, responsive layout, tool cards, restored-session table correction, and image/document attachment uploads.
+- `npm run build`, `npm run typecheck`, `npm run lint`, and the secret guard all pass.
+
+See [CHANGELOG.md](CHANGELOG.md) and the [v0.8.0 release](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.0) for the complete list.
 
 ---
 
