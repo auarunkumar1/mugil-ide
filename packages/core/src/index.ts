@@ -477,6 +477,7 @@ export { resolveFileContext, type ResolveContextResult } from './contextResolver
 export type { AppConfig, CompletionProvider } from './config.js';
 export type {
   Usage,
+  ImageAttachment,
   ChatMessage,
   ToolDefinition,
   ToolCall,

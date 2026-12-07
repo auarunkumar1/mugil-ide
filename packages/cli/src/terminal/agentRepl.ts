@@ -15,6 +15,7 @@ import type {
   Usage,
   BrowserFrame,
   BrowserState,
+  ImageAttachment,
 } from '@mugil-ide/core';
 import {
   fetchProviderModels,
@@ -440,7 +441,7 @@ export class AgentRepl {
     this.io.write(promptStr);
   }
 
-  public async handleInput(rawLine: string): Promise<void> {
+  public async handleInput(rawLine: string, images?: ImageAttachment[]): Promise<void> {
     this.stopLogoAnimation();
     const line = rawLine.trim();
     if (!line) {
@@ -475,7 +476,7 @@ export class AgentRepl {
       );
     }
 
-    await this.executePrompt(tokenized.text);
+    await this.executePrompt(tokenized.text, images);
     this.printPrompt();
   }
 
@@ -1667,7 +1668,7 @@ export class AgentRepl {
     }
   }
 
-  private async executePrompt(prompt: string): Promise<void> {
+  private async executePrompt(prompt: string, images?: ImageAttachment[]): Promise<void> {
     this.isProcessing = true;
     this.turnAbort = new AbortController();
     const started = Date.now();
@@ -1816,6 +1817,7 @@ export class AgentRepl {
 
       const result = await this.engine.pipeline.ask(prompt, {
         preferredModel: this.getActiveModel(),
+        images,
         history: budgetedHistory,
         systemPrompt: contextBlocks,
         tools: allTools,

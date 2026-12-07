@@ -32,9 +32,19 @@ export interface ToolCall {
   arguments: string;
 }
 
+/** Inline image sent with a user message to a vision-capable model. */
+export interface ImageAttachment {
+  mime: string;
+  /** Base64 payload without the data: prefix. */
+  data: string;
+  name?: string;
+}
+
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
+  /** Images attached to this message (vision models only). */
+  images?: ImageAttachment[];
   /** Assistant messages that requested tools (content may be ''). */
   toolCalls?: ToolCall[];
   /** Tool messages: the id of the ToolCall this is the result of. */

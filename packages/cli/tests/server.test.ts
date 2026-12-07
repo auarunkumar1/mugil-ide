@@ -389,6 +389,149 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
     }
   });
 
+  it('stores image and text attachments inside the workspace via POST /api/attachments', async () => {
+    const engine = createEngine(loadConfig());
+    const server = await startIdeServer({ engine });
+    const cleanup: string[] = [];
+    try {
+      const png = Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        Buffer.from([0, 0, 0, 0]),
+      ]);
+      const imageRes = await fetch(`${server.url}/api/attachments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          // Traversal in the display name must be stripped.
+          name: '../attachment-test.png',
+          mime: 'image/png',
+          dataBase64: png.toString('base64'),
+        }),
+      });
+      expect(imageRes.status).toBe(200);
+      const imageJson = (await imageRes.json()) as {
+        ok: boolean;
+        attachment: {
+          id: string;
+          name: string;
+          mime: string;
+          size: number;
+          kind: string;
+          path: string;
+        };
+      };
+      expect(imageJson.ok).toBe(true);
+      expect(imageJson.attachment.name).toBe('attachment-test.png');
+      expect(imageJson.attachment.mime).toBe('image/png');
+      expect(imageJson.attachment.kind).toBe('image');
+      expect(imageJson.attachment.path.startsWith('.mugil/attachments/')).toBe(true);
+      const imageAbs = join(process.cwd(), imageJson.attachment.path);
+      expect(readFileSync(imageAbs).equals(png)).toBe(true);
+      cleanup.push(join(process.cwd(), '.mugil', 'attachments', imageJson.attachment.id));
+
+      const documentText = '# Notes\n\nAttached context.';
+      const documentRes = await fetch(`${server.url}/api/attachments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'notes.md',
+          mime: 'text/markdown',
+          dataBase64: Buffer.from(documentText, 'utf8').toString('base64'),
+        }),
+      });
+      expect(documentRes.status).toBe(200);
+      const documentJson = (await documentRes.json()) as {
+        attachment: { id: string; kind: string; size: number };
+      };
+      expect(documentJson.attachment.kind).toBe('document');
+      expect(documentJson.attachment.size).toBe(Buffer.byteLength(documentText));
+      cleanup.push(join(process.cwd(), '.mugil', 'attachments', documentJson.attachment.id));
+
+      const rejectedRes = await fetch(`${server.url}/api/attachments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'payload.exe',
+          mime: 'application/octet-stream',
+          dataBase64: Buffer.from('MZ').toString('base64'),
+        }),
+      });
+      expect(rejectedRes.status).toBe(415);
+    } finally {
+      for (const dir of cleanup) rmSync(dir, { recursive: true, force: true });
+      await server.close();
+      await engine.backend.close();
+    }
+  });
+
+  it('passes uploaded images and document text to the model pipeline', async () => {
+    let captured: import('@mugil-ide/core').ChatMessage[] = [];
+    const client: ProviderClient = {
+      mock: false,
+      complete: async (messages) => {
+        captured = messages;
+        return scriptedResult({ content: 'attachments received' });
+      },
+    };
+    const engine = scriptedEngine(client);
+    const server = await startIdeServer({ engine, port: 0, model: 'gpt-4o' });
+    const cleanup: string[] = [];
+    const png = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.from([0, 0, 0, 0]),
+    ]);
+    const upload = async (name: string, mime: string, data: Buffer) => {
+      const res = await fetch(`${server.url}/api/attachments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, mime, dataBase64: data.toString('base64') }),
+      });
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as { attachment: { id: string; path: string } };
+      cleanup.push(join(process.cwd(), '.mugil', 'attachments', json.attachment.id));
+      return json.attachment;
+    };
+    const image = await upload('screen.png', 'image/png', png);
+    const document = await upload(
+      'context.md',
+      'text/markdown',
+      Buffer.from('# Context\n\nThe build uses Jest.', 'utf8'),
+    );
+    const ws = new WebSocket(`ws://localhost:${server.port}/ws`);
+    try {
+      await new Promise<void>((resolve) => ws.on('open', () => resolve()));
+      ws.send(
+        JSON.stringify({
+          type: 'agent_input',
+          data: 'Review the attachments\r',
+          attachments: [
+            { ...image, name: 'screen.png', mime: 'image/png', size: png.length, kind: 'image' },
+            {
+              ...document,
+              name: 'context.md',
+              mime: 'text/markdown',
+              size: 31,
+              kind: 'document',
+            },
+          ],
+        }),
+      );
+      await waitForMessage(ws, (m) => m.type === 'turn_complete');
+      const user = captured.find((m) => m.role === 'user');
+      expect(user).toBeDefined();
+      expect(user!.images).toHaveLength(1);
+      expect(user!.images![0].mime).toBe('image/png');
+      expect(user!.images![0].data).toBe(png.toString('base64'));
+      expect(user!.content).toContain('# Context');
+      expect(user!.content).toContain('The build uses Jest.');
+    } finally {
+      ws.terminate();
+      for (const dir of cleanup) rmSync(dir, { recursive: true, force: true });
+      await server.close();
+      await engine.backend.close();
+    }
+  });
+
   it('generates image assets via POST /api/generate-image with provider and model options', async () => {
     const engine = createEngine(loadConfig());
     const server = await startIdeServer({ engine });

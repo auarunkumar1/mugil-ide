@@ -35,6 +35,26 @@ describe('Native Protocol Adapters & Reasoning Continuity (Phase 3)', () => {
       expect(assistantMsg.tool_calls).toHaveLength(1);
     });
 
+    it('maps attached images to OpenAI image_url content blocks', () => {
+      const body = adapter.buildRequestBody(
+        [
+          {
+            role: 'user',
+            content: 'What is in this screenshot?',
+            images: [{ mime: 'image/png', data: 'abc123', name: 'shot.png' }],
+          },
+        ],
+        { model: 'gpt-4o' },
+      );
+      const user = (body.messages as any[])[0];
+      expect(Array.isArray(user.content)).toBe(true);
+      expect(user.content[0]).toEqual({ type: 'text', text: 'What is in this screenshot?' });
+      expect(user.content[1]).toEqual({
+        type: 'image_url',
+        image_url: { url: 'data:image/png;base64,abc123' },
+      });
+    });
+
     it('parses response and extracts reasoning and tool calls', () => {
       const raw = {
         choices: [
@@ -92,6 +112,26 @@ describe('Native Protocol Adapters & Reasoning Continuity (Phase 3)', () => {
       expect(assistantMsg.role).toBe('assistant');
       expect(Array.isArray(assistantMsg.content)).toBe(true);
       expect(assistantMsg.content.some((b: any) => b.type === 'thinking' && b.thinking === 'Planning a simple TS snippet.')).toBe(true);
+    });
+
+    it('maps attached images to Anthropic base64 image blocks', () => {
+      const body = adapter.buildRequestBody(
+        [
+          {
+            role: 'user',
+            content: 'Explain this diagram.',
+            images: [{ mime: 'image/jpeg', data: 'xyz789', name: 'diagram.jpg' }],
+          },
+        ],
+        { model: 'claude-sonnet-4' },
+      );
+      const user = (body.messages as any[])[0];
+      expect(Array.isArray(user.content)).toBe(true);
+      expect(user.content[0]).toEqual({ type: 'text', text: 'Explain this diagram.' });
+      expect(user.content[1]).toEqual({
+        type: 'image',
+        source: { type: 'base64', media_type: 'image/jpeg', data: 'xyz789' },
+      });
     });
 
     it('defaults max_tokens conservatively per Anthropic model family', () => {
@@ -158,6 +198,26 @@ describe('Native Protocol Adapters & Reasoning Continuity (Phase 3)', () => {
       expect(body.reasoning).toEqual({ effort: 'low' });
       expect(Array.isArray(body.input)).toBe(true);
       expect((body.input as any[])[0]).toEqual({ role: 'user', content: 'Ping' });
+    });
+
+    it('maps attached images to Responses input_image blocks', () => {
+      const body = adapter.buildRequestBody(
+        [
+          {
+            role: 'user',
+            content: 'Describe this image.',
+            images: [{ mime: 'image/webp', data: 'qrs456', name: 'image.webp' }],
+          },
+        ],
+        { model: 'gpt-5' },
+      );
+      const user = (body.input as any[])[0];
+      expect(Array.isArray(user.content)).toBe(true);
+      expect(user.content[0]).toEqual({ type: 'input_text', text: 'Describe this image.' });
+      expect(user.content[1]).toEqual({
+        type: 'input_image',
+        image_url: 'data:image/webp;base64,qrs456',
+      });
     });
 
     it('parses native output_text content and OpenCode usage metadata', () => {

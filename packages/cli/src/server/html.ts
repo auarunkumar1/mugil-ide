@@ -1852,6 +1852,73 @@ export function getWebUiHtml(): string {
       font-size: 10.5px;
       color: var(--text-dim);
     }
+    .attachment-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      max-height: 120px;
+      overflow-y: auto;
+    }
+    .attachment-chips:empty { display: none; }
+    .attachment-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      padding: 4px 7px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--bg-card);
+      color: var(--text);
+      font-size: 11px;
+      line-height: 1.2;
+    }
+    .attachment-chip.error {
+      border-color: #f8514988;
+      color: #ff7b72;
+    }
+    .attachment-chip img {
+      width: 26px;
+      height: 26px;
+      object-fit: cover;
+      border-radius: 4px;
+      flex: 0 0 auto;
+    }
+    .attachment-chip-name {
+      max-width: 170px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+    .attachment-chip-status {
+      color: var(--text-dim);
+      font-size: 10px;
+      white-space: nowrap;
+    }
+    .attachment-chip-remove {
+      border: none;
+      background: transparent;
+      color: var(--text-dim);
+      cursor: pointer;
+      padding: 0 1px;
+      font-size: 14px;
+      line-height: 1;
+    }
+    .attachment-chip-remove:hover { color: #ff7b72; }
+    #attach-btn {
+      padding: 8px 12px;
+      font-size: 15px;
+      line-height: 1;
+    }
+    .quick-input-container.drag-over {
+      outline: 2px dashed var(--accent);
+      outline-offset: -3px;
+    }
+    @media (max-width: 520px) {
+      .attachment-chip-name { max-width: 110px; }
+      .attachment-chip-status { display: none; }
+    }
     .btn-stop {
       background: #3d1418;
       border-color: #f8514988;
@@ -2599,16 +2666,19 @@ export function getWebUiHtml(): string {
       </div>
 
       <!-- Multi-Line Prompt Input (5-6 Lines Height) -->
-      <div class="quick-input-container">
+      <div class="quick-input-container" id="quick-input-container">
+        <div class="attachment-chips" id="attachment-chips" aria-live="polite"></div>
         <div class="quick-input-row">
-          <textarea class="quick-input" id="chat-input" rows="5" placeholder="Type prompt or command (/models, /undo, /stats, /help)..." onkeydown="handleQuickInput(event)"></textarea>
+          <textarea class="quick-input" id="chat-input" rows="5" placeholder="Type prompt or command (/models, /undo, /stats, /help)... Attach images or text files with 📎" onkeydown="handleQuickInput(event)"></textarea>
           <div style="display:flex; flex-direction:column; gap:6px; align-self:flex-end;">
+            <button class="btn" id="attach-btn" onclick="document.getElementById('chat-file-input').click()" title="Attach images or text documents">📎</button>
+            <input type="file" id="chat-file-input" multiple accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.markdown,.csv,.json,.log,.ndjson" style="display:none" onchange="handleAttachmentFiles(this.files); this.value='';" />
             <button class="btn btn-stop" id="stop-btn" onclick="stopAgentTurn()" title="Stop the running turn (Esc)" style="display:none; padding:8px 12px;">■ Stop</button>
             <button class="btn btn-primary" onclick="submitQuickInput()" style="padding:8px 14px; font-weight:600;">Send ↵</button>
           </div>
         </div>
         <div class="quick-input-actions">
-          <span>Tip: <b>Enter</b> to send · <b>Shift+Enter</b> for new line</span>
+          <span>Tip: <b>Enter</b> to send · <b>Shift+Enter</b> for new line · 📎 images need a vision-capable model</span>
           <span style="font-size:10px; opacity:0.8;">Mugil IDE</span>
         </div>
       </div>
@@ -3913,6 +3983,13 @@ export function getWebUiHtml(): string {
     let thinkingStartTime = 0;
     let thinkingTimer = null;
     let currentAssistantBubble = null;
+    let pendingAttachments = [];
+    let attachmentUid = 0;
+    const MAX_PENDING_ATTACHMENTS = 10;
+    const MAX_ATTACHMENT_FILE_BYTES = 25 * 1024 * 1024;
+    const ATTACHMENT_IMAGE_MAX_EDGE = 1600;
+    const ATTACHMENT_IMAGE_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+    const ATTACHMENT_DOC_MIME = { txt: 'text/plain', md: 'text/markdown', markdown: 'text/markdown', csv: 'text/csv', json: 'application/json', log: 'text/plain', ndjson: 'application/x-ndjson' };
     let currentToolCard = null;
     let currentIsLocalEngine = false;
 
@@ -3978,6 +4055,255 @@ export function getWebUiHtml(): string {
     function escapeHtml(str) {
       return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
+
+    function formatAttachmentBytes(bytes) {
+      if (!Number.isFinite(bytes) || bytes < 0) return '';
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    function attachmentKindForFile(file) {
+      const name = String(file.name || 'file');
+      const ext = (name.split('.').pop() || '').toLowerCase();
+      if (ATTACHMENT_IMAGE_MIME[ext]) return { kind: 'image', mime: ATTACHMENT_IMAGE_MIME[ext] };
+      const type = String(file.type || '').toLowerCase();
+      if (type === 'image/png' || type === 'image/jpeg' || type === 'image/webp' || type === 'image/gif') {
+        return { kind: 'image', mime: type };
+      }
+      if (ATTACHMENT_DOC_MIME[ext]) return { kind: 'document', mime: ATTACHMENT_DOC_MIME[ext] };
+      if (type === 'text/plain' || type === 'text/markdown' || type === 'text/csv' || type === 'application/json') {
+        return { kind: 'document', mime: type };
+      }
+      return null;
+    }
+
+    function readFileAsDataUrl(file) {
+      return new Promise(function (resolve, reject) {
+        const reader = new FileReader();
+        reader.onload = function () { resolve(String(reader.result || '')); };
+        reader.onerror = function () { reject(reader.error || new Error('Could not read file')); };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function loadAttachmentImage(dataUrl) {
+      return new Promise(function (resolve, reject) {
+        const img = new Image();
+        img.onload = function () { resolve(img); };
+        img.onerror = function () { reject(new Error('Could not decode image')); };
+        img.src = dataUrl;
+      });
+    }
+
+    async function prepareAttachment(file) {
+      const detected = attachmentKindForFile(file);
+      if (!detected) throw new Error('Unsupported file type');
+      if (file.size > MAX_ATTACHMENT_FILE_BYTES) {
+        throw new Error('File is larger than ' + formatAttachmentBytes(MAX_ATTACHMENT_FILE_BYTES));
+      }
+      const dataUrl = await readFileAsDataUrl(file);
+      const comma = dataUrl.indexOf(',');
+      const base64 = comma >= 0 ? dataUrl.slice(comma + 1) : '';
+      if (detected.kind === 'document' || detected.mime === 'image/gif') {
+        return {
+          name: file.name,
+          mime: detected.mime,
+          size: file.size,
+          kind: detected.kind,
+          dataBase64: base64,
+          previewUrl: detected.kind === 'image' ? dataUrl : '',
+        };
+      }
+
+      const img = await loadAttachmentImage(dataUrl);
+      const width = img.naturalWidth || img.width;
+      const height = img.naturalHeight || img.height;
+      const scale = Math.min(1, ATTACHMENT_IMAGE_MAX_EDGE / Math.max(width, height));
+      if (scale === 1 && file.size <= 2 * 1024 * 1024) {
+        return {
+          name: file.name,
+          mime: detected.mime,
+          size: file.size,
+          kind: 'image',
+          dataBase64: base64,
+          previewUrl: dataUrl,
+        };
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Could not prepare image');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const resized = canvas.toDataURL('image/jpeg', 0.86);
+      return {
+        name: file.name,
+        mime: 'image/jpeg',
+        size: file.size,
+        kind: 'image',
+        dataBase64: resized.slice(resized.indexOf(',') + 1),
+        previewUrl: resized,
+      };
+    }
+
+    function renderAttachmentChips() {
+      const wrap = document.getElementById('attachment-chips');
+      if (!wrap) return;
+      wrap.innerHTML = '';
+      pendingAttachments.forEach(function (att, index) {
+        const chip = document.createElement('div');
+        chip.className = 'attachment-chip' + (att.status === 'error' ? ' error' : '');
+        if (att.previewUrl) {
+          const img = document.createElement('img');
+          img.src = att.previewUrl;
+          img.alt = '';
+          chip.appendChild(img);
+        }
+        const name = document.createElement('span');
+        name.className = 'attachment-chip-name';
+        name.textContent = att.name;
+        name.title = att.name;
+        chip.appendChild(name);
+        const status = document.createElement('span');
+        status.className = 'attachment-chip-status';
+        if (att.status === 'preparing') status.textContent = 'preparing…';
+        else if (att.status === 'uploading') status.textContent = 'uploading…';
+        else if (att.status === 'error') status.textContent = att.error || 'failed';
+        else status.textContent = formatAttachmentBytes(att.size);
+        chip.appendChild(status);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'attachment-chip-remove';
+        remove.textContent = '×';
+        remove.title = 'Remove attachment';
+        remove.onclick = function () { removePendingAttachment(index); };
+        chip.appendChild(remove);
+        wrap.appendChild(chip);
+      });
+    }
+
+    async function uploadAttachment(att) {
+      att.status = 'uploading';
+      att.error = '';
+      renderAttachmentChips();
+      try {
+        const res = await fetch('/api/attachments', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: att.name, mime: att.mime, dataBase64: att.dataBase64 }),
+        });
+        let data = null;
+        try { data = await res.json(); } catch (err) { data = null; }
+        if (!res.ok) throw new Error((data && data.error) || ('Upload failed (' + res.status + ')'));
+        if (!data || !data.attachment) throw new Error('Upload returned no attachment');
+        att.id = data.attachment.id;
+        att.path = data.attachment.path;
+        att.mime = data.attachment.mime;
+        att.size = data.attachment.size;
+        att.kind = data.attachment.kind;
+        att.name = data.attachment.name || att.name;
+        att.dataBase64 = '';
+        att.status = 'ready';
+      } catch (err) {
+        att.status = 'error';
+        att.error = err && err.message ? err.message : String(err);
+      }
+      renderAttachmentChips();
+    }
+
+    function handleAttachmentFiles(fileList) {
+      const files = Array.prototype.slice.call(fileList || []);
+      if (files.length === 0) return;
+      const slots = MAX_PENDING_ATTACHMENTS - pendingAttachments.length;
+      if (slots <= 0) {
+        alert('You can attach up to ' + MAX_PENDING_ATTACHMENTS + ' files per prompt.');
+        return;
+      }
+      if (files.length > slots) {
+        alert('Only ' + slots + ' more attachment(s) can be added.');
+      }
+      files.slice(0, slots).forEach(function (file) {
+        const att = {
+          uid: ++attachmentUid,
+          name: file.name || 'file',
+          size: file.size || 0,
+          kind: '',
+          mime: '',
+          status: 'preparing',
+          error: '',
+        };
+        pendingAttachments.push(att);
+        renderAttachmentChips();
+        prepareAttachment(file).then(function (prepared) {
+          if (pendingAttachments.indexOf(att) < 0) return;
+          Object.assign(att, prepared);
+          att.status = 'uploading';
+          renderAttachmentChips();
+          return uploadAttachment(att);
+        }).catch(function (err) {
+          if (pendingAttachments.indexOf(att) < 0) return;
+          att.status = 'error';
+          att.error = err && err.message ? err.message : String(err);
+          renderAttachmentChips();
+        });
+      });
+    }
+
+    function removePendingAttachment(index) {
+      if (index < 0 || index >= pendingAttachments.length) return;
+      pendingAttachments.splice(index, 1);
+      renderAttachmentChips();
+    }
+
+    function clearPendingAttachments() {
+      pendingAttachments = [];
+      renderAttachmentChips();
+    }
+
+    async function waitForAttachmentUploads() {
+      while (pendingAttachments.some(function (att) {
+        return att.status === 'preparing' || att.status === 'uploading';
+      })) {
+        await new Promise(function (resolve) { setTimeout(resolve, 80); });
+      }
+    }
+
+    (function initAttachmentInputs() {
+      const zone = document.getElementById('quick-input-container');
+      if (zone) {
+        ['dragenter', 'dragover'].forEach(function (eventName) {
+          zone.addEventListener(eventName, function (event) {
+            if (event.dataTransfer && Array.prototype.indexOf.call(event.dataTransfer.types || [], 'Files') >= 0) {
+              event.preventDefault();
+              zone.classList.add('drag-over');
+            }
+          });
+        });
+        ['dragleave', 'dragend'].forEach(function (eventName) {
+          zone.addEventListener(eventName, function () { zone.classList.remove('drag-over'); });
+        });
+        zone.addEventListener('drop', function (event) {
+          if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length > 0) {
+            event.preventDefault();
+            zone.classList.remove('drag-over');
+            handleAttachmentFiles(event.dataTransfer.files);
+          }
+        });
+      }
+      const input = document.getElementById('chat-input');
+      if (input) {
+        input.addEventListener('paste', function (event) {
+          const files = event.clipboardData && event.clipboardData.files;
+          if (files && files.length > 0) {
+            event.preventDefault();
+            handleAttachmentFiles(files);
+          }
+        });
+      }
+    })();
 
     function appendAssistantText(text) {
       const modernChat = document.getElementById('modern-chat-stream');
@@ -5055,13 +5381,15 @@ export function getWebUiHtml(): string {
       }
     }
 
-    function sendAgentCmd(cmd) {
+    function sendAgentCmd(cmd, attachments) {
       if (ws && ws.readyState === WebSocket.OPEN) {
         // NOTE: this line lives inside a TS template literal, so escape
         // sequences are evaluated once before the browser sees them. Two
         // backslashes here ship a real carriage return (good); one backslash
         // ships a literal backslash-r and the submit never fires.
-        ws.send(JSON.stringify({ type: 'agent_input', data: cmd + '\\r' }));
+        const payload = { type: 'agent_input', data: cmd + '\\r' };
+        if (attachments && attachments.length > 0) payload.attachments = attachments;
+        ws.send(JSON.stringify(payload));
       }
     }
 
@@ -5178,9 +5506,25 @@ export function getWebUiHtml(): string {
       }
       return hits;
     }
-    function submitQuickInput() {
+    async function submitQuickInput() {
       const input = document.getElementById('chat-input');
-      const val = input.value.trim();
+      let val = input.value.trim();
+      if (pendingAttachments.length > 0) {
+        await waitForAttachmentUploads();
+      }
+      const failedAttachments = pendingAttachments.filter(function (att) {
+        return att.status === 'error';
+      });
+      if (failedAttachments.length > 0) {
+        alert('Remove the failed attachment(s) before sending.');
+        return;
+      }
+      const readyAttachments = pendingAttachments.filter(function (att) {
+        return att.status === 'ready' && att.id && att.path;
+      });
+      if (!val && readyAttachments.length > 0) {
+        val = 'Describe the attached file(s).';
+      }
       if (!val) return;
       if (val === '/models' || val === '/model') {
         openModelModal();
@@ -5188,6 +5532,10 @@ export function getWebUiHtml(): string {
         return;
       }
       const isSlash = val.startsWith('/');
+      if (isSlash && readyAttachments.length > 0) {
+        alert('Attachments can be sent with a prompt, not a slash command.');
+        return;
+      }
       if (!isSlash) {
         const hits = lintSecrets(val);
         if (hits.length > 0) {
@@ -5200,8 +5548,21 @@ export function getWebUiHtml(): string {
           if (!ok) return;
         }
       }
-      sendAgentCmd(val);
+      sendAgentCmd(
+        val,
+        readyAttachments.map(function (att) {
+          return {
+            id: att.id,
+            name: att.name,
+            mime: att.mime,
+            size: att.size,
+            kind: att.kind,
+            path: att.path,
+          };
+        }),
+      );
       input.value = '';
+      clearPendingAttachments();
       if (!isSlash) setAgentBusy(true);
       switchLeftTab('agent');
     }

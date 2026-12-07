@@ -197,6 +197,7 @@ Every tool call respects the active permission policy: **Act** asks before dange
 
 - Modern View assistant transcript with streaming Markdown, responsive GFM tables, code blocks, KaTeX, and reasoning output
 - collapsible grey tool-call cards (call, result, and error) that stay minimized by default
+- attach PNG/JPEG/GIF/WebP images and plain-text documents (`.txt`, `.md`, `.csv`, `.json`, `.log`) with chips, drag/drop, and paste; images go to vision models and documents are bounded prompt context
 - xterm.js Shell terminal, with the agent’s Raw Terminal available as an optional fallback
 - live split-pane diff viewer
 - hunk-by-hunk review and reversion

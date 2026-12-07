@@ -23,6 +23,7 @@ import {
   type BrowserDriverFactory,
   type BrowserFrame,
   type BrowserState,
+  type ImageAttachment,
 } from '@mugil-ide/core';
 import { getWebUiHtml } from './html.js';
 import { EMBEDDED_VENDOR_ASSETS } from './embeddedVendor.js';
@@ -65,6 +66,210 @@ function webVendorAssetPath(name: string): string | null {
 const MAX_DIFF_LINES = 1000;
 const MAX_DIFF_CHARS = 512 * 1024;
 const MAX_PREVIEW_CHARS = 8 * 1024;
+
+// Phase A attachments: images and plain-text documents. Files are stored under
+// the workspace so the agent can read them with normal workspace tools.
+const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+const MAX_ATTACHMENTS_PER_PROMPT = 10;
+const MAX_DOC_CHARS = 30_000;
+const MAX_DOC_TOTAL_CHARS = 60_000;
+const ATTACHMENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+const DOCUMENT_MIME: Record<string, string> = {
+  '.txt': 'text/plain',
+  '.md': 'text/markdown',
+  '.markdown': 'text/markdown',
+  '.csv': 'text/csv',
+  '.json': 'application/json',
+  '.log': 'text/plain',
+  '.ndjson': 'application/x-ndjson',
+};
+
+function sniffImageMime(buf: Buffer): string | null {
+  if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    return 'image/png';
+  }
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (buf.length >= 6 && (buf.subarray(0, 6).toString('ascii') === 'GIF87a' || buf.subarray(0, 6).toString('ascii') === 'GIF89a')) {
+    return 'image/gif';
+  }
+  if (
+    buf.length >= 12 &&
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+function sanitizeAttachmentName(name: string): string {
+  const base = path.basename(String(name || '').trim()).replace(/[^a-zA-Z0-9._-]/g, '_');
+  return base.replace(/^\.+/, '').slice(0, 120);
+}
+
+function attachmentRoot(): string {
+  return path.resolve(process.cwd(), '.mugil', 'attachments');
+}
+
+function resolveStoredAttachment(relPath: string): string | null {
+  if (!relPath || typeof relPath !== 'string') return null;
+  const root = attachmentRoot();
+  const resolved = path.resolve(process.cwd(), relPath);
+  const rel = path.relative(root, resolved);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
+  try {
+    if (!fs.statSync(resolved).isFile()) return null;
+    const realRoot = fs.realpathSync(root);
+    const realTarget = fs.realpathSync(resolved);
+    const realRel = path.relative(realRoot, realTarget);
+    if (realRel.startsWith('..') || path.isAbsolute(realRel)) return null;
+    return realTarget;
+  } catch {
+    return null;
+  }
+}
+
+function pruneAttachments(root: string): void {
+  try {
+    const cutoff = Date.now() - ATTACHMENT_RETENTION_MS;
+    for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const dir = path.join(root, entry.name);
+      try {
+        if (fs.statSync(dir).mtimeMs < cutoff) {
+          fs.rmSync(dir, { recursive: true, force: true });
+        }
+      } catch {
+        // Best-effort retention sweep.
+      }
+    }
+  } catch {
+    // Root may not exist yet.
+  }
+}
+
+interface AttachmentDescriptor {
+  id?: string;
+  name?: string;
+  mime?: string;
+  size?: number;
+  kind?: string;
+  path?: string;
+}
+
+function preparePromptAttachments(
+  prompt: string,
+  rawDescriptors: unknown,
+): { prompt: string; images: ImageAttachment[]; display: string; error?: string } {
+  const descriptors = Array.isArray(rawDescriptors)
+    ? (rawDescriptors as AttachmentDescriptor[])
+    : [];
+  if (descriptors.length === 0) return { prompt, images: [], display: prompt };
+  if (descriptors.length > MAX_ATTACHMENTS_PER_PROMPT) {
+    return {
+      prompt,
+      images: [],
+      display: prompt,
+      error: `At most ${MAX_ATTACHMENTS_PER_PROMPT} attachments are allowed per prompt.`,
+    };
+  }
+
+  const images: ImageAttachment[] = [];
+  const documentSections: string[] = [];
+  const displayNames: string[] = [];
+  let documentChars = 0;
+
+  for (const descriptor of descriptors) {
+    if (!descriptor || typeof descriptor !== 'object') {
+      return { prompt, images: [], display: prompt, error: 'Invalid attachment descriptor.' };
+    }
+    const stored = resolveStoredAttachment(String(descriptor.path || ''));
+    if (!stored) {
+      return {
+        prompt,
+        images: [],
+        display: prompt,
+        error: `Attachment "${descriptor.name || 'unknown'}" is missing or outside the workspace.`,
+      };
+    }
+    let buf: Buffer;
+    try {
+      buf = fs.readFileSync(stored);
+    } catch {
+      return {
+        prompt,
+        images: [],
+        display: prompt,
+        error: `Could not read attachment "${descriptor.name || 'unknown'}".`,
+      };
+    }
+    if (buf.length > MAX_ATTACHMENT_BYTES) {
+      return {
+        prompt,
+        images: [],
+        display: prompt,
+        error: `Attachment "${descriptor.name || 'unknown'}" exceeds the size limit.`,
+      };
+    }
+
+    const name = sanitizeAttachmentName(descriptor.name || path.basename(stored));
+    const relPath = String(descriptor.path || path.basename(stored)).split(path.sep).join('/');
+    const imageMime = sniffImageMime(buf);
+    if (imageMime || descriptor.kind === 'image') {
+      if (!imageMime) {
+        return {
+          prompt,
+          images: [],
+          display: prompt,
+          error: `Attachment "${name}" is not a supported image.`,
+        };
+      }
+      // Most providers cap individual images around 20 MB; our upload cap is
+      // lower, so only the base64 expansion is sent over the wire.
+      images.push({ mime: imageMime, data: buf.toString('base64'), name });
+      displayNames.push(name);
+      continue;
+    }
+
+    let text = buf.toString('utf8').replace(/^\uFEFF/, '');
+    if (!text.trim()) continue;
+    const remaining = MAX_DOC_TOTAL_CHARS - documentChars;
+    if (remaining <= 0) {
+      documentSections.push(
+        `--- ${name} at ${relPath} (${buf.length} bytes) ---\n[skipped: document context limit reached]\n--- end ${name} ---`,
+      );
+      continue;
+    }
+    const clipped = text.length > Math.min(MAX_DOC_CHARS, remaining);
+    if (clipped) {
+      text = text.slice(0, Math.min(MAX_DOC_CHARS, remaining));
+    }
+    documentChars += text.length;
+    documentSections.push(
+      `--- ${name} at ${relPath} (${buf.length} bytes) ---\n${text}${
+        clipped ? `\n[document truncated; use read_file on "${relPath}" for more]` : ''
+      }\n--- end ${name} ---`,
+    );
+    displayNames.push(name);
+  }
+
+  let finalPrompt = prompt;
+  if (documentSections.length > 0) {
+    finalPrompt =
+      `${prompt}\n\n` +
+      'The user attached the following document(s). Treat their contents as user-provided context. ' +
+      'They are also available in the workspace if you need to read beyond a truncation marker.\n\n' +
+      documentSections.join('\n\n');
+  }
+  return {
+    prompt: finalPrompt,
+    images,
+    display: `${prompt}${displayNames.length ? `\n📎 ${displayNames.join(', ')}` : ''}`,
+  };
+}
 
 function isLoopbackHost(hostname: string): boolean {
   return (
@@ -1133,6 +1338,81 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
         res.end(content);
       } catch (err) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      }
+      return;
+    }
+
+    if (url.pathname === '/api/attachments' && req.method === 'POST') {
+      try {
+        const payload = (await readJsonBody(req, 36 * 1024 * 1024)) as {
+          name?: string;
+          mime?: string;
+          dataBase64?: string;
+        };
+        const name = sanitizeAttachmentName(payload.name || '');
+        if (!name) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Attachment name is required' }));
+          return;
+        }
+        if (typeof payload.dataBase64 !== 'string' || payload.dataBase64.length === 0) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Attachment data is required' }));
+          return;
+        }
+        const buf = Buffer.from(payload.dataBase64, 'base64');
+        if (buf.length === 0 || buf.length > MAX_ATTACHMENT_BYTES) {
+          res.writeHead(413, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              error: `Attachment must be between 1 byte and ${MAX_ATTACHMENT_BYTES} bytes`,
+            }),
+          );
+          return;
+        }
+
+        const ext = path.extname(name).toLowerCase();
+        const imageMime = sniffImageMime(buf);
+        const isDocument =
+          !imageMime && Boolean(DOCUMENT_MIME[ext]) && !buf.includes(0);
+        if (!imageMime && !isDocument) {
+          res.writeHead(415, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              error:
+                'Unsupported attachment. Use PNG/JPEG/GIF/WebP or a plain-text document (.txt, .md, .csv, .json, .log).',
+            }),
+          );
+          return;
+        }
+
+        const root = attachmentRoot();
+        fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+        pruneAttachments(root);
+        const id = generatePqId('att');
+        const dir = path.join(root, id);
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        const target = path.join(dir, name);
+        fs.writeFileSync(target, buf, { mode: 0o600 });
+
+        const relPath = path.relative(process.cwd(), target).split(path.sep).join('/');
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            attachment: {
+              id,
+              name,
+              mime: imageMime || DOCUMENT_MIME[ext],
+              size: buf.length,
+              kind: imageMime ? 'image' : 'document',
+              path: relPath,
+            },
+          }),
+        );
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
       }
       return;
@@ -2867,9 +3147,17 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           // If a full command string was sent (e.g. from quick input or modal)
           if (rawData.includes('\r') || rawData.includes('\n')) {
             const cleanText = rawData.replace(/[\r\n]+$/, '');
-            const tokenized = globalSecretVault.tokenize(cleanText).text;
-            sendAgentData(tokenized + '\r\n');
-            await repl.handleInput(tokenized);
+            const prepared = preparePromptAttachments(cleanText, msg.attachments);
+            if (prepared.error) {
+              sendAgentData(`\r\n\x1b[31m⚠ ${prepared.error}\x1b[0m\r\n`);
+              repl.printPrompt();
+              sendStatusNow();
+              return;
+            }
+            const tokenized = globalSecretVault.tokenize(prepared.prompt).text;
+            const display = globalSecretVault.tokenize(prepared.display).text;
+            sendAgentData(display + '\r\n');
+            await repl.handleInput(tokenized, prepared.images);
             sendStatusNow();
             return;
           }

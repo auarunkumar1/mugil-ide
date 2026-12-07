@@ -54,6 +54,8 @@ export interface PipelineOptions {
 }
 
 export interface AskOptions extends HandoffOptions {
+  /** Images attached to this prompt (vision models only). */
+  images?: import('./types.js').ImageAttachment[];
   /** Skip the cache entirely for this request. */
   noCache?: boolean;
   /** Skip token refinement for this request. */
@@ -338,7 +340,11 @@ export class Pipeline {
       options.preferredModel && options.preferredModel !== 'openrouter/auto'
         ? options.preferredModel
         : undefined;
-    if (!options.noCache && !hasTools) {
+    // Prompt-only cache keys cannot identify image payloads: the same text with
+    // a different screenshot must never reuse an answer. Skip the cache for
+    // vision requests until the key includes an image digest.
+    const hasImages = Boolean(options.images && options.images.length > 0);
+    if (!options.noCache && !hasTools && !hasImages) {
       cacheLookup = await this.cache.lookup(prompt, { model: cacheModel });
       // If we are currently running with a LIVE provider, ignore any stale
       // cached mock responses! The stored `mock` flag is authoritative; legacy
@@ -515,7 +521,9 @@ export class Pipeline {
     const systemTokens = countTokens(system);
     const toolsTokens = effectiveTools ? countTokens(JSON.stringify(effectiveTools)) : 0;
     let historyTokens = activeHistory.reduce((acc, m) => acc + countTokens(m.content), 0);
-    let totalPromptTokens = refine.refinedTokens + systemTokens + historyTokens + toolsTokens;
+    // Conservative vision budget: image payloads are not tokenized by tiktoken.
+    const imageTokens = (options.images?.length ?? 0) * 1000;
+    let totalPromptTokens = refine.refinedTokens + systemTokens + historyTokens + toolsTokens + imageTokens;
 
     const routed = this.handoff.route(totalPromptTokens, options.preferredModel);
     const contextWindow = routed.contextWindow;
@@ -559,7 +567,8 @@ export class Pipeline {
         }
         activeHistory = nextHistory;
         historyTokens = activeHistory.reduce((acc, m) => acc + countTokens(m.content), 0);
-        totalPromptTokens = refine.refinedTokens + systemTokens + historyTokens + toolsTokens;
+        totalPromptTokens =
+          refine.refinedTokens + systemTokens + historyTokens + toolsTokens + imageTokens;
         if (compacted.droppedCount > 0 || compacted.compressionSavings.savedTokens > 0) {
           savings.savedTokens += compacted.compressionSavings.savedTokens;
           if (savings.breakdown) {
@@ -578,7 +587,7 @@ export class Pipeline {
     if (activeHistory.length > 0) {
       messages.push(...activeHistory);
     }
-    messages.push({ role: 'user', content: effectivePrompt });
+    messages.push({ role: 'user', content: effectivePrompt, images: options.images });
 
     const outputBudget = ponytailOutputBudget(ponytailOpts);
     const caps = [options.maxTokens, outputBudget].filter(
@@ -714,7 +723,7 @@ export class Pipeline {
     if (truncated) {
       emit({ type: 'truncated', finishReason, maxTokens: maxTokens ?? 0 });
     }
-    if (!options.noCache && !hasTools && !truncated) {
+    if (!options.noCache && !hasTools && !hasImages && !truncated) {
       const isAsync = options.asyncStore ?? this.asyncStore;
       const storeTask = this.cache.store(
         prompt,

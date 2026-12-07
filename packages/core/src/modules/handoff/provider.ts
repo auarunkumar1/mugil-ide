@@ -138,6 +138,17 @@ export function estimateMessagesTokens(messages: ChatMessage[], tools?: ToolDefi
  * Translates camelCase `toolCalls`/`toolCallId` into the snake_case
  * `tool_calls`/`tool_call_id` the API expects; plain messages pass through.
  */
+function openAiMessageContent(m: ChatMessage): unknown {
+  if (!m.images || m.images.length === 0) return m.content;
+  return [
+    { type: 'text', text: m.content || '' },
+    ...m.images.map((image) => ({
+      type: 'image_url',
+      image_url: { url: `data:${image.mime};base64,${image.data}` },
+    })),
+  ];
+}
+
 export function toOpenAiMessages(messages: ChatMessage[]): Array<Record<string, unknown>> {
   return messages.map((m): Record<string, unknown> => {
     if (m.role === 'assistant') {
@@ -157,7 +168,7 @@ export function toOpenAiMessages(messages: ChatMessage[]): Array<Record<string, 
     if (m.role === 'tool') {
       return { role: 'tool', tool_call_id: m.toolCallId, content: m.content };
     }
-    return { role: m.role, content: m.content };
+    return { role: m.role, content: openAiMessageContent(m) };
   });
 }
 

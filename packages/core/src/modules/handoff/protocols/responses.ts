@@ -39,6 +39,18 @@ export class ResponsesAdapter implements ProtocolAdapter {
             })),
           };
         }
+        if (m.role === 'user' && m.images && m.images.length > 0) {
+          return {
+            role: 'user',
+            content: [
+              { type: 'input_text', text: m.content || '' },
+              ...m.images.map((image) => ({
+                type: 'input_image',
+                image_url: `data:${image.mime};base64,${image.data}`,
+              })),
+            ],
+          };
+        }
         return {
           role: m.role,
           content: m.content,

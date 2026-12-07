@@ -54,6 +54,43 @@ describe('Pipeline', () => {
     expect(second.provider).toBe('cache');
   });
 
+  it('bypasses the prompt-only cache when images are attached', async () => {
+    const client = {
+      mock: false,
+      complete: jest.fn().mockResolvedValue({
+        provider: 'openai',
+        model: 'vision-model',
+        content: 'The image shows a chart.',
+        usage: { promptTokens: 5, completionTokens: 5, totalTokens: 10 },
+        finishReason: 'stop',
+      }),
+    };
+    const cache = new SmartCache({
+      backend: new MemoryBackend(),
+      ttlSeconds: 3600,
+      embedding: new LexicalEmbedding(),
+    });
+    const handoff = new HandoffManager({
+      client: client as unknown as ProviderClient,
+      models: MODELS,
+    });
+    const pipeline = new Pipeline({ cache, handoff, tokenBudget: 10000 });
+    const prompt = 'What is in this image?';
+
+    const first = await pipeline.ask(prompt, {
+      noRefine: true,
+      images: [{ mime: 'image/png', data: 'first-image', name: 'first.png' }],
+    });
+    const second = await pipeline.ask(prompt, {
+      noRefine: true,
+      images: [{ mime: 'image/png', data: 'second-image', name: 'second.png' }],
+    });
+
+    expect(first.cache.hit).toBe(false);
+    expect(second.cache.hit).toBe(false);
+    expect(client.complete).toHaveBeenCalledTimes(2);
+  });
+
   it("serves a cached live response whose text contains '[mock]'", async () => {
     const client = {
       mock: false,

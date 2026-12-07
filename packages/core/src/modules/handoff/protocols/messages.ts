@@ -45,7 +45,16 @@ function toAnthropicMessages(
         continue;
       }
     }
-    out.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content });
+    const content = m.images?.length
+      ? [
+          { type: 'text', text: m.content || '' },
+          ...m.images.map((image) => ({
+            type: 'image',
+            source: { type: 'base64', media_type: image.mime, data: image.data },
+          })),
+        ]
+      : m.content;
+    out.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content });
   }
   return out;
 }

@@ -692,7 +692,63 @@ async function runScenario() {
     }
     await cdp.send('Emulation.clearDeviceMetricsOverride');
 
-    // 7. Tool calls render as collapsed grey cards.
+    // 7. Attachments upload to the workspace and render as removable chips.
+    const attachmentProbe = await cdp.evaluate(`(async () => {
+      const file = new File(['# Smoke\\n\\nAttachment body'], 'smoke-notes.md', { type: 'text/markdown' });
+      const canvas = document.createElement('canvas');
+      canvas.width = 8;
+      canvas.height = 8;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#e33';
+      ctx.fillRect(0, 0, 8, 8);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      const imageFile = new File([blob], 'pixel.png', { type: 'image/png' });
+      handleAttachmentFiles([file, imageFile]);
+      const deadline = Date.now() + 8000;
+      while (Date.now() < deadline && pendingAttachments.some((a) => a.status === 'preparing' || a.status === 'uploading')) {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      }
+      const atts = pendingAttachments.slice();
+      const chips = Array.from(document.querySelectorAll('.attachment-chip'));
+      const fileInput = document.getElementById('chat-file-input');
+      return {
+        statuses: atts.map((a) => a.status),
+        kinds: atts.map((a) => a.kind),
+        names: chips.map((chip) => chip.querySelector('.attachment-chip-name').textContent),
+        chipCount: chips.length,
+        imageChips: chips.filter((chip) => !!chip.querySelector('img')).length,
+        hasButton: !!document.getElementById('attach-btn'),
+        accept: fileInput ? fileInput.accept : '',
+        paths: atts.map((a) => a.path),
+        ids: atts.map((a) => a.id),
+      };
+    })()`);
+    assertTrue(attachmentProbe.hasButton, 'attachment button is rendered', attachmentProbe);
+    assertTrue(attachmentProbe.accept.includes('image/png'), 'file input accepts images', attachmentProbe);
+    assertEq(attachmentProbe.statuses.join(','), 'ready,ready', 'text + image attachments upload');
+    assertEq(attachmentProbe.kinds.join(','), 'document,image', 'attachment kinds are detected');
+    assertEq(attachmentProbe.chipCount, 2, 'attachment chips render');
+    assertEq(attachmentProbe.imageChips, 1, 'image attachment shows a preview thumbnail');
+    assertTrue(attachmentProbe.names.includes('smoke-notes.md'), 'attachment chip shows the filename', attachmentProbe);
+    assertTrue(
+      attachmentProbe.paths.every((p) => p.startsWith('.mugil/attachments/')),
+      'attachments are stored under .mugil',
+      attachmentProbe,
+    );
+    await cdp.evaluate(`(() => { while (pendingAttachments.length) removePendingAttachment(0); return true; })()`);
+    const attachmentRemoved = await cdp.evaluate(`document.querySelectorAll('.attachment-chip').length`);
+    assertEq(attachmentRemoved, 0, 'attachment chips can be removed');
+    for (const id of attachmentProbe.ids) {
+      if (id) {
+        rmSync(join(process.cwd(), '.mugil', 'attachments', id), {
+          recursive: true,
+          force: true,
+        });
+      }
+    }
+    console.log('  ✓ Attachments: image + document upload, chip preview, remove');
+
+    // 8. Tool calls render as collapsed grey cards.
     await cdp.evaluate(`renderModernStreamChunk('⚡ Tool Call: run_command(cmd: "npm test")'); true`);
     const toolProbe = await cdp.evaluate(`(() => {
       const cards = document.querySelectorAll('.tool-call-card');
@@ -726,7 +782,7 @@ async function runScenario() {
     assertEq(toolResultProbe.open, false, 'tool result card stays minimized');
     console.log('  ✓ Tool calls: collapsed grey cards with result updates');
 
-    // 8. turn_complete must replace the terminal-formatted stream with the raw
+    // 9. turn_complete must replace the terminal-formatted stream with the raw
     // response, so tables rendered by the terminal formatter are corrected.
     const finalRenderProbe = await cdp.evaluate(`(() => {
       const stream = document.getElementById('modern-chat-stream');
