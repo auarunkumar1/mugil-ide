@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-07
+
 ### Changed
 
 - **Workspace isolation:** cache lookups and stores are pinned to the workspace that started the turn, with a versioned cache scope that invalidates pre-fix entries. Session autosave now writes to the previous workspace before changing directories, and session files carry a workspace identity.
@@ -831,3 +833,5 @@ a browser-based autonomous AI IDE (there is no TUI / terminal CLI).
 [0.8.0]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.0
 
 [0.8.1]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.1
+
+[0.8.2]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.2

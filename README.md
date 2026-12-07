@@ -6,7 +6,7 @@
 
 [![GitHub Release](https://img.shields.io/github/v/release/auarunkumar1/mugil-ide?label=release&color=1f6feb&style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![CI](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml/badge.svg)](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml)
-[![Tests: 856 Passing](https://img.shields.io/badge/tests-856%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
+[![Tests: 864 Passing](https://img.shields.io/badge/tests-864%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platforms: Windows · macOS · Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![Node: 20 | 22](https://img.shields.io/badge/node-20%20%7C%2022-339933.svg?style=flat-square)](https://nodejs.org/)
@@ -36,7 +36,7 @@ It is designed for developers who want **cloud-model capability without cloud-on
 - [Compatibility](#compatibility)
 - [Configuration](#configuration)
 - [CLI and MCP](#cli-and-mcp)
-- [What is new in v0.8.1](#what-is-new-in-v081)
+- [What is new in v0.8.2](#what-is-new-in-v082)
 - [FAQ](#faq)
 - [Contributing](#contributing)
 - [License and attributions](#license-and-attributions)
@@ -385,9 +385,17 @@ mugil-ide-mcp
 
 ---
 
-## What is new in v0.8.1
+## What is new in v0.8.2
 
-v0.8.1 is the current release: the **Readable Chat & Attachments** work from v0.8.0 plus a resumable secret-detection flow. Modern View renders like a real Markdown client instead of a terminal transcript, tool calls stay out of the way, and prompts can carry images, PDFs, DOCX files, and plain-text documents.
+v0.8.2 is the current release: the **Readable Chat & Attachments** work from v0.8.0, the resumable secret-detection flow from v0.8.1, and a workspace-isolation security fix. Modern View renders like a real Markdown client instead of a terminal transcript, tool calls stay out of the way, and prompts can carry images, PDFs, DOCX files, and plain-text documents.
+
+### Workspace isolation
+
+- **Cache scope follows the turn:** lookups and stores are pinned to the workspace that started the request, even if the process directory changes while a turn is in flight. A versioned cache scope invalidates entries written by older builds.
+- **Sessions stay in their workspace:** autosave writes to the previous workspace before switching directories; session files carry a workspace identity; mismatched or legacy auto-resume files are rejected instead of restoring another project’s history.
+- **No mid-turn switches:** switching workspaces while a turn is running is rejected, so tools, cache, and session state stay pinned to one project.
+- **No stale UI or attachments:** workspace changes clear the transcript, turn chips, tool cards, thinking state, and pending attachment chips. Attachment descriptors are bound to the workspace that uploaded them.
+- **Background digests are scoped:** background compaction summaries are only reused in the workspace that produced them.
 
 ### Resumable secret detection
 
@@ -421,11 +429,11 @@ v0.8.1 is the current release: the **Readable Chat & Attachments** work from v0.
 
 ### Quality gate
 
-- **853 tests** across core, CLI, docs, and MCP, including PDF/DOCX extraction fixtures, provider vision-block mappings, cache-bypass coverage, and upload/storage tests.
+- **864 tests** across core, CLI, docs, and MCP, including PDF/DOCX extraction fixtures, provider vision-block mappings, cache-bypass coverage, upload/storage tests, workspace cache/session isolation, busy-switch rejection, and stale-attachment rejection.
 - Real-browser smoke covers Modern View rendering, responsive layout, tool cards, restored-session table correction, and image/document attachment uploads.
 - `npm run build`, `npm run typecheck`, `npm run lint`, and the secret guard all pass.
 
-See [CHANGELOG.md](CHANGELOG.md) and the [v0.8.1 release](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.1) for the complete list.
+See [CHANGELOG.md](CHANGELOG.md) and the [v0.8.2 release](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.2) for the complete list.
 
 ---
 
