@@ -29,6 +29,7 @@ import * as net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import RawWebSocket from 'ws';
+import { makeDocx, makePdf } from './fixtures/attachmentFixtures.js';
 
 class WebSocket extends RawWebSocket {
   constructor(address: string | URL, protocols?: any, options?: any) {
@@ -457,6 +458,18 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
         }),
       });
       expect(rejectedRes.status).toBe(415);
+
+      // A .pdf extension alone is not enough; the magic bytes must match.
+      const fakePdfRes = await fetch(`${server.url}/api/attachments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'fake.pdf',
+          mime: 'application/pdf',
+          dataBase64: Buffer.from('not a pdf').toString('base64'),
+        }),
+      });
+      expect(fakePdfRes.status).toBe(415);
     } finally {
       for (const dir of cleanup) rmSync(dir, { recursive: true, force: true });
       await server.close();
@@ -464,7 +477,7 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
     }
   });
 
-  it('passes uploaded images and document text to the model pipeline', async () => {
+  it('passes uploaded images, text, PDF, and DOCX content to the model pipeline', async () => {
     let captured: import('@mugil-ide/core').ChatMessage[] = [];
     const client: ProviderClient = {
       mock: false,
@@ -497,6 +510,12 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
       'text/markdown',
       Buffer.from('# Context\n\nThe build uses Jest.', 'utf8'),
     );
+    const pdf = await upload('report.pdf', 'application/pdf', makePdf('PDF pipeline context'));
+    const docx = await upload(
+      'memo.docx',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      await makeDocx('DOCX pipeline context'),
+    );
     const ws = new WebSocket(`ws://localhost:${server.port}/ws`);
     try {
       await new Promise<void>((resolve) => ws.on('open', () => resolve()));
@@ -513,6 +532,18 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
               size: 31,
               kind: 'document',
             },
+            {
+              ...pdf,
+              name: 'report.pdf',
+              mime: 'application/pdf',
+              kind: 'document',
+            },
+            {
+              ...docx,
+              name: 'memo.docx',
+              mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              kind: 'document',
+            },
           ],
         }),
       );
@@ -524,6 +555,8 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
       expect(user!.images![0].data).toBe(png.toString('base64'));
       expect(user!.content).toContain('# Context');
       expect(user!.content).toContain('The build uses Jest.');
+      expect(user!.content).toContain('PDF pipeline context');
+      expect(user!.content).toContain('DOCX pipeline context');
     } finally {
       ws.terminate();
       for (const dir of cleanup) rmSync(dir, { recursive: true, force: true });

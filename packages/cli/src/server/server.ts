@@ -31,6 +31,12 @@ import { AgentRepl } from '../terminal/agentRepl.js';
 import { createPtySession, type PtyInstance } from './ptyManager.js';
 import { createDiffRunner } from './diffRunner.js';
 import { isLocalOrLanHost, getRemoteStreamDetails, type RemoteStreamDetails } from './network.js';
+import {
+  extractDocumentText,
+  sniffOfficeMime,
+  MAX_EXTRACTED_CHARS,
+  MAX_OFFICE_ATTACHMENT_BYTES,
+} from './attachmentExtract.js';
 
 /**
  * Resolves a vendored xterm asset. Works from both the compiled dist/ layout
@@ -75,6 +81,8 @@ const MAX_DOC_CHARS = 30_000;
 const MAX_DOC_TOTAL_CHARS = 60_000;
 const ATTACHMENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
+const OFFICE_DOCUMENT_EXTS = new Set(['.pdf', '.docx']);
+
 const DOCUMENT_MIME: Record<string, string> = {
   '.txt': 'text/plain',
   '.md': 'text/markdown',
@@ -83,6 +91,8 @@ const DOCUMENT_MIME: Record<string, string> = {
   '.json': 'application/json',
   '.log': 'text/plain',
   '.ndjson': 'application/x-ndjson',
+  '.pdf': 'application/pdf',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 };
 
 function sniffImageMime(buf: Buffer): string | null {
@@ -160,10 +170,10 @@ interface AttachmentDescriptor {
   path?: string;
 }
 
-function preparePromptAttachments(
+async function preparePromptAttachments(
   prompt: string,
   rawDescriptors: unknown,
-): { prompt: string; images: ImageAttachment[]; display: string; error?: string } {
+): Promise<{ prompt: string; images: ImageAttachment[]; display: string; error?: string }> {
   const descriptors = Array.isArray(rawDescriptors)
     ? (rawDescriptors as AttachmentDescriptor[])
     : [];
@@ -234,8 +244,30 @@ function preparePromptAttachments(
       continue;
     }
 
-    let text = buf.toString('utf8').replace(/^\uFEFF/, '');
-    if (!text.trim()) continue;
+    let extracted: Awaited<ReturnType<typeof extractDocumentText>>;
+    try {
+      extracted = await extractDocumentText(buf, name, MAX_EXTRACTED_CHARS);
+    } catch (err) {
+      return {
+        prompt,
+        images: [],
+        display: prompt,
+        error: `Could not extract text from "${name}": ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      };
+    }
+
+    const text = extracted.text;
+    if (!text.trim()) {
+      documentSections.push(
+        `--- ${name} at ${relPath} (${buf.length} bytes) ---\n[No extractable text${
+          extracted.warning ? `: ${extracted.warning}` : ''
+        }]\n--- end ${name} ---`,
+      );
+      displayNames.push(name);
+      continue;
+    }
     const remaining = MAX_DOC_TOTAL_CHARS - documentChars;
     if (remaining <= 0) {
       documentSections.push(
@@ -243,14 +275,25 @@ function preparePromptAttachments(
       );
       continue;
     }
-    const clipped = text.length > Math.min(MAX_DOC_CHARS, remaining);
-    if (clipped) {
-      text = text.slice(0, Math.min(MAX_DOC_CHARS, remaining));
-    }
-    documentChars += text.length;
+    const limit = Math.min(MAX_DOC_CHARS, remaining);
+    const clipped = text.length > limit;
+    const excerpt = clipped ? text.slice(0, limit) : text;
+    documentChars += excerpt.length;
+    const meta = [
+      extracted.kind === 'pdf' ? 'PDF' : extracted.kind === 'docx' ? 'DOCX' : '',
+      extracted.kind === 'pdf' && extracted.parsedPages && extracted.totalPages
+        ? `pages ${extracted.parsedPages}/${extracted.totalPages}`
+        : '',
+      extracted.warning || '',
+      extracted.truncated ? 'extraction capped' : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
     documentSections.push(
-      `--- ${name} at ${relPath} (${buf.length} bytes) ---\n${text}${
-        clipped ? `\n[document truncated; use read_file on "${relPath}" for more]` : ''
+      `--- ${name} at ${relPath} (${buf.length} bytes${meta ? `; ${meta}` : ''}) ---\n${excerpt}${
+        clipped || extracted.truncated
+          ? `\n[document truncated; use read_file on "${relPath}" for more]`
+          : ''
       }\n--- end ${name} ---`,
     );
     displayNames.push(name);
@@ -1374,14 +1417,28 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
 
         const ext = path.extname(name).toLowerCase();
         const imageMime = sniffImageMime(buf);
-        const isDocument =
-          !imageMime && Boolean(DOCUMENT_MIME[ext]) && !buf.includes(0);
-        if (!imageMime && !isDocument) {
+        const officeMime = sniffOfficeMime(buf, ext);
+        const isTextDocument =
+          !imageMime &&
+          !officeMime &&
+          !OFFICE_DOCUMENT_EXTS.has(ext) &&
+          Boolean(DOCUMENT_MIME[ext]) &&
+          !buf.includes(0);
+        if (!imageMime && !officeMime && !isTextDocument) {
           res.writeHead(415, { 'Content-Type': 'application/json' });
           res.end(
             JSON.stringify({
               error:
-                'Unsupported attachment. Use PNG/JPEG/GIF/WebP or a plain-text document (.txt, .md, .csv, .json, .log).',
+                'Unsupported attachment. Use PNG/JPEG/GIF/WebP, a PDF/DOCX document, or a plain-text document (.txt, .md, .csv, .json, .log).',
+            }),
+          );
+          return;
+        }
+        if (officeMime && buf.length > MAX_OFFICE_ATTACHMENT_BYTES) {
+          res.writeHead(413, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              error: `PDF/DOCX attachments must be ${MAX_OFFICE_ATTACHMENT_BYTES} bytes or smaller`,
             }),
           );
           return;
@@ -1404,7 +1461,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
             attachment: {
               id,
               name,
-              mime: imageMime || DOCUMENT_MIME[ext],
+              mime: imageMime || officeMime || DOCUMENT_MIME[ext],
               size: buf.length,
               kind: imageMime ? 'image' : 'document',
               path: relPath,
@@ -3147,7 +3204,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           // If a full command string was sent (e.g. from quick input or modal)
           if (rawData.includes('\r') || rawData.includes('\n')) {
             const cleanText = rawData.replace(/[\r\n]+$/, '');
-            const prepared = preparePromptAttachments(cleanText, msg.attachments);
+            const prepared = await preparePromptAttachments(cleanText, msg.attachments);
             if (prepared.error) {
               sendAgentData(`\r\n\x1b[31m⚠ ${prepared.error}\x1b[0m\r\n`);
               repl.printPrompt();

@@ -2669,16 +2669,16 @@ export function getWebUiHtml(): string {
       <div class="quick-input-container" id="quick-input-container">
         <div class="attachment-chips" id="attachment-chips" aria-live="polite"></div>
         <div class="quick-input-row">
-          <textarea class="quick-input" id="chat-input" rows="5" placeholder="Type prompt or command (/models, /undo, /stats, /help)... Attach images or text files with 📎" onkeydown="handleQuickInput(event)"></textarea>
+          <textarea class="quick-input" id="chat-input" rows="5" placeholder="Type prompt or command (/models, /undo, /stats, /help)... Attach images, PDF/DOCX, or text files with 📎" onkeydown="handleQuickInput(event)"></textarea>
           <div style="display:flex; flex-direction:column; gap:6px; align-self:flex-end;">
             <button class="btn" id="attach-btn" onclick="document.getElementById('chat-file-input').click()" title="Attach images or text documents">📎</button>
-            <input type="file" id="chat-file-input" multiple accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.markdown,.csv,.json,.log,.ndjson" style="display:none" onchange="handleAttachmentFiles(this.files); this.value='';" />
+            <input type="file" id="chat-file-input" multiple accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.docx,.txt,.md,.markdown,.csv,.json,.log,.ndjson" style="display:none" onchange="handleAttachmentFiles(this.files); this.value='';" />
             <button class="btn btn-stop" id="stop-btn" onclick="stopAgentTurn()" title="Stop the running turn (Esc)" style="display:none; padding:8px 12px;">■ Stop</button>
             <button class="btn btn-primary" onclick="submitQuickInput()" style="padding:8px 14px; font-weight:600;">Send ↵</button>
           </div>
         </div>
         <div class="quick-input-actions">
-          <span>Tip: <b>Enter</b> to send · <b>Shift+Enter</b> for new line · 📎 images need a vision-capable model</span>
+          <span>Tip: <b>Enter</b> to send · <b>Shift+Enter</b> for new line · 📎 PDF/DOCX text extracted server-side · images need vision</span>
           <span style="font-size:10px; opacity:0.8;">Mugil IDE</span>
         </div>
       </div>
@@ -3989,7 +3989,7 @@ export function getWebUiHtml(): string {
     const MAX_ATTACHMENT_FILE_BYTES = 25 * 1024 * 1024;
     const ATTACHMENT_IMAGE_MAX_EDGE = 1600;
     const ATTACHMENT_IMAGE_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
-    const ATTACHMENT_DOC_MIME = { txt: 'text/plain', md: 'text/markdown', markdown: 'text/markdown', csv: 'text/csv', json: 'application/json', log: 'text/plain', ndjson: 'application/x-ndjson' };
+    const ATTACHMENT_DOC_MIME = { txt: 'text/plain', md: 'text/markdown', markdown: 'text/markdown', csv: 'text/csv', json: 'application/json', log: 'text/plain', ndjson: 'application/x-ndjson', pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
     let currentToolCard = null;
     let currentIsLocalEngine = false;
 

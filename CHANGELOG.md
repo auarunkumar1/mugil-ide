@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Collapsible tool-call cards:** Modern View renders each `⚡ Tool Call` / `✓ Tool Result` / `✗ Tool Error` as a minimized grey details card with the tool name, argument summary, and result body. Cards stay collapsed by default and expand on click, replacing the plain-text tool lines.
-- **Chat attachments (Phase A):** the prompt box now supports 📎 attach, drag/drop, and paste for PNG/JPEG/GIF/WebP images and plain-text documents (`.txt`, `.md`, `.csv`, `.json`, `.log`). Attachments upload to `.mugil/attachments/`, preview as removable chips, downscale large images in the browser, and reach models as vision content blocks or bounded prompt context. Limits are 10 files and 25 MB each; old attachment directories are pruned after 7 days.
+- **Chat attachments (Phases A + B):** the prompt box now supports 📎 attach, drag/drop, and paste for PNG/JPEG/GIF/WebP images, PDF/DOCX files, and plain-text documents (`.txt`, `.md`, `.csv`, `.json`, `.log`). Attachments upload to `.mugil/attachments/`, preview as removable chips, downscale large images in the browser, and reach models as vision content blocks or bounded prompt context. PDFs are parsed with an 80-page/200k-character extraction cap; DOCX uses Mammoth raw-text extraction. Office files are sniffed by magic bytes, capped at 20 MB, and text is still truncated to the prompt-context budget with the workspace path exposed for follow-up reading. Limits are 10 files and 25 MB each; old attachment directories are pruned after 7 days.
 
 ### Changed
 

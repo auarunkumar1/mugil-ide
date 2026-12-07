@@ -725,6 +725,11 @@ async function runScenario() {
     })()`);
     assertTrue(attachmentProbe.hasButton, 'attachment button is rendered', attachmentProbe);
     assertTrue(attachmentProbe.accept.includes('image/png'), 'file input accepts images', attachmentProbe);
+    assertTrue(
+      attachmentProbe.accept.includes('.pdf') && attachmentProbe.accept.includes('.docx'),
+      'file input accepts PDF/DOCX',
+      attachmentProbe,
+    );
     assertEq(attachmentProbe.statuses.join(','), 'ready,ready', 'text + image attachments upload');
     assertEq(attachmentProbe.kinds.join(','), 'document,image', 'attachment kinds are detected');
     assertEq(attachmentProbe.chipCount, 2, 'attachment chips render');

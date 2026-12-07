@@ -67,7 +67,9 @@
     "diff": "^5.2.0",
     "dotenv": "^16.4.5",
     "katex": "^0.16.11",
+    "mammoth": "^1.13.1",
     "marked": "18.4.0",
+    "pdf-parse": "^2.4.5",
     "ws": "^8.18.0"
   },
   "optionalDependencies": {
@@ -80,6 +82,7 @@
     "@types/ws": "^8.5.12",
     "cross-env": "^7.0.3",
     "jest": "^29.7.0",
+    "jszip": "^3.10.1",
     "ts-jest": "^29.4.12",
     "typescript": "^5.5.4"
   }
