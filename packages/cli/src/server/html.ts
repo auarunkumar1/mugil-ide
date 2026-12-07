@@ -4074,6 +4074,34 @@ export function getWebUiHtml(): string {
       result.textContent = res.result || (res.ok ? 'done' : 'failed');
     }
 
+    function renderFinalAssistantResponse(turn) {
+      if (!turn || typeof turn.response !== 'string' || !turn.response.trim()) return;
+      if (typeof MugilModernView === 'undefined') return;
+      const stream = document.getElementById('modern-chat-stream');
+      if (!stream) return;
+
+      let bubble = currentAssistantBubble;
+      if (!bubble || !bubble.isConnected || !bubble.classList.contains('assistant')) {
+        currentAssistantBubble = null;
+        appendAssistantText('');
+        bubble = currentAssistantBubble;
+      }
+      if (!bubble) return;
+
+      const stick = isModernNearBottom();
+      bubble._rawMarkdown = turn.response;
+      let content = bubble.querySelector('.chat-bubble-content');
+      if (!content) {
+        content = document.createElement('div');
+        content.className = 'chat-bubble-content md-body';
+        bubble.appendChild(content);
+      }
+      content.innerHTML = MugilModernView.render(turn.response);
+      currentAssistantBubble = null;
+      if (stick) scrollModernToBottom();
+      else updateScrollBottomPill();
+    }
+
     function renderModernStreamChunk(rawChunk) {
       if (!rawChunk) return;
       const clean = (typeof MugilModernView !== 'undefined' ? MugilModernView.sanitizeAnsi(rawChunk) : rawChunk).replace(/\\x1b\\[[0-9;]*[a-zA-Z]/g, '');
@@ -5307,6 +5335,7 @@ export function getWebUiHtml(): string {
             if (msg.turn && msg.turn.isLocal !== undefined) {
               currentIsLocalEngine = Boolean(msg.turn.isLocal);
             }
+            renderFinalAssistantResponse(msg.turn);
             currentAssistantBubble = null;
             addTurnChip(msg.turn);
             refreshFiles();

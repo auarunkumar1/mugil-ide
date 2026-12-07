@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Chat rendering:** double-spaced/awkward assistant output, wide-table overflow, mobile font-size overrides, halves of streamed tables/code fences, and forced scroll-to-bottom while reading earlier messages.
 - **Table parsing:** CRLF/CR-only inputs, tables in text/console/output/log fences, short separator dashes, tables with surrounding prose, and rows collapsed onto one line now render as real tables.
 - **Stale frontend assets:** HTML and vendored Modern View assets now send `Cache-Control: no-cache` so a restart cannot keep serving an old renderer.
+- **Final assistant rendering:** on `turn_complete`, Modern View replaces the terminal-formatted stream with the raw `turn.response` and renders it as Markdown. Terminal table formatting no longer leaks box-drawn/literal-pipe tables into the chat transcript.
 - **Raw Terminal:** lazily initializes xterm on first use and replays a capped client-side buffer; Shell remains the primary xterm terminal.
 
 ## [0.7.0] - 2026-12-06

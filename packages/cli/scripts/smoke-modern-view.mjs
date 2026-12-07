@@ -726,6 +726,31 @@ async function runScenario() {
     assertEq(toolResultProbe.open, false, 'tool result card stays minimized');
     console.log('  ✓ Tool calls: collapsed grey cards with result updates');
 
+    // 8. turn_complete must replace the terminal-formatted stream with the raw
+    // response, so tables rendered by the terminal formatter are corrected.
+    const finalRenderProbe = await cdp.evaluate(`(() => {
+      const stream = document.getElementById('modern-chat-stream');
+      const bubble = document.createElement('div');
+      bubble.className = 'chat-bubble assistant';
+      bubble.innerHTML = '<div class="chat-bubble-content md-body"><pre>| Library | Declared | Installed |\\n|---|---|---|\\n| x | ^1 | 1 |</pre></div>';
+      stream.appendChild(bubble);
+      currentAssistantBubble = bubble;
+      renderFinalAssistantResponse({
+        response: '| Library | Declared | Installed |\\n|---|---|---|\\n| x | ^1 | 1 |',
+      });
+      const last = stream.querySelectorAll('.chat-bubble.assistant');
+      const target = last[last.length - 1];
+      return {
+        tables: target.querySelectorAll('.md-table-scroll table').length,
+        pre: target.querySelectorAll('pre').length,
+        raw: target.textContent.includes('| Library | Declared | Installed |'),
+      };
+    })()`);
+    assertEq(finalRenderProbe.tables, 1, 'turn_complete renders the raw response table');
+    assertEq(finalRenderProbe.pre, 0, 'turn_complete removes the terminal pre block');
+    assertEq(finalRenderProbe.raw, false, 'turn_complete removes literal pipe text');
+    console.log('  ✓ turn_complete: raw response replaces terminal-formatted tables');
+
     const sticky = await cdp.evaluate(`(() => {
       const v = document.getElementById('modern-agent-view');
       const pill = document.getElementById('scroll-bottom-pill');
