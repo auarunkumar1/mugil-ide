@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 
 /**
  * modernView.js is a plain browser-script module (outside the tsc build, like
@@ -11,11 +12,20 @@ interface ModernViewApi {
   renderMarkdown(text: string): string;
   renderMath(text: string): string;
   render(text: string): string;
+  renderStream(text: string): string;
   escapeHtml(text: string): string;
 }
 
 const require = createRequire(import.meta.url);
-const markedLib = require('marked');
+// marked 18's package entry is ESM; load the exact UMD artifact the browser
+// receives by evaluating it, so the test runs on Node 20 point releases too.
+const markedUmdPath = join(dirname(require.resolve('marked/package.json')), 'lib/marked.umd.js');
+const markedModule: { exports: Record<string, unknown> } = { exports: {} };
+new Function('module', 'exports', readFileSync(markedUmdPath, 'utf8'))(
+  markedModule,
+  markedModule.exports,
+);
+const markedLib = markedModule.exports;
 const katexLib = require('katex');
 const source = readFileSync(new URL('../src/server/modernView.js', import.meta.url), 'utf8');
 const win: Record<string, unknown> = {};
@@ -122,11 +132,50 @@ describe('modernView render', () => {
     expect(html).not.toContain('math-fallback');
   });
 
-  it('renders GFM tables', () => {
+  it('renders GFM tables inside the scroll wrapper', () => {
     const html = MugilModernView.render('| Law | Statement |\n|---|---|\n| First | Inertia |');
-    expect(html).toContain('<table>');
+    expect(html).toContain('<div class="md-table-scroll"><table>');
     expect(html).toContain('<th>Law</th>');
     expect(html).toContain('<td>Inertia</td>');
+  });
+
+  it('renders safe images and rejects unsafe image destinations', () => {
+    const html = MugilModernView.render('![alt](https://example.com/x.png)');
+    expect(html).toContain('<img src="https://example.com/x.png"');
+    expect(html).toContain('alt="alt"');
+    const unsafe = MugilModernView.render('![x](javascript:alert(1))');
+    expect(unsafe).not.toContain('<img');
+  });
+
+  it('opens bare GFM autolinks in a new tab', () => {
+    const html = MugilModernView.render('Visit https://example.com now.');
+    expect(html).toContain('<a href="https://example.com"');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
+  });
+
+  it('keeps bold link text intact', () => {
+    const html = MugilModernView.render('[**bold**](https://example.com)');
+    expect(html).toMatch(/<a href="https:\/\/example\.com"[^>]*><strong>bold<\/strong><\/a>/);
+  });
+
+  it('holds an open code fence as an escaped streaming tail', () => {
+    const html = MugilModernView.renderStream('Intro\n\n```js\nconst x = 1;');
+    expect(html).toContain('Intro');
+    expect(html).toContain('md-stream-tail');
+    expect(html).not.toContain('<pre><code');
+  });
+
+  it('renders a code fence once it closes', () => {
+    const html = MugilModernView.renderStream('```js\nconst x = 1;\n```');
+    expect(html).toContain('<pre><code');
+    expect(html).not.toContain('md-stream-tail');
+  });
+
+  it('holds unclosed display math as a streaming tail', () => {
+    const html = MugilModernView.renderStream('Cost $$x +');
+    expect(html).toContain('md-stream-tail');
+    expect(html).not.toContain('class="katex"');
   });
 
   it('renders a table glued to a list item (missing blank line)', () => {

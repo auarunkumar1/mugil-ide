@@ -36,8 +36,8 @@ mkdirSync(fontOutDir, { recursive: true });
  * these copies are distributed in the npm tarball (files: ["dist"]).
  */
 const TEXT_ASSETS = [
-  ['marked/package.json', 'marked.min.js', 'marked.min.js'],
-  ['marked/package.json', 'LICENSE.md', 'marked.LICENSE'],
+  ['marked/package.json', 'lib/marked.umd.js', 'marked.min.js'],
+  ['marked/package.json', 'LICENSE', 'marked.LICENSE'],
   ['katex/package.json', 'dist/katex.min.js', 'katex.min.js'],
   ['katex/package.json', 'dist/katex.min.css', 'katex.min.css'],
   ['katex/package.json', 'LICENSE', 'katex.LICENSE'],

@@ -86,40 +86,61 @@
 
     // ------------------------------------------------------------- markdown
 
-    var renderer = null;
+    var markedEngine = null;
 
-    function createRenderer() {
-      var r = new marked.Renderer();
-      var originalLink = r.link.bind(r);
-      var originalImage = r.image.bind(r);
-      // Raw HTML in model output is text, never markup (XSS guard).
-      r.html = function (html) {
-        return escapeHtml(html);
-      };
-      r.link = function (href, title, text) {
-        if (!safeUrl(href)) return String(text == null ? '' : text);
-        // Never navigate the IDE tab away from the session: links open in a
-        // new tab with no opener. Insert after the existing attributes so the
-        // normal `<a href="...">` shape is preserved.
-        return originalLink(href, title, text).replace(
-          /^(<a\b[^>]*)>/,
-          '$1 target="_blank" rel="noopener noreferrer">',
-        );
-      };
-      r.image = function (href, title, text) {
-        return safeUrl(href) ? originalImage(href, title, text) : escapeHtml(text);
-      };
-      return r;
+    /**
+     * marked 13+ renderer methods receive token objects. Use a dedicated
+     * Marked instance so renderer state cannot leak between tests or turns.
+     */
+    function createMarkedEngine() {
+      return new marked.Marked({
+        gfm: true,
+        breaks: true, // evaluated against the fixture corpus; may become false
+        renderer: {
+          // Raw HTML in model output is text, never markup (XSS guard).
+          html: function (token) {
+            return escapeHtml(token.text);
+          },
+          link: function (token) {
+            var href = safeUrl(token.href);
+            var text = this.parser.parseInline(token.tokens || []);
+            if (!href) return text;
+            var title = token.title ? ' title="' + escapeHtml(token.title) + '"' : '';
+            // Never navigate the IDE tab away from the session.
+            return (
+              '<a href="' + escapeHtml(href) + '"' + title +
+              ' target="_blank" rel="noopener noreferrer">' + text + '</a>'
+            );
+          },
+          image: function (token) {
+            var href = safeUrl(token.href);
+            if (!href) return escapeHtml(token.text);
+            var title = token.title ? ' title="' + escapeHtml(token.title) + '"' : '';
+            return (
+              '<img src="' + escapeHtml(href) + '" alt="' + escapeHtml(token.text) + '"' +
+              title + ' loading="lazy">'
+            );
+          },
+          table: function (token) {
+            var html = marked.Renderer.prototype.table.call(this, token);
+            return '<div class="md-table-scroll">' + html + '</div>';
+          },
+        },
+      });
+    }
+
+    function getMarkedEngine() {
+      if (!markedEngine) markedEngine = createMarkedEngine();
+      return markedEngine;
     }
 
     function renderMarkdown(text) {
       var src = String(text == null ? '' : text);
-      if (typeof marked === 'undefined' || !marked || typeof marked.parse !== 'function') {
+      if (typeof marked === 'undefined' || !marked || typeof marked.Marked !== 'function') {
         return escapeHtml(src);
       }
       try {
-        if (!renderer) renderer = createRenderer();
-        return marked.parse(src, { renderer: renderer, gfm: true, breaks: true });
+        return getMarkedEngine().parse(src);
       } catch {
         return escapeHtml(src);
       }
@@ -323,11 +344,79 @@
       }
     }
 
+    /** Finds the start of an unclosed fenced code block, or -1. */
+    function findOpenFenceStart(text) {
+      var lines = String(text == null ? '' : text).split('\n');
+      var offset = 0;
+      var open = null;
+      for (var i = 0; i < lines.length; i += 1) {
+        var line = lines[i];
+        var m = /^[ \t]{0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        if (m) {
+          var marker = m[1].charAt(0);
+          if (!open) {
+            open = { marker: marker, len: m[1].length, start: offset };
+          } else if (marker === open.marker && m[1].length >= open.len && !m[2].trim()) {
+            open = null;
+          }
+        }
+        offset += line.length + 1;
+      }
+      return open ? open.start : -1;
+    }
+
+    /** Finds the start of unclosed display math ($$…$$), or -1. */
+    function findOpenMathStart(text) {
+      var lines = String(text == null ? '' : text).split('\n');
+      var offset = 0;
+      var fence = null;
+      var mathStart = -1;
+      for (var i = 0; i < lines.length; i += 1) {
+        var line = lines[i];
+        var m = /^[ \t]{0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        if (m) {
+          var marker = m[1].charAt(0);
+          if (!fence) fence = { marker: marker, len: m[1].length };
+          else if (marker === fence.marker && m[1].length >= fence.len && !m[2].trim()) {
+            fence = null;
+          }
+        } else if (!fence) {
+          var count = (line.match(/\$\$/g) || []).length;
+          for (var j = 0; j < count; j += 1) {
+            mathStart = mathStart < 0 ? offset : -1;
+          }
+        }
+        offset += line.length + 1;
+      }
+      return mathStart;
+    }
+
+    /**
+     * Streaming renderer: renders complete prose/blocks but holds an open code
+     * fence or display-math span as escaped text until it closes.
+     */
+    function renderStream(text) {
+      var clean = sanitizeAnsi(text);
+      var boundary = clean.length;
+      var fenceStart = findOpenFenceStart(clean);
+      if (fenceStart >= 0) boundary = Math.min(boundary, fenceStart);
+      var mathStart = findOpenMathStart(clean);
+      if (mathStart >= 0) boundary = Math.min(boundary, mathStart);
+      var stable = clean.slice(0, boundary);
+      var tail = clean.slice(boundary);
+      var html = render(stable);
+      if (tail.trim()) {
+        html += '<div class="md-stream-tail">' + escapeHtml(tail) + '</div>';
+      }
+      return html;
+    }
+
     return {
       sanitizeAnsi: sanitizeAnsi,
       renderMarkdown: renderMarkdown,
       renderMath: renderMath,
       render: render,
+      renderStream: renderStream,
       escapeHtml: escapeHtml,
     };
   },

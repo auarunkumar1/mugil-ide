@@ -625,6 +625,88 @@ async function runScenario() {
     await cdp.evaluate(`switchLeftTab('agent'); true`);
     console.log('  ✓ Browser pane: state + JPEG frame render in the main pane');
 
+    // 6. Responsive Modern View + lazy Raw Terminal + sticky scroll.
+    const wideMd = [
+      '| Col 1 | Col 2 | Col 3 | Col 4 | Col 5 | Col 6 |',
+      '|---|---|---|---|---|---|',
+      '| ' + 'wide content '.repeat(8) + '| ... | ... | ... | ... | ... |',
+      '',
+      '```js',
+      'const veryLong = "' + 'x'.repeat(220) + '";',
+      '```',
+    ].join('\n');
+    const wideJson = JSON.stringify(wideMd);
+
+    const rawBefore = await cdp.evaluate(`typeof agentTerm`);
+    assertEq(rawBefore, 'undefined', 'Raw Terminal is lazy until opened');
+    await cdp.evaluate(`switchAgentViewMode('terminal'); true`);
+    await sleep(250);
+    const rawProbe = await cdp.evaluate(`(() => ({
+      initialized: typeof agentTerm !== 'undefined' && !!agentTerm,
+      xterm: !!document.querySelector('#agent-view .xterm'),
+    }))()`);
+    assertTrue(rawProbe.initialized && rawProbe.xterm, 'Raw Terminal initializes on demand', rawProbe);
+    await cdp.evaluate(`switchAgentViewMode('modern'); true`);
+
+    for (const width of [320, 390, 768, 1024, 1440, 1920]) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', {
+        width,
+        height: 900,
+        deviceScaleFactor: 1,
+        mobile: width <= 768,
+      });
+      await sleep(120);
+      await cdp.evaluate(`(() => {
+        switchLeftTab('agent');
+        switchAgentViewMode('modern');
+        const old = document.getElementById('smoke-responsive-bubble');
+        if (old) old.remove();
+        const bubble = document.createElement('div');
+        bubble.className = 'chat-bubble assistant';
+        bubble.id = 'smoke-responsive-bubble';
+        bubble.innerHTML = '<div class="chat-bubble-content md-body"></div>';
+        document.getElementById('modern-chat-stream').appendChild(bubble);
+        bubble.querySelector('.chat-bubble-content').innerHTML = MugilModernView.render(${wideJson});
+        return true;
+      })()`);
+      const probe = await cdp.evaluate(`(() => {
+        const bubble = document.getElementById('smoke-responsive-bubble');
+        const wrap = bubble.querySelector('.md-table-scroll');
+        const pre = bubble.querySelector('pre');
+        return {
+          docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+          wrapper: !!wrap,
+          table: !!(wrap && wrap.querySelector('table')),
+          tableScrolls: !!wrap && wrap.scrollWidth > wrap.clientWidth,
+          codeScrolls: !!pre && pre.scrollWidth > pre.clientWidth,
+          font: parseFloat(getComputedStyle(bubble).fontSize),
+        };
+      })()`);
+      assertTrue(probe.wrapper && probe.table, width + 'px: table wrapper + table render', probe);
+      assertTrue(probe.docOverflow <= 1, width + 'px: no page-level horizontal overflow', probe);
+      assertTrue(probe.font >= 13, width + 'px: readable chat font', probe);
+      if (width <= 768) {
+        assertTrue(probe.tableScrolls, width + 'px: wide table scrolls inside wrapper', probe);
+        assertTrue(probe.codeScrolls, width + 'px: long code line scrolls inside pre', probe);
+      }
+    }
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+
+    const sticky = await cdp.evaluate(`(() => {
+      const v = document.getElementById('modern-agent-view');
+      const pill = document.getElementById('scroll-bottom-pill');
+      scrollModernToBottom();
+      v.scrollTop = Math.max(0, v.scrollHeight - v.clientHeight - 200);
+      const before = v.scrollTop;
+      currentAssistantBubble = null;
+      appendAssistantText('\\n\\nsticky ' + 'line '.repeat(40));
+      return { before, after: v.scrollTop, pill: pill.style.display };
+    })()`);
+    assertTrue(sticky.after === sticky.before, 'sticky scroll keeps a scrolled-up viewport in place', sticky);
+    assertEq(sticky.pill, 'block', 'new-output pill appears when scrolled up');
+    await cdp.evaluate(`scrollModernToBottom(); true`);
+    console.log('  ✓ Responsive chat: 320–1920, tables/code scroll, lazy Raw, sticky scroll');
+
     const rendererErrors = diagnostics.exceptions.filter((e) =>
       /MugilModernView|katex|marked|renderModernStreamChunk/.test(e),
     );

@@ -195,7 +195,8 @@ Every tool call respects the active permission policy: **Act** asks before dange
 
 ### Browser IDE with real diffs and undo
 
-- xterm.js agent terminal with streaming Markdown, tables, code highlighting, and reasoning output
+- Modern View assistant transcript with streaming Markdown, responsive GFM tables, code blocks, KaTeX, and reasoning output
+- xterm.js Shell terminal, with the agent’s Raw Terminal available as an optional fallback
 - live split-pane diff viewer
 - hunk-by-hunk review and reversion
 - byte-exact undo for text and binary assets

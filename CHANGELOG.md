@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Modern View: marked 18.4.0 + responsive chat.** Upgraded the offline Markdown renderer from marked 12 to marked 18.4.0 using a dedicated `marked.Marked` instance and token-based renderer overrides. Tables are wrapped in scroll containers; assistant prose no longer inherits `white-space: pre-wrap`; chat text respects `--font-scale` on mobile, tablet, and desktop; long code/URLs/tables scroll inside their own containers instead of widening the page. Open code fences and display math are held as escaped streaming tails until they close.
+
+### Fixed
+
+- **Chat rendering:** double-spaced/awkward assistant output, wide-table overflow, mobile font-size overrides, halves of streamed tables/code fences, and forced scroll-to-bottom while reading earlier messages.
+- **Raw Terminal:** lazily initializes xterm on first use and replays a capped client-side buffer; Shell remains the primary xterm terminal.
+
 ## [0.7.0] - 2026-12-06
 
 **No artificial context, token, or tool-call caps with model-aware auto-compaction, post-quantum session & entity IDs, scrollable header menu, and a zero-dependency CDP browser testing tool with autoclicking.**

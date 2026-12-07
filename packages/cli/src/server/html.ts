@@ -712,28 +712,50 @@ export function getWebUiHtml(): string {
       background: var(--panel-bg);
       border: 1px solid var(--border);
       border-radius: 6px;
+      max-width: 100%;
       overflow-x: auto;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
     }
     .md-body pre code {
       background: none;
       border: none;
       padding: 0;
+      white-space: pre;
       font-size: calc(11.5px * var(--font-scale));
     }
-    .md-body hr { border: none; border-top: 1px solid var(--border); margin: 0.8em 0; }
-    .md-body table {
-      border-collapse: collapse;
-      margin: 0.6em 0;
-      display: block;
-      width: max-content;
+    .md-body img {
       max-width: 100%;
+      height: auto;
+      border-radius: 6px;
+    }
+    .md-stream-tail {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      color: var(--text-dim);
+      opacity: 0.9;
+    }
+    .md-body hr { border: none; border-top: 1px solid var(--border); margin: 0.8em 0; }
+    .md-table-scroll {
+      max-width: 100%;
+      margin: 0.6em 0;
       overflow-x: auto;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+    }
+    .md-table-scroll table {
+      display: table;
+      width: max-content;
+      min-width: 100%;
+      border-collapse: collapse;
+      margin: 0;
     }
     .md-body th, .md-body td {
       border: 1px solid var(--border);
       padding: 4px 9px;
       text-align: left;
       vertical-align: top;
+      word-break: normal;
     }
     .md-body thead th {
       background: var(--panel-bg);
@@ -1054,13 +1076,15 @@ export function getWebUiHtml(): string {
       flex-direction: column;
       gap: 10px;
       padding: 4px 0;
+      min-width: 0;
     }
     .chat-bubble {
       margin: 2px 12px;
       padding: 10px 14px;
       border-radius: 8px;
-      font-size: calc(12.5px * var(--font-scale));
-      line-height: 1.5;
+      font-size: calc(13.5px * var(--font-scale));
+      line-height: 1.55;
+      min-width: 0;
     }
     .chat-bubble.user {
       background: color-mix(in srgb, var(--card-bg) 85%, transparent);
@@ -1070,6 +1094,16 @@ export function getWebUiHtml(): string {
     .chat-bubble.assistant {
       background: color-mix(in srgb, var(--panel-bg) 60%, transparent);
       border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+      max-width: 1100px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    @media (min-width: 769px) and (max-width: 990px) {
+      .chat-bubble {
+        font-size: calc(13.5px * var(--font-scale));
+        padding: 10px 14px;
+      }
+      #modern-chat-stream { gap: 8px; }
     }
     .chat-bubble-header {
       display: flex;
@@ -1081,8 +1115,13 @@ export function getWebUiHtml(): string {
       font-weight: 600;
     }
     .chat-bubble-content {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      word-break: normal;
+      min-width: 0;
+    }
+    .chat-bubble.user .chat-bubble-content {
       white-space: pre-wrap;
-      word-break: break-word;
     }
     .tool-card {
       display: inline-flex;
@@ -1400,8 +1439,9 @@ export function getWebUiHtml(): string {
       .chat-bubble {
         margin: 4px 8px !important;
         padding: 8px 12px !important;
-        font-size: 13.5px !important;
+        font-size: calc(14px * var(--font-scale)) !important;
         border-radius: 8px !important;
+        max-width: none !important;
       }
       .thinking-container {
         margin: 4px 8px !important;
@@ -3844,6 +3884,7 @@ export function getWebUiHtml(): string {
         terminalBtn.classList.add('active');
         modernView.classList.add('hidden-view');
         terminalView.style.display = 'block';
+        initAgentTerm();
         if (agentFit) agentFit.fit();
       }
     }
@@ -3854,6 +3895,19 @@ export function getWebUiHtml(): string {
       if (!body || !chevron) return;
       body.classList.toggle('collapsed');
       chevron.classList.toggle('collapsed');
+    }
+
+    function isModernNearBottom() {
+      const modernView = document.getElementById('modern-agent-view');
+      if (!modernView) return true;
+      return modernView.scrollHeight - modernView.scrollTop - modernView.clientHeight <= 80;
+    }
+
+    function updateScrollBottomPill() {
+      const modernView = document.getElementById('modern-agent-view');
+      const pill = document.getElementById('scroll-bottom-pill');
+      if (!modernView || !pill) return;
+      pill.style.display = isModernNearBottom() ? 'none' : 'block';
     }
 
     function scrollModernToBottom() {
@@ -3884,17 +3938,22 @@ export function getWebUiHtml(): string {
         currentAssistantBubble.innerHTML = '<div class="chat-bubble-header" style="display:flex; align-items:center; justify-content:space-between;"><div><span>🤖 Assistant</span>' + engineBadge + '</div><span style="font-size:10px; color:var(--text-dim);">' + escapeHtml(activeModelId || '') + '</span></div><div class="chat-bubble-content md-body"></div>';
         modernChat.appendChild(currentAssistantBubble);
       }
+      const stick = isModernNearBottom();
       const contentEl = currentAssistantBubble.querySelector('.chat-bubble-content');
       if (contentEl) {
         currentAssistantBubble._rawMarkdown += text;
         if (typeof MugilModernView !== 'undefined') {
-          contentEl.innerHTML = MugilModernView.render(currentAssistantBubble._rawMarkdown);
+          const raw = currentAssistantBubble._rawMarkdown;
+          contentEl.innerHTML = MugilModernView.renderStream
+            ? MugilModernView.renderStream(raw)
+            : MugilModernView.render(raw);
         } else {
           // Fail open: plain escaped text when the vendored renderer is absent.
           contentEl.textContent = currentAssistantBubble._rawMarkdown;
         }
       }
-      scrollModernToBottom();
+      if (stick) scrollModernToBottom();
+      else updateScrollBottomPill();
     }
 
     function renderModernStreamChunk(rawChunk) {
@@ -3905,6 +3964,7 @@ export function getWebUiHtml(): string {
       const thinkingBody = document.getElementById('thinking-body');
       const thinkingBadge = document.getElementById('thinking-badge');
       if (!modernChat) return;
+      const stick = isModernNearBottom();
 
       // Detect <think> tag
       if (clean.includes('<think>')) {
@@ -3939,7 +3999,8 @@ export function getWebUiHtml(): string {
         } else {
           if (thinkingBody) thinkingBody.textContent += clean.replace('<think>', '');
         }
-        scrollModernToBottom();
+        if (stick) scrollModernToBottom();
+        else updateScrollBottomPill();
         return;
       }
 
@@ -3950,7 +4011,8 @@ export function getWebUiHtml(): string {
         bubble.innerHTML = '<div class="chat-bubble-header"><span>👤 You</span></div><div class="chat-bubble-content">' + escapeHtml(clean) + '</div>';
         modernChat.appendChild(bubble);
         currentAssistantBubble = null;
-        scrollModernToBottom();
+        if (stick) scrollModernToBottom();
+        else updateScrollBottomPill();
         return;
       }
 
@@ -3960,7 +4022,8 @@ export function getWebUiHtml(): string {
         toolCard.className = 'tool-card running';
         toolCard.textContent = '⚡ ' + clean.trim();
         modernChat.appendChild(toolCard);
-        scrollModernToBottom();
+        if (stick) scrollModernToBottom();
+        else updateScrollBottomPill();
         return;
       }
 
@@ -4374,6 +4437,11 @@ export function getWebUiHtml(): string {
     let browserSessionSeen = false;
     let agentTerm, ptyTerm;
     let agentFit, ptyFit;
+    let rawAgentBuffer = '';
+    const RAW_AGENT_BUFFER_MAX = 256 * 1024;
+    function bufferRawAgentData(data) {
+      rawAgentBuffer = (rawAgentBuffer + data).slice(-RAW_AGENT_BUFFER_MAX);
+    }
     let ws;
     let availableLocalModels = [];
     let availableCloudModels = [];
@@ -4478,7 +4546,8 @@ export function getWebUiHtml(): string {
       }
     });
 
-    function initTerminals() {
+    function initAgentTerm() {
+      if (agentTerm) return;
       const termFontSize = Math.round(14 * currentZoom);
       const themeConfig = THEMES[currentTheme] || THEMES['github-dark'];
       const activePalette = themeConfig.xterm;
@@ -4518,6 +4587,26 @@ export function getWebUiHtml(): string {
         }
       });
 
+      agentTerm.onData(data => {
+        // Output-only view: only forward Ctrl+C cancel signal
+        if (data === '\x03' && ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'agent_input', data }));
+        }
+      });
+
+      if (rawAgentBuffer) {
+        const replay = rawAgentBuffer;
+        rawAgentBuffer = '';
+        agentTerm.write(replay);
+        agentTerm.scrollToBottom();
+      }
+    }
+
+    function initTerminals() {
+      const termFontSize = Math.round(14 * currentZoom);
+      const themeConfig = THEMES[currentTheme] || THEMES['github-dark'];
+      const activePalette = themeConfig.xterm;
+
       ptyTerm = new Terminal({
         cursorBlink: true,
         fontSize: termFontSize,
@@ -4533,13 +4622,6 @@ export function getWebUiHtml(): string {
         ptyTerm.loadAddon(new window.WebLinksAddon.WebLinksAddon());
       }
       ptyTerm.open(document.getElementById('pty-view'));
-
-      agentTerm.onData(data => {
-        // Output-only view: only forward Ctrl+C cancel signal
-        if (data === '\x03' && ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'agent_input', data }));
-        }
-      });
 
       ptyTerm.onData(data => {
         if (ws && ws.readyState === WebSocket.OPEN) {
@@ -4730,6 +4812,7 @@ export function getWebUiHtml(): string {
             agentView.classList.add('active');
             agentView.style.display = 'block';
           }
+          initAgentTerm();
           if (agentFit) agentFit.fit();
         }
         const chatInput = document.getElementById('chat-input');
@@ -5005,8 +5088,12 @@ export function getWebUiHtml(): string {
         try {
           const msg = JSON.parse(event.data);
           if (msg.type === 'agent_data') {
-            agentTerm.write(msg.data);
-            agentTerm.scrollToBottom();
+            if (agentTerm) {
+              agentTerm.write(msg.data);
+              agentTerm.scrollToBottom();
+            } else {
+              bufferRawAgentData(msg.data);
+            }
             renderModernStreamChunk(msg.data);
           } else if (msg.type === 'workspace_changed') {
             if (msg.root) {
@@ -5250,8 +5337,12 @@ export function getWebUiHtml(): string {
             }
           }
         } catch (e) {
-          agentTerm.write(event.data);
-          agentTerm.scrollToBottom();
+          if (agentTerm) {
+            agentTerm.write(event.data);
+            agentTerm.scrollToBottom();
+          } else {
+            bufferRawAgentData(event.data);
+          }
           renderModernStreamChunk(event.data);
         }
       };
@@ -8475,6 +8566,8 @@ export function getWebUiHtml(): string {
 
     window.onload = async () => {
       initTerminals();
+      const modernScroll = document.getElementById('modern-agent-view');
+      if (modernScroll) modernScroll.addEventListener('scroll', updateScrollBottomPill, { passive: true });
       setTheme(currentTheme);
       initResizer();
       initExecutionTopology();
