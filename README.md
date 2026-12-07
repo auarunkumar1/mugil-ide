@@ -36,7 +36,7 @@ It is designed for developers who want **cloud-model capability without cloud-on
 - [Compatibility](#compatibility)
 - [Configuration](#configuration)
 - [CLI and MCP](#cli-and-mcp)
-- [What is new in v0.8.0](#what-is-new-in-v080)
+- [What is new in v0.8.1](#what-is-new-in-v081)
 - [FAQ](#faq)
 - [Contributing](#contributing)
 - [License and attributions](#license-and-attributions)
@@ -385,9 +385,17 @@ mugil-ide-mcp
 
 ---
 
-## What is new in v0.8.0
+## What is new in v0.8.1
 
-v0.8.0 is the **Readable Chat & Attachments** release. Modern View now renders like a real Markdown client instead of a terminal transcript, tool calls stay out of the way, and prompts can carry images, PDFs, DOCX files, and plain-text documents.
+v0.8.1 is the current release: the **Readable Chat & Attachments** work from v0.8.0 plus a resumable secret-detection flow. Modern View renders like a real Markdown client instead of a terminal transcript, tool calls stay out of the way, and prompts can carry images, PDFs, DOCX files, and plain-text documents.
+
+### Resumable secret detection
+
+- A secret-bearing prompt routed to a remote provider no longer ends with a hard `SecretLeakError`.
+- The turn pauses and offers **Continue this turn with masked secrets**, **Always allow masked secrets this session**, or **Cancel and switch model**.
+- Continuing sends only `[MUGIL_SECRET_...]` placeholders; real values stay in the local vault. Cancelling sends nothing and returns to the prompt.
+- One-turn consent restores the default `local-only` policy afterward; the session-wide option opts into masked continuation until it is changed.
+- The duplicate browser confirm dialog is gone, and secrets inside attached document text follow the same flow.
 
 ### Modern View and chat rendering
 
@@ -417,7 +425,7 @@ v0.8.0 is the **Readable Chat & Attachments** release. Modern View now renders l
 - Real-browser smoke covers Modern View rendering, responsive layout, tool cards, restored-session table correction, and image/document attachment uploads.
 - `npm run build`, `npm run typecheck`, `npm run lint`, and the secret guard all pass.
 
-See [CHANGELOG.md](CHANGELOG.md) and the [v0.8.0 release](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.0) for the complete list.
+See [CHANGELOG.md](CHANGELOG.md) and the [v0.8.1 release](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.1) for the complete list.
 
 ---
 

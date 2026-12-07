@@ -1,6 +1,6 @@
 {
   "name": "mugil-ide",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "type": "module",
   "description": "Token-efficient AI coding agent and local-first browser IDE with llama.cpp, Ollama, LM Studio, MCP, and local-only secrets.",
   "keywords": [
@@ -58,8 +58,8 @@
     "smoke:browser-tool": "npm run build && node scripts/smoke-browser-tool.mjs"
   },
   "dependencies": {
-    "@mugil-ide/core": "0.8.0",
-    "@mugil-ide/docs": "0.8.0",
+    "@mugil-ide/core": "0.8.1",
+    "@mugil-ide/docs": "0.8.1",
     "@xterm/addon-fit": "0.10.0",
     "@xterm/addon-web-links": "0.11.0",
     "@xterm/xterm": "5.5.0",
