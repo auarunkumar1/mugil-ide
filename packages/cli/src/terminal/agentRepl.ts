@@ -121,7 +121,7 @@ export interface SessionTurn {
  * Act mode: the agent is expected to carry work out on disk, not describe it.
  */
 const ACT_MODE_INSTRUCTION =
-  'You are an autonomous coding agent operating inside the user\'s active workspace with direct tool access. ' +
+  "You are an autonomous coding agent operating inside the user's active workspace with direct tool access. " +
   'You have direct real-time access to inspect and modify local files through your tools; NEVER claim you cannot see the workspace or files. ' +
   'When the user asks questions about the workspace, files, pending tasks, or project status, ALWAYS inspect the workspace files first using your exploration tools (list_files, read_file, search_code, todoread) rather than guessing or reciting from memory. ' +
   'You must only report files and tasks that actually exist on disk in the current workspace. ' +
@@ -130,7 +130,7 @@ const ACT_MODE_INSTRUCTION =
   'Do not just describe what you would do — do it using your tools. Do not stop at planning. Read if you need context, then immediately execute the changes using your tools. Never return a plan or todo list without also executing the work.';
 
 const PLAN_MODE_INSTRUCTION =
-  'You are a planning agent in READ-ONLY plan mode operating inside the user\'s active workspace with direct tool access. ' +
+  "You are a planning agent in READ-ONLY plan mode operating inside the user's active workspace with direct tool access. " +
   'You have direct real-time access to inspect local files through your tools; NEVER claim you cannot see the workspace or files. ' +
   'When asked about the project or pending tasks, ALWAYS inspect the workspace first using your exploration tools (list_files, read_file, search_code, todoread) to verify what actually exists on disk. ' +
   'Only reference files and tasks physically present in this workspace. ' +
@@ -182,7 +182,8 @@ export class AgentRepl {
   private options: AgentReplOptions;
   private activeModel: string;
   private mode: 'plan' | 'act' = 'act';
-  private topology: ExecutionTopology = (process.env.MUGIL_IDE_TOPOLOGY as ExecutionTopology) || 'auto';
+  private topology: ExecutionTopology =
+    (process.env.MUGIL_IDE_TOPOLOGY as ExecutionTopology) || 'auto';
   /** Abort handle for the turn currently in flight; null when idle. */
   private turnAbort: AbortController | null = null;
   private isProcessing = false;
@@ -364,7 +365,7 @@ export class AgentRepl {
     this.browserManager?.setWorkspaceRoot(resolved);
     this.io.write(
       `\r\n  📂 ${bold(cyan('Active workspace:'))} ${bold(resolved)}\r\n` +
-      `  ${dim(`Restored ${resumed.entries.length} turn${resumed.entries.length === 1 ? '' : 's'} for this workspace.`)}\r\n\r\n`,
+        `  ${dim(`Restored ${resumed.entries.length} turn${resumed.entries.length === 1 ? '' : 's'} for this workspace.`)}\r\n\r\n`,
     );
     this.io.onWorkspaceChange?.(resolved);
   }
@@ -470,10 +471,7 @@ export class AgentRepl {
     count: number,
     tokens: string[],
   ): Promise<'continue' | 'continue-once' | 'always' | 'cancel'> {
-    if (
-      count <= 0 ||
-      !this.engine.handoff.requiresLocalProviderForSecrets(this.getActiveModel())
-    ) {
+    if (count <= 0 || !this.engine.handoff.requiresLocalProviderForSecrets(this.getActiveModel())) {
       return 'continue';
     }
 
@@ -483,8 +481,10 @@ export class AgentRepl {
     if (!this.options.onQuestion) {
       this.io.write(
         `\r\n  ${yellow('🔒')} ${count} secret${count === 1 ? '' : 's'} detected. ` +
-          `${dim('The active provider is remote and the secret policy is "local-only". ' +
-            'Switch to a local model, or set MUGIL_IDE_SECRET_POLICY=redact to send masked placeholders.')}\r\n`,
+          `${dim(
+            'The active provider is remote and the secret policy is "local-only". ' +
+              'Switch to a local model, or set MUGIL_IDE_SECRET_POLICY=redact to send masked placeholders.',
+          )}\r\n`,
       );
       return 'cancel';
     }
@@ -516,6 +516,88 @@ export class AgentRepl {
       `\r\n  ${yellow('🔒')} ${dim('Secret not sent. Choose a local model, or enable masked-secret continuation, then resend.')}\r\n`,
     );
     return 'cancel';
+  }
+
+  /**
+   * Mid-turn secret pause: a secret surfaced after the turn started (tool
+   * output, history), so the request to the remote provider was stopped before
+   * anything was sent. Offers the same three-way choice as the pre-turn gate
+   * and, on consent, resumes the turn automatically — the turn is re-run
+   * exactly as if the user had resent the prompt, with masked
+   * [MUGIL_SECRET_...] placeholders allowed for this turn (or the session).
+   */
+  private async offerSecretPause(
+    prompt: string,
+    images: ImageAttachment[] | undefined,
+    allowRetry: boolean,
+  ): Promise<'resumed' | 'stopped'> {
+    this.io.write(
+      `\r\n  ${yellow('🔒')} ${dim('Secret protection paused this turn before anything was sent to a remote provider.')}\r\n`,
+    );
+    if (!allowRetry) {
+      // A consented retry already hit the secret boundary again — asking again
+      // would only loop. Point the user at the ways out instead.
+      this.io.write(
+        `  ${red('✗')} ${dim('The masked retry still hit a secret boundary. Switch to a local model (llama.cpp, Ollama, LM Studio) for this task.')}\r\n\r\n`,
+      );
+      return 'stopped';
+    }
+
+    const once = 'Continue this turn with masked secrets';
+    const always = 'Always allow masked secrets this session';
+    const cancel = 'Cancel and switch model';
+    if (!this.options.onQuestion) {
+      this.io.write(
+        `  ${dim('Resend the request and choose "Continue this turn with masked secrets", or switch to a local model.')}\r\n\r\n`,
+      );
+      return 'stopped';
+    }
+
+    let answer = '';
+    try {
+      answer = await this.options.onQuestion({
+        header: 'Secret protection paused',
+        question:
+          'A secret surfaced mid-turn (tool output or history), so nothing was sent to the remote model. ' +
+          'Continuing sends only the masked [MUGIL_SECRET_...] placeholders — the real values stay in the local vault. ' +
+          'How should this turn proceed?',
+        options: [once, always, cancel],
+      });
+    } catch {
+      answer = cancel;
+    }
+
+    if (answer !== once && answer !== always) {
+      this.io.write(
+        `  ${dim('Turn cancelled without sending. Switch to a local model, then resend.')}\r\n\r\n`,
+      );
+      return 'stopped';
+    }
+
+    if (answer === always) {
+      this.engine.handoff.setSecretPolicy('redact');
+      this.engine.config.secretPolicy = 'redact';
+      this.io.write(
+        `  ${green('✓')} ${dim('Masked-secret continuation enabled for this session.')}\r\n`,
+      );
+    } else {
+      this.io.write(`  ${dim('Resuming the turn with masked secrets...')}\r\n\r\n`);
+    }
+
+    const previousPolicy = this.engine.handoff.getSecretPolicy();
+    if (answer === once) {
+      this.engine.handoff.setSecretPolicy('redact');
+    }
+    try {
+      // allowSecretRetry=false: if the masked retry hits the boundary again,
+      // offerSecretPause reports it instead of re-asking in a loop.
+      await this.executePrompt(prompt, images, false);
+    } finally {
+      if (answer === once) {
+        this.engine.handoff.setSecretPolicy(previousPolicy);
+      }
+    }
+    return 'resumed';
   }
 
   public async handleInput(rawLine: string, images?: ImageAttachment[]): Promise<void> {
@@ -819,7 +901,7 @@ export class AgentRepl {
         if (!argStr) {
           this.io.write(
             `\r\n  ${dim('Active workspace:')} ${bold(cyan(process.cwd()))}\r\n` +
-            `  ${dim('Usage:')} ${cyan('/workspace <directory path>')}\r\n\r\n`,
+              `  ${dim('Usage:')} ${cyan('/workspace <directory path>')}\r\n\r\n`,
           );
         } else {
           try {
@@ -830,7 +912,9 @@ export class AgentRepl {
               this.switchWorkspace(target);
             }
           } catch (err) {
-            this.io.write(`\r\n  ${red('✗')} Failed to switch workspace: ${err instanceof Error ? err.message : String(err)}\r\n\r\n`);
+            this.io.write(
+              `\r\n  ${red('✗')} Failed to switch workspace: ${err instanceof Error ? err.message : String(err)}\r\n\r\n`,
+            );
           }
         }
         break;
@@ -1111,7 +1195,7 @@ export class AgentRepl {
                   : `${this.lastUsage.billingSource ?? 'provider'} allowance $${this.lastUsage.allowance.used.toFixed(6)}`
                 : this.lastUsage.cost !== undefined
                   ? `${this.lastUsage.billingSource ?? 'provider'} $${this.lastUsage.cost.toFixed(4)}`
-                  : this.lastUsage.billingSource ?? 'unknown',
+                  : (this.lastUsage.billingSource ?? 'unknown'),
             )}`,
           ]
         : []),
@@ -1722,7 +1806,13 @@ export class AgentRepl {
 
     const prov = (provider || this.engine.config.provider || '').toLowerCase();
     if (['llamacpp', 'ollama', 'lmstudio', 'local'].includes(prov)) return true;
-    if (mid.includes('gguf') || mid.includes('qwen') || mid.includes('llama') || mid.includes('coder-') || mid === 'local') {
+    if (
+      mid.includes('gguf') ||
+      mid.includes('qwen') ||
+      mid.includes('llama') ||
+      mid.includes('coder-') ||
+      mid === 'local'
+    ) {
       const meta = this.resolveModelMeta(modelId);
       if (meta && meta.isLocal !== undefined) return meta.isLocal;
       return true;
@@ -1772,7 +1862,11 @@ export class AgentRepl {
     }
   }
 
-  private async executePrompt(prompt: string, images?: ImageAttachment[]): Promise<void> {
+  private async executePrompt(
+    prompt: string,
+    images?: ImageAttachment[],
+    allowSecretRetry = true,
+  ): Promise<void> {
     this.isProcessing = true;
     this.turnAbort = new AbortController();
     const started = Date.now();
@@ -1898,7 +1992,9 @@ export class AgentRepl {
             const installed = await llamacpp.listInstalledModels();
             const target = installed.find((m) => m.file === activeMod) || installed[0];
             if (target) {
-              this.io.write(`  ${dim('⚡ Auto-starting local llama-server for')} ${cyan(target.file)}...\r\n`);
+              this.io.write(
+                `  ${dim('⚡ Auto-starting local llama-server for')} ${cyan(target.file)}...\r\n`,
+              );
               const status = await mgr.start({ modelPath: target.path });
               const baseUrl = status.baseUrl || mgr.status().baseUrl || 'http://127.0.0.1:8080/v1';
               this.engine.reconfigure({
@@ -2146,9 +2242,13 @@ export class AgentRepl {
       this.stats.savingsBreakdown.cache += (resBd.cache ?? 0) + (histBd.cache ?? 0);
       this.stats.savingsBreakdown.mcp += (resBd.mcp ?? 0) + (histBd.mcp ?? 0);
       this.stats.savingsBreakdown.toolPruning =
-        (this.stats.savingsBreakdown.toolPruning ?? 0) + (resBd.toolPruning ?? 0) + (histBd.toolPruning ?? 0);
+        (this.stats.savingsBreakdown.toolPruning ?? 0) +
+        (resBd.toolPruning ?? 0) +
+        (histBd.toolPruning ?? 0);
       this.stats.savingsBreakdown.hybridRecon =
-        (this.stats.savingsBreakdown.hybridRecon ?? 0) + (resBd.hybridRecon ?? 0) + (histBd.hybridRecon ?? 0);
+        (this.stats.savingsBreakdown.hybridRecon ?? 0) +
+        (resBd.hybridRecon ?? 0) +
+        (histBd.hybridRecon ?? 0);
 
       // Ponytail YAGNI minimal code avoidance (~50% of completion tokens generated)
       const ponytailAvoided = Math.floor(result.usage.completionTokens * 0.5);
@@ -2242,7 +2342,10 @@ export class AgentRepl {
       if (u.billingSource) {
         ledgerParts.push(`billing:${u.billingSource}`);
       }
-      if (u.allowance && (u.billingSource === 'go' || u.billingSource === 'go-plus' || u.billingSource === 'free')) {
+      if (
+        u.allowance &&
+        (u.billingSource === 'go' || u.billingSource === 'go-plus' || u.billingSource === 'free')
+      ) {
         ledgerParts.push(
           u.allowance.total
             ? `allowance:${u.allowance.used}/${u.allowance.total}`
@@ -2312,19 +2415,14 @@ export class AgentRepl {
         const isTimeout = errMsg.toLowerCase().includes('timeout');
         if (isSecretLeak) {
           // A tool result or history entry surfaced a secret after the turn
-          // started. Nothing crossed the network; return to the prompt and give
-          // the user the explicit masked-continuation path instead of a raw
-          // security exception.
-          this.io.write(
-            `\r\n  ${yellow('🔒')} ${dim('Secret protection paused this turn before anything was sent to a remote provider.')}\r\n`,
-          );
-          this.io.write(
-            `  ${dim('Resend the request and choose "Continue this turn with masked secrets", or switch to a local model.')}\r\n\r\n`,
-          );
+          // started. Nothing crossed the network; offer the same
+          // masked-continuation choice as the pre-turn gate and resume the
+          // turn on consent. Just telling the user to "resend and choose" was
+          // a dead end: the secret came from tool output, so a resent prompt
+          // hit the same leak before any question was asked.
+          await this.offerSecretPause(prompt, images, allowSecretRetry);
         } else {
-          this.io.write(
-            `\r\n${red('✗ Error executing request:')} ${errMsg}\r\n`,
-          );
+          this.io.write(`\r\n${red('✗ Error executing request:')} ${errMsg}\r\n`);
           if (isTimeout) {
             this.io.write(
               `  ${yellow('💡 Laptop Performance Tip:')} ${dim('If running a local model on CPU, consider using a faster 1.5B or 3B model (3–10x faster) or increase timeout with MUGIL_IDE_COMPLETION_TIMEOUT_MS.')}\r\n`,

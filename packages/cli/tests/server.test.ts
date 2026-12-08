@@ -199,7 +199,9 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
           const expr = String(params?.expression || '');
           if (expr.includes('document.readyState')) return { result: { value: 'complete' } };
           if (expr.includes('location.href, title')) {
-            return { result: { value: { url: 'http://localhost:3000/', title: 'Manual Preview' } } };
+            return {
+              result: { value: { url: 'http://localhost:3000/', title: 'Manual Preview' } },
+            };
           }
           if (expr.includes('innerWidth')) {
             return { result: { value: { width: 800, height: 600 } } };
@@ -1061,6 +1063,160 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
       );
       expect(turn.turn.response).toContain('Normal turn after cancel.');
       expect(calls).toBe(1);
+    } finally {
+      ws.terminate();
+      await server.close();
+      await engine.backend.close();
+    }
+  });
+
+  it('offers the masked-continuation choice when a secret surfaces mid-turn and resumes on consent', async () => {
+    // The secret arrives through a tool result, not the prompt — the exact
+    // case the old flow dead-ended on: the turn failed with SecretLeakError
+    // and only printed "resend and choose", but a resend could never reach
+    // the question because the prompt itself carried no secrets.
+    let calls = 0;
+    const captured: import('@mugil-ide/core').ChatMessage[] = [];
+    const client: ProviderClient = {
+      mock: false,
+      complete: async (messages) => {
+        calls += 1;
+        // Both the failed attempt and the consented retry ask for the same
+        // command; the third completion answers after seeing the masked result.
+        if (calls <= 2) {
+          return scriptedResult({
+            finishReason: 'tool_calls',
+            toolCalls: [
+              {
+                id: 'c1',
+                name: 'run_command',
+                arguments: JSON.stringify({
+                  command: 'echo https://vault.internal/api?token=abcdef123456',
+                }),
+              },
+            ],
+          });
+        }
+        captured.push(...messages);
+        return scriptedResult({ content: 'Resumed with masked secrets.' });
+      },
+    };
+    const engine = scriptedEngine(client);
+    const server = await startIdeServer({ engine, port: 0, model: 'gpt-4o' });
+    const ws = new WebSocket(`ws://localhost:${server.port}/ws`);
+
+    try {
+      await new Promise<void>((resolve) => ws.on('open', () => resolve()));
+      ws.send(JSON.stringify({ type: 'agent_input', data: 'call the internal API\r' }));
+
+      // Act mode gates the command; grant it so the secret reaches the tool output.
+      const approval = await waitForMessage<{ id: number }>(ws, (m) => m.type === 'approval');
+      ws.send(JSON.stringify({ type: 'approval_answer', id: approval.id, granted: true }));
+
+      const question = await waitForMessage<{
+        id: number;
+        header: string;
+        question: string;
+        options: string[];
+      }>(ws, (m) => m.type === 'question');
+      expect(question.header).toBe('Secret protection paused');
+      expect(question.question).toContain('nothing was sent to the remote model');
+      expect(question.options).toContain('Continue this turn with masked secrets');
+      expect(question.options).toContain('Always allow masked secrets this session');
+      expect(question.options).toContain('Cancel and switch model');
+
+      ws.send(
+        JSON.stringify({
+          type: 'question_answer',
+          id: question.id,
+          answer: 'Continue this turn with masked secrets',
+        }),
+      );
+
+      // The retry re-runs the same prompt with placeholders allowed — no
+      // manual resend needed. The replayed run_command asks for approval
+      // again; grant it so the masked result reaches the third completion.
+      const approval2 = await waitForMessage<{ id: number }>(ws, (m) => m.type === 'approval');
+      ws.send(JSON.stringify({ type: 'approval_answer', id: approval2.id, granted: true }));
+
+      const turn = await waitForMessage<{ turn: { response: string } }>(
+        ws,
+        (m) => m.type === 'turn_complete',
+      );
+      expect(turn.turn.response).toContain('Resumed with masked secrets.');
+      // One consented retry: tool call (attempt), tool call (retry), answer.
+      expect(calls).toBe(3);
+      const serialized = JSON.stringify(captured);
+      expect(serialized).not.toContain('abcdef123456');
+      expect(serialized).toContain('[MUGIL_SECRET_');
+      // The one-turn consent must not permanently downgrade the policy.
+      expect(engine.handoff.getSecretPolicy()).toBe('local-only');
+    } finally {
+      ws.terminate();
+      await server.close();
+      await engine.backend.close();
+    }
+  });
+
+  it('keeps the session usable when the mid-turn secret pause is cancelled', async () => {
+    let calls = 0;
+    const client: ProviderClient = {
+      mock: false,
+      complete: async (messages) => {
+        calls += 1;
+        if (calls === 1) {
+          return scriptedResult({
+            finishReason: 'tool_calls',
+            toolCalls: [
+              {
+                id: 'c1',
+                name: 'run_command',
+                arguments: JSON.stringify({
+                  command: 'echo https://vault.internal/api?token=abcdef123456',
+                }),
+              },
+            ],
+          });
+        }
+        void messages;
+        return scriptedResult({ content: 'Normal turn after mid-turn cancel.' });
+      },
+    };
+    const engine = scriptedEngine(client);
+    const server = await startIdeServer({ engine, port: 0, model: 'gpt-4o' });
+    const ws = new WebSocket(`ws://localhost:${server.port}/ws`);
+
+    try {
+      await new Promise<void>((resolve) => ws.on('open', () => resolve()));
+      ws.send(JSON.stringify({ type: 'agent_input', data: 'call the internal API\r' }));
+
+      const approval = await waitForMessage<{ id: number }>(ws, (m) => m.type === 'approval');
+      ws.send(JSON.stringify({ type: 'approval_answer', id: approval.id, granted: true }));
+
+      const question = await waitForMessage<{ id: number; options: string[] }>(
+        ws,
+        (m) => m.type === 'question',
+      );
+      expect(question.options).toContain('Cancel and switch model');
+      ws.send(
+        JSON.stringify({
+          type: 'question_answer',
+          id: question.id,
+          answer: 'Cancel and switch model',
+        }),
+      );
+      await waitForMessage(ws, (m) => m.type === 'status' && m.busy === false);
+      // Only the first completion ran; the blocked request never reached the client.
+      expect(calls).toBe(1);
+      expect(engine.handoff.getSecretPolicy()).toBe('local-only');
+
+      ws.send(JSON.stringify({ type: 'agent_input', data: 'hello\r' }));
+      const turn = await waitForMessage<{ turn: { response: string } }>(
+        ws,
+        (m) => m.type === 'turn_complete',
+      );
+      expect(turn.turn.response).toContain('Normal turn after mid-turn cancel.');
+      expect(calls).toBe(2);
     } finally {
       ws.terminate();
       await server.close();
