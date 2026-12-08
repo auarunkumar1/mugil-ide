@@ -18,3 +18,7 @@ coverage/
 playwright-report/
 test-results/
 vendor/
+artwork/
+docs/superpowers/plans/
+v*plan*.md
+*release plan*.md
