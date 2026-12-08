@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-08
+
 ### Fixed
 
 - **Mid-turn secret pause now offers a choice:** when a secret surfaced *after* the turn started (tool output or history), the turn failed with `SecretLeakError` and only printed "Resend the request and choose Continue this turn with masked secrets" — but the choice was never offered, because the pre-turn question only runs when the prompt itself carries secrets. The mid-turn pause now shows the same **Continue this turn with masked secrets** / **Always allow masked secrets this session** / **Cancel** picker over WebSocket and the terminal, and resumes the turn automatically on consent (one-turn consent still restores the default `local-only` policy).
@@ -839,3 +841,5 @@ a browser-based autonomous AI IDE (there is no TUI / terminal CLI).
 [0.8.1]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.1
 
 [0.8.2]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.2
+
+[0.8.3]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.3
