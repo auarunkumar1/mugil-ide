@@ -6,13 +6,22 @@
 
 [![GitHub Release](https://img.shields.io/github/v/release/auarunkumar1/mugil-ide?label=release&color=1f6feb&style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![CI](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml/badge.svg)](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml)
-[![Tests: 864 Passing](https://img.shields.io/badge/tests-864%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
+[![Tests: 866 Passing](https://img.shields.io/badge/tests-866%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platforms: Windows · macOS · Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![Node: 20 | 22](https://img.shields.io/badge/node-20%20%7C%2022-339933.svg?style=flat-square)](https://nodejs.org/)
 [![Local AI](https://img.shields.io/badge/local%20AI-llama.cpp%20%7C%20Ollama%20%7C%20LM%20Studio-8957e5.svg?style=flat-square)](#local-ai-and-hybrid-routing)
 [![MCP](https://img.shields.io/badge/MCP-client%20%26%20server-blueviolet.svg?style=flat-square)](#model-context-protocol-mcp)
 [![Telemetry: none](https://img.shields.io/badge/telemetry-none-2ea043.svg?style=flat-square)](#security-and-privacy)
+
+<br />
+<br />
+
+<img src="docs/assets/mugil-ide-hero-ui.png" alt="Mugil IDE v0.8.3 — Live Browser IDE, Modern View, Split Diffs, Mid-Turn Secret Pause, and Token Ledger" width="100%" />
+
+<br />
+
+<img src="docs/assets/mugil-ide-hero-features.png" alt="Mugil IDE v0.8.3 — Key Features: Mid-Turn Secret Pause, 40–70% Token Savings, Modern View, Local-First & Hybrid AI, Live Diffs, and Workspace Isolation" width="100%" />
 
 </div>
 
@@ -36,7 +45,7 @@ It is designed for developers who want **cloud-model capability without cloud-on
 - [Compatibility](#compatibility)
 - [Configuration](#configuration)
 - [CLI and MCP](#cli-and-mcp)
-- [What is new in v0.8.2](#what-is-new-in-v082)
+- [What is new in v0.8.3](#what-is-new-in-v083)
 - [FAQ](#faq)
 - [Contributing](#contributing)
 - [License and attributions](#license-and-attributions)
@@ -385,9 +394,9 @@ mugil-ide-mcp
 
 ---
 
-## What is new in v0.8.2
+## What is new in v0.8.3
 
-v0.8.2 is the current release: the **Readable Chat & Attachments** work from v0.8.0, the resumable secret-detection flow from v0.8.1, and a workspace-isolation security fix. Modern View renders like a real Markdown client instead of a terminal transcript, tool calls stay out of the way, and prompts can carry images, PDFs, DOCX files, and plain-text documents.
+v0.8.3 is the current release: **mid-turn resumable secret pauses**, **workspace isolation** (v0.8.2), the **pre-turn secret-detection flow** (v0.8.1), and **Readable Chat & Attachments** (v0.8.0). Modern View renders like a real Markdown client instead of a terminal transcript, tool calls stay out of the way, prompts can carry images, PDFs, DOCX files, and plain-text documents, and secret boundaries never fail abruptly mid-turn.
 
 ### Workspace isolation
 
@@ -397,11 +406,11 @@ v0.8.2 is the current release: the **Readable Chat & Attachments** work from v0.
 - **No stale UI or attachments:** workspace changes clear the transcript, turn chips, tool cards, thinking state, and pending attachment chips. Attachment descriptors are bound to the workspace that uploaded them.
 - **Background digests are scoped:** background compaction summaries are only reused in the workspace that produced them.
 
-### Resumable secret detection
+### Resumable secret detection (pre-turn & mid-turn)
 
-- A secret-bearing prompt routed to a remote provider no longer ends with a hard `SecretLeakError`.
-- The turn pauses and offers **Continue this turn with masked secrets**, **Always allow masked secrets this session**, or **Cancel and switch model**.
-- Continuing sends only `[MUGIL_SECRET_...]` placeholders; real values stay in the local vault. Cancelling sends nothing and returns to the prompt.
+- A secret-bearing prompt — or a secret surfacing **mid-turn** inside tool output or conversation history — routed to a remote provider no longer fails abruptly with a hard `SecretLeakError`.
+- Both pre-turn and mid-turn pauses offer **Continue this turn with masked secrets**, **Always allow masked secrets this session**, or **Cancel and switch model** over WebSocket/Browser IDE and the terminal, and **resume the turn automatically on consent**.
+- Continuing sends only `[MUGIL_SECRET_...]` placeholders; real values stay in the local vault. Cancelling sends nothing, keeps the session usable, and returns to the prompt.
 - One-turn consent restores the default `local-only` policy afterward; the session-wide option opts into masked continuation until it is changed.
 - The duplicate browser confirm dialog is gone, and secrets inside attached document text follow the same flow.
 
@@ -429,11 +438,11 @@ v0.8.2 is the current release: the **Readable Chat & Attachments** work from v0.
 
 ### Quality gate
 
-- **864 tests** across core, CLI, docs, and MCP, including PDF/DOCX extraction fixtures, provider vision-block mappings, cache-bypass coverage, upload/storage tests, workspace cache/session isolation, busy-switch rejection, and stale-attachment rejection.
+- **866 tests** across core, CLI, docs, and MCP, including mid-turn secret-pause continuation and cancellation coverage, PDF/DOCX extraction fixtures, provider vision-block mappings, cache-bypass coverage, upload/storage tests, workspace cache/session isolation, busy-switch rejection, and stale-attachment rejection.
 - Real-browser smoke covers Modern View rendering, responsive layout, tool cards, restored-session table correction, and image/document attachment uploads.
 - `npm run build`, `npm run typecheck`, `npm run lint`, and the secret guard all pass.
 
-See [CHANGELOG.md](CHANGELOG.md) and the [v0.8.2 release](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.2) for the complete list.
+See [CHANGELOG.md](CHANGELOG.md) and the [v0.8.3 release](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.3) for the complete list.
 
 ---
 
