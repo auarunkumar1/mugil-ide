@@ -17,11 +17,11 @@
 <br />
 <br />
 
-<img src="docs/assets/mugil-ide-hero-ui.png" alt="Mugil IDE v0.8.3 — Live Browser IDE, Modern View, Split Diffs, Mid-Turn Secret Pause, and Token Ledger" width="100%" />
+<img src="docs/assets/mugil-ide-hero-ui.png" alt="Mugil IDE — Live Browser IDE, Modern View, Split Diffs, Mid-Turn Secret Pause, and Token Ledger" width="100%" />
 
 <br />
 
-<img src="docs/assets/mugil-ide-hero-features.png" alt="Mugil IDE v0.8.3 — Key Features: Mid-Turn Secret Pause, 40–70% Token Savings, Modern View, Local-First & Hybrid AI, Live Diffs, and Workspace Isolation" width="100%" />
+<img src="docs/assets/mugil-ide-hero-features.png" alt="Mugil IDE — Key Features: Post-Quantum Cryptography, Mid-Turn Secret Pause, 40–70% Token Savings, Modern View, Local-First AI, and Workspace Isolation" width="100%" />
 
 </div>
 
@@ -78,7 +78,7 @@ In short: **a practical AI coding agent for people who care about cost, privacy,
 | **Cloud providers** | OpenCode Go/Zen, OpenRouter, OpenAI, Anthropic, Vercel AI Gateway, Cloudflare Workers AI, Together AI |
 | **Wire protocols** | OpenAI Chat Completions, Anthropic Messages, OpenAI Responses |
 | **Extensibility** | MCP client and server; skills; custom tools |
-| **Security** | Local secret vault, fail-closed egress guard, no telemetry |
+| **Security** | Local secret vault, fail-closed egress guard, post-quantum session crypto (`ML-KEM-768` / `ML-DSA-65` / `SHAKE256`), no telemetry |
 | **Best for** | Cost-sensitive developers, local/offline workflows, browser-first and mobile-adjacent development |
 
 ---
@@ -278,6 +278,7 @@ Protocol selection follows the live model catalog where available: Chat Completi
 
 Mugil IDE is built for local-first use:
 
+- **Post-quantum session authority & IDs.** Session tokens (`pq1_`), workspace tags, and entity IDs (attachments, turns, blobs, debugger breakpoints, and screenshots) use native **ML-KEM-768** (FIPS 203), **ML-DSA-65** (FIPS 204), and **SHAKE256** (FIPS 202) when supported by Node/OpenSSL, with zero-dependency 256-bit CSPRNG + SHAKE256/SHA3-512 fallback on Node 20–23.
 - **No telemetry.** The IDE does not phone home.
 - **In-memory secret vault.** Detected credentials are replaced with `[MUGIL_SECRET_TYPE_N]` tokens. Real values stay in process memory and are never written to session files, cache, logs, or webhooks.
 - **Known-key registry.** Configured provider keys are registered as exact known secrets at startup and on reconfiguration.
