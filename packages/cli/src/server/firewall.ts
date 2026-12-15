@@ -41,7 +41,10 @@ export function isLoopbackAddress(address: string | undefined): boolean {
 
 /** Display name for the app-scoped rule belonging to this executable. */
 export function firewallRuleName(programPath: string = process.execPath): string {
-  const base = path.basename(programPath || 'Mugil IDE').replace(/[^\w .()-]/g, '_') || 'Mugil IDE';
+  // Parse both Windows and POSIX separators so the display name is identical
+  // when the helper is exercised from Windows or from Linux/macOS tests.
+  const normalized = (programPath || 'Mugil IDE').replace(/\\/g, '/');
+  const base = path.posix.basename(normalized).replace(/[^\w .()-]/g, '_') || 'Mugil IDE';
   return `Mugil IDE LAN (${base})`;
 }
 
