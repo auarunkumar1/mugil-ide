@@ -18,11 +18,11 @@
 <br />
 <br />
 
-<img src="docs/assets/mugil-ide-hero-ui.png" alt="Mugil IDE v0.9.0 Coder + Critic orchestrator: one shared transcript with role-coloured User, Coder and Critic blocks, a prominent waiting-for-decision activity bar, and bounded review-cycle controls" width="100%" />
+<img src="docs/assets/mugil-ide-hero-ui.png" alt="Mugil IDE v0.9.1 Coder + Critic orchestrator: one shared transcript with role-coloured User, Coder and Critic blocks, a prominent waiting-for-decision activity bar, and bounded review-cycle controls" width="100%" />
 
 <br />
 
-<img src="docs/assets/mugil-ide-hero-features.png" alt="Mugil IDE v0.9.0 key features: Coder + Critic orchestrator, single-pane visible agent, four CRT colourways, honest model pricing, token-efficient harness, and private portable binaries for Windows, Linux and macOS" width="100%" />
+<img src="docs/assets/mugil-ide-hero-features.png" alt="Mugil IDE v0.9.1 key features: Coder + Critic orchestrator, single-pane visible agent, four CRT colourways, honest model pricing, token-efficient harness, and private portable binaries for Windows, Linux and macOS" width="100%" />
 
 </div>
 
@@ -50,7 +50,7 @@ Mugil is built for **cloud-model capability without cloud-only assumptions**. Ru
 - [Compatibility](#compatibility)
 - [Configuration](#configuration)
 - [CLI and MCP](#cli-and-mcp)
-- [What is new in v0.9.0](#what-is-new-in-v090)
+- [What is new in v0.9.1](#what-is-new-in-v091)
 - [FAQ](#faq)
 - [Contributing](#contributing)
 - [License and attributions](#license-and-attributions)
@@ -417,9 +417,11 @@ mugil-ide-mcp
 
 ---
 
-## What is new in v0.9.0
+## What is new in v0.9.1
 
-v0.9.0 adds **Coder + Critic**, a single-transcript pair workflow with bounded reviews, theme-aware role colours, CRT colourways, a prominent agent activity bar, accurate pricing provenance, truthful model self-identification, clipboard image handling, and Windows firewall permission guidance.
+**v0.9.1 is the current patch release.** It makes OpenCode provider names API-sourced: the workspace-scoped Console models API returns the actual provider display name, which now flows into model pickers, Coder + Critic selectors, model cards, and Accounts & Keys instead of fixed “OpenCode Go” / “OpenCode Zen” labels. Fixed names remain offline fallbacks only. Standalone binaries built from this tag report `0.9.1`.
+
+v0.9.1 also includes the full v0.9.0 feature set: **Coder + Critic**, a single-transcript pair workflow with bounded reviews, theme-aware role colours, CRT colourways, a prominent agent activity bar, accurate pricing provenance, truthful model self-identification, clipboard image handling, and Windows firewall permission guidance.
 
 ### Coder + Critic in one conversation
 
@@ -494,7 +496,7 @@ Stream Session checks whether the server is LAN-bound and reports the active Win
 - Real-browser smoke covers Modern View rendering, responsive layout, tool cards, restored-session table correction, and image/document attachment uploads.
 - `npm run build`, `npm run typecheck`, `npm run lint`, and the secret guard all pass.
 
-See [CHANGELOG.md](CHANGELOG.md) and the [v0.9.0 release](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.9.0) for the complete list.
+See [CHANGELOG.md](CHANGELOG.md) and the [v0.9.1 release](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.9.1) for the complete list.
 
 ---
 

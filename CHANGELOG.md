@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-15
+
+### Fixed
+
+- **API-sourced provider names:** OpenCode provider display names are now read from the authenticated workspace Console models API (`GET https://opencode.ai/console/api/v1/models`, `provider.name`) and carried through model pickers, Coder + Critic selectors, the model browser, and Accounts & Keys. The UI treats the API-provided `providerLabel` as authoritative instead of overwriting it with fixed “OpenCode Go” / “OpenCode Zen” labels. Hardcoded names remain fallback-only when the Console API is unavailable or returns no name.
+- **Release and test alignment:** provider-name merge coverage added; Bun-compiled binaries for v0.9.1 include the fix and report version `0.9.1`.
+
 ## [0.9.0] - 2026-12-15
 
 ### Added
@@ -20,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Model and pricing metadata:** provider model normalization now carries explicit pricing provenance (`provider_api`, `catalog`, `local`, `unknown`), observation time, developer, and image capability. OpenRouter pricing is converted from per-token decimal strings without inventing cache rates; missing prices remain unknown and are never displayed as `$0`. Direct-provider listings without pricing use exact reviewed-catalog entries only. Cloud catalogues are probed and listed only for providers whose API key is configured, `/api/models?refresh=1` bypasses the cache, and the picker has a refresh control and provenance detail. OpenCode provider display names are read from the workspace-scoped Console models API (`provider.name`) and carried into model pickers, role selectors, and Accounts & Keys labels; fixed plan labels are used only when that API is unavailable.
+- **Model and pricing metadata:** provider model normalization now carries explicit pricing provenance (`provider_api`, `catalog`, `local`, `unknown`), observation time, developer, and image capability. OpenRouter pricing is converted from per-token decimal strings without inventing cache rates; missing prices remain unknown and are never displayed as `$0`. Direct-provider listings without pricing use exact reviewed-catalog entries only. Cloud catalogues are probed and listed only for providers whose API key is configured, `/api/models?refresh=1` bypasses the cache, and the picker has a refresh control and provenance detail.
 - **Model self-identification:** every agent turn, including subagents and Coder/Critic roles, receives a runtime identity block naming the active model, serving provider, verified developer if known, and role. The previous blanket claim that the model is not developed by Anthropic/OpenAI/Google was removed; unknown developers are described honestly.
 - **Cost tracking:** unknown cloud pricing is excluded from the estimated spend and counted in the status text instead of being shown as a zero-cost turn; provider-published cache-read rates are used when present and otherwise cached input is billed conservatively at the input rate.
 - **License and release packaging:** `THIRD-PARTY-NOTICES.md` is generated from the production dependency tree plus Bun’s runtime license, checked in CI, and shipped with the archives, Debian package, and GitHub release alongside `LICENSE` and `ATTRIBUTIONS.md`. README hero images and product copy highlight the Coder + Critic orchestrator and v0.9.0 features.
@@ -868,3 +875,5 @@ a browser-based autonomous AI IDE (there is no TUI / terminal CLI).
 [0.8.3]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.3
 
 [0.9.0]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.9.0
+
+[0.9.1]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.9.1
