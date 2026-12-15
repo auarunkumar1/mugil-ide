@@ -30,17 +30,18 @@ function normalizeLicense(value) {
 }
 
 function findLicenseText(dir) {
-  const candidates = [
-    'LICENSE',
-    'LICENSE.md',
-    'LICENSE.txt',
-    'License',
-    'license',
-    'COPYING',
-    'COPYING.md',
-    'LICENCE',
-  ];
-  for (const name of candidates) {
+  // Match license file names case-insensitively ourselves. Windows would find
+  // `license.md` when asked for `LICENSE.md`; Linux is case-sensitive.
+  let names = [];
+  try {
+    names = fs
+      .readdirSync(dir)
+      .filter((name) => /^(licen[cs]e|copying)([._-].*)?$/i.test(name))
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  } catch {
+    return '';
+  }
+  for (const name of names) {
     const file = path.join(dir, name);
     try {
       if (fs.statSync(file).isFile()) {
@@ -48,7 +49,7 @@ function findLicenseText(dir) {
         if (text) return text;
       }
     } catch {
-      // try the next conventional file name
+      // try the next matching file
     }
   }
   return '';
