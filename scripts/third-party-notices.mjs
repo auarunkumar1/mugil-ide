@@ -54,6 +54,14 @@ function findLicenseText(dir) {
   return '';
 }
 
+// Optional dependencies are platform-specific and are present in node_modules
+// only on matching runners. Use vendored notices for optional packages we ship
+// on every platform, and skip per-platform binaries so this file is identical
+// on Windows, macOS, and Linux CI checkouts.
+const STATIC_LICENSES = new Map([
+  ['node-pty', path.join(root, 'docs', 'third-party', 'node-pty-LICENSE')],
+]);
+
 const seen = new Set();
 const packages = [];
 for (const [key, meta] of Object.entries(lock.packages || {})) {
@@ -62,12 +70,24 @@ for (const [key, meta] of Object.entries(lock.packages || {})) {
   const id = `${name}@${meta.version}`;
   if (seen.has(id)) continue;
   seen.add(id);
-  const dir = path.join(root, key);
+  const optional = Boolean(meta.optional);
+  const staticLicense = STATIC_LICENSES.get(name);
+  let text = '';
+  if (staticLicense) {
+    try {
+      text = fs.readFileSync(staticLicense, 'utf8').replace(/\r\n/g, '\n').trim();
+    } catch {
+      text = '';
+    }
+  } else if (!optional) {
+    text = findLicenseText(path.join(root, key));
+  }
   packages.push({
     name,
     version: meta.version,
     license: normalizeLicense(meta.license),
-    text: findLicenseText(dir),
+    optional,
+    text,
   });
 }
 packages.sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
