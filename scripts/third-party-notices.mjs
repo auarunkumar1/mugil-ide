@@ -90,7 +90,10 @@ for (const [key, meta] of Object.entries(lock.packages || {})) {
     text,
   });
 }
-packages.sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
+// Code-point ordering is locale-independent: localeCompare can order scoped
+// packages differently on Windows vs the Linux CI runner.
+const byCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+packages.sort((a, b) => byCodePoint(a.name, b.name) || byCodePoint(a.version, b.version));
 
 let bunLicense = '';
 try {
@@ -162,7 +165,14 @@ const output = lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
 if (process.argv.includes('--check')) {
   const existing = fs.existsSync(outFile) ? fs.readFileSync(outFile, 'utf8') : '';
   if (existing !== output) {
+    const e = existing.split('\n');
+    const g = output.split('\n');
+    let i = 0;
+    while (i < e.length && i < g.length && e[i] === g[i]) i += 1;
     console.error('THIRD-PARTY-NOTICES.md is stale. Run: npm run notices');
+    console.error(`First difference at line ${i + 1} of ${e.length}/${g.length}:`);
+    console.error(`  existing:  ${JSON.stringify(e[i] ?? '<EOF>')}`);
+    console.error(`  generated: ${JSON.stringify(g[i] ?? '<EOF>')}`);
     process.exit(1);
   }
   console.log(`✓ THIRD-PARTY-NOTICES.md is current (${packages.length} packages + Bun runtime)`);
