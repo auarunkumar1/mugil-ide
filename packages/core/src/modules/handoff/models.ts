@@ -4,8 +4,69 @@ import { OPENCODE_USER_AGENT, opencodeBaseUrls, resolveOpenCodePlan } from './op
 import {
   modelSupportsThinking,
   modelSupportsTools,
+  DEFAULT_OPENAI_MODELS,
+  DEFAULT_ANTHROPIC_MODELS,
   type CompletionProvider,
 } from '../../config.js';
+import {
+  inferModelDeveloper,
+  localModelPricing,
+  makeModelPricing,
+  modelSupportsImagesByFamily,
+  parseRate,
+  providerDisplayName,
+  withModelMetadata,
+} from './modelMetadata.js';
+
+const CATALOG_VERSION = 'builtin-2026-12';
+
+/** Exact-id lookup only: never borrow a catalog price for a different model. */
+export function catalogPricingFor(
+  provider: string,
+  modelId: string,
+): ReturnType<typeof makeModelPricing> | undefined {
+  const defaults =
+    provider === 'openai'
+      ? DEFAULT_OPENAI_MODELS
+      : provider === 'anthropic'
+        ? DEFAULT_ANTHROPIC_MODELS
+        : [];
+  const exact = defaults.find((m) => m.id === modelId);
+  if (!exact) return undefined;
+  return makeModelPricing({
+    input: exact.costPerMTokIn,
+    output: exact.costPerMTokOut,
+    cacheRead: exact.costPerMTokCacheRead,
+    cacheWrite: exact.costPerMTokCacheWrite,
+    source: 'catalog',
+    catalogVersion: CATALOG_VERSION,
+    observedAt: new Date().toISOString(),
+    note: 'Reviewed built-in catalog; verify with the provider before large runs.',
+  });
+}
+
+function pricedModel(
+  spec: Omit<ModelSpec, 'costPerMTokIn' | 'costPerMTokOut'> & {
+    costPerMTokIn?: number;
+    costPerMTokOut?: number;
+  },
+  provider: string,
+  pricing: ReturnType<typeof makeModelPricing>,
+  options: { isLocal?: boolean; providerLabel?: string } = {},
+): ModelSpec {
+  return withModelMetadata(
+    {
+      ...spec,
+      costPerMTokIn: pricing.input ?? 0,
+      costPerMTokOut: pricing.output ?? 0,
+      ...(pricing.cacheRead !== undefined ? { costPerMTokCacheRead: pricing.cacheRead } : {}),
+      ...(pricing.cacheWrite !== undefined ? { costPerMTokCacheWrite: pricing.cacheWrite } : {}),
+      pricing,
+    },
+    provider,
+    { ...options, providerLabel: options.providerLabel ?? providerDisplayName(provider) },
+  );
+}
 
 export interface FetchModelsOptions {
   provider: CompletionProvider;
@@ -16,6 +77,8 @@ export interface FetchModelsOptions {
   timeoutMs?: number;
   /** Cache duration in milliseconds (defaults to MUGIL_IDE_MODELS_CACHE_TTL or 60,000ms). */
   cacheTtlMs?: number;
+  /** Bypass the in-memory list cache (manual refresh from the model picker). */
+  refresh?: boolean;
 }
 
 /** In-memory cache of fetched models per provider+endpoint to avoid slow redundant network probes. */
@@ -65,7 +128,7 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
     (envTtl !== undefined && !isNaN(envTtl) ? envTtl : DEFAULT_MODELS_CACHE_TTL_MS);
   const cacheKey = `${provider}:${baseUrl || 'default'}:${options.accountId || ''}:${apiKey ? 'auth' : 'noauth'}`;
   const cached = modelsCache.get(cacheKey);
-  if (cached && Date.now() - cached.timestamp < effectiveTtl) {
+  if (!options.refresh && cached && Date.now() - cached.timestamp < effectiveTtl) {
     return cached.models;
   }
 
@@ -93,43 +156,56 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
               is_moderated?: boolean;
             };
             supported_parameters?: string[];
+            architecture?: { input_modalities?: string[] };
           }>;
         };
         if (json.data && Array.isArray(json.data) && json.data.length > 0) {
+          const observedAt = new Date().toISOString();
           const list: ModelSpec[] = json.data.map((m) => {
-            const costIn = m.pricing?.prompt ? Number(m.pricing.prompt) * 1_000_000 : 0;
-            const costOut = m.pricing?.completion ? Number(m.pricing.completion) * 1_000_000 : 0;
-            const cacheIn = m.pricing?.input_cache_read
-              ? Number(m.pricing.input_cache_read) * 1_000_000
-              : undefined;
-            const cacheWrite = m.pricing?.input_cache_write
-              ? Number(m.pricing.input_cache_write) * 1_000_000
-              : undefined;
+            // OpenRouter prices are USD per token in decimal strings. Missing
+            // price fields mean unknown, not free; no cache rate is invented.
+            const costIn = parseRate(m.pricing?.prompt, 1_000_000);
+            const costOut = parseRate(m.pricing?.completion, 1_000_000);
+            const cacheIn = parseRate(m.pricing?.input_cache_read, 1_000_000);
+            const cacheWrite = parseRate(m.pricing?.input_cache_write, 1_000_000);
+            const hasPrice = costIn !== undefined || costOut !== undefined;
+            const pricing = makeModelPricing({
+              input: costIn,
+              output: costOut,
+              cacheRead: cacheIn,
+              cacheWrite,
+              source: hasPrice ? 'provider_api' : 'unknown',
+              observedAt: hasPrice ? observedAt : undefined,
+              note: hasPrice ? undefined : 'OpenRouter did not return pricing for this model.',
+            });
+            const outRate = costOut ?? 0;
             const tier: ModelSpec['tier'] =
-              costOut > 5 ? 'smart' : costOut > 0.5 ? 'standard' : 'cheap';
-            const costPerMTokCacheRead =
-              cacheIn !== undefined && !isNaN(cacheIn) ? cacheIn : costIn > 0 ? costIn * 0.1 : 0;
-            const costPerMTokCacheWrite =
-              cacheWrite !== undefined && !isNaN(cacheWrite) ? cacheWrite : undefined;
+              outRate > 5 ? 'smart' : outRate > 0.5 ? 'standard' : 'cheap';
             const hasReasoning =
               Array.isArray(m.supported_parameters) &&
               (m.supported_parameters.includes('reasoning') ||
                 m.supported_parameters.includes('include_reasoning'));
-            return {
-              id: m.id,
-              name: m.name,
-              tier,
-              costPerMTokIn: isNaN(costIn) ? 0 : costIn,
-              costPerMTokOut: isNaN(costOut) ? 0 : costOut,
-              costPerMTokCacheRead,
-              costPerMTokCacheWrite,
-              contextWindow: m.context_length || 128000,
-              maxOutputTokens: m.top_provider?.max_completion_tokens,
-              supportsThinking: hasReasoning || modelSupportsThinking(m.id),
-              supportsTools: Array.isArray(m.supported_parameters)
-                ? m.supported_parameters.includes('tools')
-                : modelSupportsTools(m.id),
-            };
+            const modalities = m.architecture?.input_modalities;
+            return pricedModel(
+              {
+                id: m.id,
+                name: m.name,
+                tier,
+                contextWindow: m.context_length || 128000,
+                maxOutputTokens: m.top_provider?.max_completion_tokens,
+                supportsThinking: hasReasoning || modelSupportsThinking(m.id),
+                supportsTools: Array.isArray(m.supported_parameters)
+                  ? m.supported_parameters.includes('tools')
+                  : modelSupportsTools(m.id),
+                supportsImages: Array.isArray(modalities)
+                  ? modalities.includes('image')
+                  : modelSupportsImagesByFamily(m.id),
+                developer: inferModelDeveloper(m.id),
+              },
+              'openrouter',
+              pricing,
+              { providerLabel: 'OpenRouter' },
+            );
           });
           modelsCache.set(cacheKey, { models: list, timestamp: Date.now() });
           return list;
@@ -196,18 +272,25 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
             .map((m) => {
               const ctx = m.limit?.context || m.context_length || 128000;
               const maxOutput = m.limit?.output;
-              const costIn = m.cost?.text?.input?.price ?? 0;
-              const costOut = m.cost?.text?.output?.price ?? 0;
-              const cacheIn = m.cost?.text?.input?.cache?.read;
-              const cacheWrite = m.cost?.text?.input?.cache?.write;
-              const costPerMTokCacheRead =
-                cacheIn !== undefined ? cacheIn : costIn > 0 ? costIn * 0.1 : 0;
-              const costPerMTokCacheWrite =
-                cacheWrite !== undefined ? cacheWrite : undefined;
-              const tier: ModelSpec['tier'] = m.cost
-                ? costOut > 5
+              const costIn = parseRate(m.cost?.text?.input?.price);
+              const costOut = parseRate(m.cost?.text?.output?.price);
+              const cacheIn = parseRate(m.cost?.text?.input?.cache?.read);
+              const cacheWrite = parseRate(m.cost?.text?.input?.cache?.write);
+              const hasPrice = costIn !== undefined || costOut !== undefined;
+              const pricing = makeModelPricing({
+                input: costIn,
+                output: costOut,
+                cacheRead: cacheIn,
+                cacheWrite,
+                source: hasPrice ? 'provider_api' : 'unknown',
+                observedAt: hasPrice ? new Date().toISOString() : undefined,
+                note: hasPrice ? undefined : 'OpenCode did not return pricing for this model.',
+              });
+              const outRate = costOut ?? 0;
+              const tier: ModelSpec['tier'] = hasPrice
+                ? outRate > 5
                   ? 'smart'
-                  : costOut > 0.5
+                  : outRate > 0.5
                     ? 'standard'
                     : 'cheap'
                 : 'standard';
@@ -232,29 +315,29 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
                 }
               }
 
-              return {
-                id: m.id,
-                name: m.name,
-                tier,
-                costPerMTokIn: costIn,
-                costPerMTokOut: costOut,
-                costPerMTokCacheRead,
-                costPerMTokCacheWrite,
-                contextWindow: ctx,
-                maxOutputTokens: maxOutput,
-                protocol,
-                supportsThinking:
-                  m.capabilities?.reasoning?.supported !== undefined
-                    ? m.capabilities.reasoning.supported
-                    : modelSupportsThinking(m.id),
-                supportsTools:
-                  m.capabilities?.tools?.supported !== undefined
-                    ? m.capabilities.tools.supported
-                    : modelSupportsTools(m.id),
-                provider: 'opencode',
-                providerLabel,
-                isGo,
-              };
+              return pricedModel(
+                {
+                  id: m.id,
+                  name: m.name,
+                  tier,
+                  contextWindow: ctx,
+                  maxOutputTokens: maxOutput,
+                  protocol,
+                  supportsThinking:
+                    m.capabilities?.reasoning?.supported !== undefined
+                      ? m.capabilities.reasoning.supported
+                      : modelSupportsThinking(m.id),
+                  supportsTools:
+                    m.capabilities?.tools?.supported !== undefined
+                      ? m.capabilities.tools.supported
+                      : modelSupportsTools(m.id),
+                  developer: inferModelDeveloper(m.id),
+                  isGo,
+                },
+                'opencode',
+                pricing,
+                { providerLabel },
+              );
             });
           if (isGo) {
             const GO_ORDER: Record<string, number> = {
@@ -295,15 +378,21 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
           if (res.ok) {
             const json = (await res.json()) as { data?: Array<{ id: string }> };
             if (json.data && Array.isArray(json.data) && json.data.length > 0) {
-              const list: ModelSpec[] = json.data.map((m) => ({
-                id: m.id,
-                tier: 'standard',
-                costPerMTokIn: 0,
-                costPerMTokOut: 0,
-                contextWindow: 128000,
-                supportsThinking: modelSupportsThinking(m.id),
-                supportsTools: modelSupportsTools(m.id),
-              }));
+              const list: ModelSpec[] = json.data.map((m) =>
+                pricedModel(
+                  {
+                    id: m.id,
+                    tier: 'standard',
+                    contextWindow: 128000,
+                    supportsThinking: modelSupportsThinking(m.id),
+                    supportsTools: modelSupportsTools(m.id),
+                    developer: inferModelDeveloper(m.id),
+                  },
+                  'ollama',
+                  localModelPricing(),
+                  { isLocal: true, providerLabel: 'Ollama (Local)' },
+                ),
+              );
               modelsCache.set(cacheKey, { models: list, timestamp: Date.now() });
               return list;
             }
@@ -326,15 +415,21 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
               const list: ModelSpec[] = json.models
                 .map((m) => m.name || m.model || m.id)
                 .filter((name): name is string => Boolean(name && typeof name === 'string'))
-                .map((name) => ({
-                  id: name,
-                  tier: 'standard',
-                  costPerMTokIn: 0,
-                  costPerMTokOut: 0,
-                  contextWindow: 128000,
-                  supportsThinking: modelSupportsThinking(name),
-                  supportsTools: modelSupportsTools(name),
-                }));
+                .map((name) =>
+                  pricedModel(
+                    {
+                      id: name,
+                      tier: 'standard',
+                      contextWindow: 128000,
+                      supportsThinking: modelSupportsThinking(name),
+                      supportsTools: modelSupportsTools(name),
+                      developer: inferModelDeveloper(name),
+                    },
+                    'ollama',
+                    localModelPricing(),
+                    { isLocal: true, providerLabel: 'Ollama (Local)' },
+                  ),
+                );
               if (list.length > 0) {
                 modelsCache.set(cacheKey, { models: list, timestamp: Date.now() });
                 return list;
@@ -367,20 +462,35 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
       if (res.ok) {
         const json = (await res.json()) as { data?: Array<{ id: string }> };
         if (json.data && Array.isArray(json.data) && json.data.length > 0) {
-          const list: ModelSpec[] = json.data.map((m) => ({
-            id: m.id,
-            tier:
-              m.id.includes('mini') || m.id.includes('small')
-                ? 'cheap'
-                : m.id.includes('o1') || m.id.includes('o3') || m.id.includes('r1')
-                  ? 'smart'
-                  : 'standard',
-            costPerMTokIn: 0,
-            costPerMTokOut: 0,
-            contextWindow: 128000,
-            supportsThinking: modelSupportsThinking(m.id),
-            supportsTools: modelSupportsTools(m.id),
-          }));
+          const isLocalProvider = ['lmstudio', 'local', 'llamacpp'].includes(provider);
+          const list: ModelSpec[] = json.data.map((m) => {
+            const pricing = isLocalProvider
+              ? localModelPricing()
+              : (catalogPricingFor(provider, m.id) ??
+                makeModelPricing({
+                  source: 'unknown',
+                  note: `${providerDisplayName(provider)} /models does not include pricing and this model has no reviewed catalog entry.`,
+                }));
+            return pricedModel(
+              {
+                id: m.id,
+                tier:
+                  m.id.includes('mini') || m.id.includes('small')
+                    ? 'cheap'
+                    : m.id.includes('o1') || m.id.includes('o3') || m.id.includes('r1')
+                      ? 'smart'
+                      : 'standard',
+                contextWindow: 128000,
+                supportsThinking: modelSupportsThinking(m.id),
+                supportsTools: modelSupportsTools(m.id),
+                supportsImages: modelSupportsImagesByFamily(m.id),
+                developer: inferModelDeveloper(m.id),
+              },
+              provider,
+              pricing,
+              { isLocal: isLocalProvider },
+            );
+          });
           modelsCache.set(cacheKey, { models: list, timestamp: Date.now() });
           return list;
         }
@@ -402,15 +512,29 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
             data?: Array<{ id: string; display_name?: string }>;
           };
           if (json.data && Array.isArray(json.data) && json.data.length > 0) {
-            const list: ModelSpec[] = json.data.map((m) => ({
-              id: m.id,
-              tier: m.id.includes('haiku') ? 'cheap' : 'smart',
-              costPerMTokIn: m.id.includes('haiku') ? 0.8 : 3,
-              costPerMTokOut: m.id.includes('haiku') ? 4 : 15,
-              contextWindow: 200000,
-              supportsThinking: modelSupportsThinking(m.id),
-              supportsTools: modelSupportsTools(m.id),
-            }));
+            const list: ModelSpec[] = json.data.map((m) => {
+              const pricing =
+                catalogPricingFor('anthropic', m.id) ??
+                makeModelPricing({
+                  source: 'unknown',
+                  note: 'Anthropic /v1/models does not include pricing; no reviewed catalog entry matches this exact id.',
+                });
+              return pricedModel(
+                {
+                  id: m.id,
+                  name: m.display_name,
+                  tier: m.id.includes('haiku') ? 'cheap' : 'smart',
+                  contextWindow: 200000,
+                  supportsThinking: modelSupportsThinking(m.id),
+                  supportsTools: modelSupportsTools(m.id),
+                  supportsImages: true,
+                  developer: 'Anthropic',
+                },
+                'anthropic',
+                pricing,
+                { providerLabel: 'Anthropic' },
+              );
+            });
             modelsCache.set(cacheKey, { models: list, timestamp: Date.now() });
             return list;
           }
@@ -439,32 +563,42 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
               }>;
             };
             if (json.data && Array.isArray(json.data) && json.data.length > 0) {
-              // The catalog prices per token — convert to per-MTok.
-              const perMTok = (v?: string): number => {
-                const n = Number(v);
-                return Number.isFinite(n) && n > 0 ? n * 1_000_000 : 0;
-              };
+              // The catalog prices per token in decimal strings — convert to per-MTok.
               const list: ModelSpec[] = json.data.map((m) => {
                 const id = m.id.toLowerCase();
-                return {
-                  id: m.id,
-                  tier:
-                    id.includes('mini') ||
-                    id.includes('small') ||
-                    id.includes('flash') ||
-                    id.includes('haiku')
-                      ? 'cheap'
-                      : id.includes('r1') || id.includes('thinking')
-                        ? 'smart'
-                        : 'standard',
-                  costPerMTokIn: perMTok(m.pricing?.input),
-                  costPerMTokOut: perMTok(m.pricing?.output),
-                  contextWindow: m.context_window ?? 128000,
-                  supportsThinking:
-                    modelSupportsThinking(m.id) ||
-                    (m.supported_parameters ?? []).includes('reasoning'),
-                  supportsTools: modelSupportsTools(m.id),
-                };
+                const input = parseRate(m.pricing?.input, 1_000_000);
+                const output = parseRate(m.pricing?.output, 1_000_000);
+                const hasPrice = input !== undefined || output !== undefined;
+                return pricedModel(
+                  {
+                    id: m.id,
+                    tier:
+                      id.includes('mini') ||
+                      id.includes('small') ||
+                      id.includes('flash') ||
+                      id.includes('haiku')
+                        ? 'cheap'
+                        : id.includes('r1') || id.includes('thinking')
+                          ? 'smart'
+                          : 'standard',
+                    contextWindow: m.context_window ?? 128000,
+                    supportsThinking:
+                      modelSupportsThinking(m.id) ||
+                      (m.supported_parameters ?? []).includes('reasoning'),
+                    supportsTools: modelSupportsTools(m.id),
+                    supportsImages: modelSupportsImagesByFamily(m.id),
+                    developer: inferModelDeveloper(m.id),
+                  },
+                  'vercel',
+                  makeModelPricing({
+                    input,
+                    output,
+                    source: hasPrice ? 'provider_api' : 'unknown',
+                    observedAt: hasPrice ? new Date().toISOString() : undefined,
+                    note: hasPrice ? undefined : 'Vercel AI Gateway did not return pricing for this model.',
+                  }),
+                  { providerLabel: 'Vercel AI Gateway' },
+                );
               });
               modelsCache.set(cacheKey, { models: list, timestamp: Date.now() });
               return list;
@@ -489,15 +623,25 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
           if (res.ok) {
             const json = (await res.json()) as { result?: Array<{ id: string; name?: string }> };
             if (json.result && Array.isArray(json.result) && json.result.length > 0) {
-              const list: ModelSpec[] = json.result.map((m) => ({
-                id: m.id,
-                tier: 'standard',
-                costPerMTokIn: 0,
-                costPerMTokOut: 0,
-                contextWindow: 128000,
-                supportsThinking: modelSupportsThinking(m.id),
-                supportsTools: modelSupportsTools(m.id),
-              }));
+              const list: ModelSpec[] = json.result.map((m) =>
+                pricedModel(
+                  {
+                    id: m.id,
+                    name: m.name,
+                    tier: 'standard',
+                    contextWindow: 128000,
+                    supportsThinking: modelSupportsThinking(m.id),
+                    supportsTools: modelSupportsTools(m.id),
+                    developer: inferModelDeveloper(m.id),
+                  },
+                  'cloudflare',
+                  makeModelPricing({
+                    source: 'unknown',
+                    note: 'Cloudflare Workers AI /models/search does not include pricing.',
+                  }),
+                  { providerLabel: 'Cloudflare Workers AI' },
+                ),
+              );
               modelsCache.set(cacheKey, { models: list, timestamp: Date.now() });
               return list;
             }
@@ -522,20 +666,30 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
               data?: Array<{ id: string; display_name?: string }>;
             };
             if (json.data && Array.isArray(json.data) && json.data.length > 0) {
-              const list: ModelSpec[] = json.data.map((m) => ({
-                id: m.id,
-                tier:
-                  m.id.includes('turbo') || m.id.includes('small')
-                    ? 'cheap'
-                    : m.id.includes('r1') || m.id.includes('qwq')
-                      ? 'smart'
-                      : 'standard',
-                costPerMTokIn: 0,
-                costPerMTokOut: 0,
-                contextWindow: 128000,
-                supportsThinking: modelSupportsThinking(m.id),
-                supportsTools: modelSupportsTools(m.id),
-              }));
+              const list: ModelSpec[] = json.data.map((m) =>
+                pricedModel(
+                  {
+                    id: m.id,
+                    name: m.display_name,
+                    tier:
+                      m.id.includes('turbo') || m.id.includes('small')
+                        ? 'cheap'
+                        : m.id.includes('r1') || m.id.includes('qwq')
+                          ? 'smart'
+                          : 'standard',
+                    contextWindow: 128000,
+                    supportsThinking: modelSupportsThinking(m.id),
+                    supportsTools: modelSupportsTools(m.id),
+                    developer: inferModelDeveloper(m.id),
+                  },
+                  'together',
+                  makeModelPricing({
+                    source: 'unknown',
+                    note: 'Together AI /models does not include pricing.',
+                  }),
+                  { providerLabel: 'Together AI' },
+                ),
+              );
               modelsCache.set(cacheKey, { models: list, timestamp: Date.now() });
               return list;
             }

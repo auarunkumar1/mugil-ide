@@ -42,6 +42,9 @@ jobs:
       - name: Lint
         timeout-minutes: 5
         run: npm run lint
+      - name: Verify third-party license notices
+        timeout-minutes: 2
+        run: npm run notices:check
       - name: Unit tests
         # jest --runInBand. `timeout` is a second line of defence: it kills the
         # process group and fails the step, so a hung handle cannot swallow the

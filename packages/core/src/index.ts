@@ -473,6 +473,18 @@ export {
   clearSubscriptionCache,
 } from './modules/handoff/models.js';
 export type { FetchModelsOptions } from './modules/handoff/models.js';
+export {
+  providerDisplayName,
+  inferModelDeveloper,
+  modelSupportsImagesByFamily,
+  parseRate,
+  makeModelPricing,
+  localModelPricing,
+  legacyPricing,
+  withModelMetadata,
+  buildRuntimeIdentityPrompt,
+  type RuntimeIdentityInput,
+} from './modules/handoff/modelMetadata.js';
 export { resolveFileContext, type ResolveContextResult } from './contextResolver.js';
 export type { AppConfig, CompletionProvider } from './config.js';
 export type {
@@ -482,6 +494,8 @@ export type {
   ToolDefinition,
   ToolCall,
   ModelSpec,
+  ModelPricing,
+  ModelPricingSource,
   ModelTier,
   ThinkingLevel,
   CompletionResult,

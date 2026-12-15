@@ -1,6 +1,6 @@
 {
   "name": "mugil-ide",
-  "version": "0.8.3",
+  "version": "0.9.0",
   "private": true,
   "description": "Open-source, token-efficient AI coding agent and local-first browser IDE with llama.cpp, Ollama, LM Studio, MCP, and local-only secrets.",
   "license": "MIT",
@@ -24,6 +24,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "notices": "node scripts/third-party-notices.mjs",
+    "notices:check": "node scripts/third-party-notices.mjs --check",
     "update:check": "node packages/cli/dist/index.js update --check",
     "update:watch": "node packages/cli/dist/index.js update --watch",
     "smoke:question-picker": "npm run smoke:question-picker -w mugil-ide",

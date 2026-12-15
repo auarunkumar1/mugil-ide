@@ -31,6 +31,10 @@ jobs:
           npm ci
           npm run build
 
+      - name: Verify third-party license notices
+        timeout-minutes: 2
+        run: npm run notices:check
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
@@ -86,11 +90,12 @@ jobs:
         timeout-minutes: 5
         run: |
           set -euo pipefail
+          cp LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md releases/
           cd releases
-          tar -czvf mugil-ide-linux-x64.tar.gz mugil-ide-linux-x64
-          tar -czvf mugil-ide-linux-arm64.tar.gz mugil-ide-linux-arm64
-          tar -czvf mugil-ide-darwin-arm64.tar.gz mugil-ide-darwin-arm64
-          tar -czvf mugil-ide-darwin-x64.tar.gz mugil-ide-darwin-x64
+          tar -czvf mugil-ide-linux-x64.tar.gz mugil-ide-linux-x64 LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md
+          tar -czvf mugil-ide-linux-arm64.tar.gz mugil-ide-linux-arm64 LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md
+          tar -czvf mugil-ide-darwin-arm64.tar.gz mugil-ide-darwin-arm64 LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md
+          tar -czvf mugil-ide-darwin-x64.tar.gz mugil-ide-darwin-x64 LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md
           cd ..
 
       - name: Install nFPM
@@ -122,6 +127,18 @@ jobs:
               dst: /usr/local/bin/mugil-ide
               file_info:
                 mode: 0755
+            - src: ./LICENSE
+              dst: /usr/share/doc/mugil-ide/copyright
+              file_info:
+                mode: 0644
+            - src: ./ATTRIBUTIONS.md
+              dst: /usr/share/doc/mugil-ide/ATTRIBUTIONS.md
+              file_info:
+                mode: 0644
+            - src: ./THIRD-PARTY-NOTICES.md
+              dst: /usr/share/doc/mugil-ide/THIRD-PARTY-NOTICES.md
+              file_info:
+                mode: 0644
           EOF
           nfpm package --packager deb --target releases/mugil-ide-linux-amd64.deb
 
@@ -164,6 +181,9 @@ jobs:
             releases/mugil-ide-darwin-arm64.tar.gz
             releases/mugil-ide-darwin-x64.tar.gz
             releases/SHA256SUMS.txt
+            releases/LICENSE
+            releases/ATTRIBUTIONS.md
+            releases/THIRD-PARTY-NOTICES.md
           # A missing asset is a broken release, not a warning.
           fail_on_unmatched_files: true
           body_path: release-notes.md

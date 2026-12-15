@@ -19,6 +19,9 @@ import type {
 } from '@mugil-ide/core';
 import {
   fetchProviderModels,
+  buildRuntimeIdentityPrompt,
+  inferModelDeveloper,
+  providerDisplayName,
   undoLast,
   buildCodeGraph,
   queryCodeGraph,
@@ -101,7 +104,53 @@ export interface ReplIO {
   /** Live screenshot/state from the agent's browser session, for the Browser pane. */
   onBrowserFrame?: (frame: BrowserFrame) => void;
   onBrowserState?: (state: BrowserState) => void;
+  /** Live Coder + Critic workflow state for the prominent activity indicator. */
+  onWorkflowState?: (state: DualWorkflowState) => void;
 }
+
+export interface DualWorkflowConfig {
+  enabled: boolean;
+  coderModel: string;
+  coderProvider?: string;
+  criticModel: string;
+  criticProvider?: string;
+  /** Planner, reviewer, or both. */
+  criticDuties: 'plan' | 'review' | 'both';
+  /** Maximum automatic coder→critic cycles before pausing for the user. */
+  maxCycles: number;
+}
+
+export type WorkflowStatus =
+  | 'idle'
+  | 'running'
+  | 'awaiting_decision'
+  | 'completed'
+  | 'failed'
+  | 'stopped';
+
+export interface DualWorkflowState {
+  enabled: boolean;
+  status: WorkflowStatus;
+  phase: 'idle' | 'planning' | 'implementing' | 'reviewing' | 'paused' | 'done';
+  role?: 'coder' | 'critic';
+  model?: string;
+  cycle: number;
+  maxCycles: number;
+  startedAt?: number;
+  roleStartedAt?: number;
+  message?: string;
+  verdict?: 'pass' | 'changes_required' | 'unclear';
+  unresolved?: string;
+  config: DualWorkflowConfig;
+}
+
+const DEFAULT_WORKFLOW_CONFIG: DualWorkflowConfig = {
+  enabled: false,
+  coderModel: '',
+  criticModel: '',
+  criticDuties: 'both',
+  maxCycles: 3,
+};
 
 export interface SessionTurn {
   id: number;
@@ -113,6 +162,8 @@ export interface SessionTurn {
   toolsCalled: Array<{ name: string; args: any; result?: string; ok?: boolean }>;
   filesModified: string[];
   isLocal?: boolean;
+  /** True when the offline/mock responder produced this turn instead of a real model. */
+  mock?: boolean;
   provider?: string;
   topology?: ExecutionTopology;
 }
@@ -150,6 +201,8 @@ export interface ReplSessionStats {
   /** Compressible input tokens that were still sent (post-compression). */
   compressibleTokens: number;
   estimatedCost: number;
+  /** Turns served by a cloud model whose pricing was unknown (excluded from estimatedCost). */
+  unknownCostRequests?: number;
   filesModified: Set<string>;
   savingsBreakdown: SavingsBreakdown;
   optimisticTokensSaved: number;
@@ -187,6 +240,31 @@ export class AgentRepl {
   /** Abort handle for the turn currently in flight; null when idle. */
   private turnAbort: AbortController | null = null;
   private isProcessing = false;
+  /** True for the whole duration of a multi-role workflow, including role handoffs. */
+  private workflowActive = false;
+  private workflowStopRequested = false;
+  private workflowConfig: DualWorkflowConfig = { ...DEFAULT_WORKFLOW_CONFIG };
+  private workflowState: DualWorkflowState = {
+    enabled: false,
+    status: 'idle',
+    phase: 'idle',
+    cycle: 0,
+    maxCycles: 3,
+    config: { ...DEFAULT_WORKFLOW_CONFIG },
+  };
+  private activeRole: 'coder' | 'critic' | undefined;
+  private pendingWorkflowTurn: {
+    prompt: string;
+    images?: ImageAttachment[];
+    cycle: number;
+    plan: string;
+    startModel: string;
+    startProvider: string;
+    startMode: 'plan' | 'act';
+  } | null = null;
+  private workflowStartModel: { model: string; provider: string; mode: 'plan' | 'act' } | null = null;
+  private workflowFailureMessage: string | null = null;
+  private lastTurnAborted = false;
   /** Set after the first autosave failure so the warning prints once per run. */
   private autoSaveFailed = false;
   private messageHistory: ChatMessage[] = [];
@@ -228,6 +306,7 @@ export class AgentRepl {
     const resumed = loadSessionFile();
     this.restoreSessionEntries(resumed.entries);
     this.restoreSessionStats(resumed.stats);
+    this.restorePausedWorkflow();
 
     // Non-blocking secret discovery alert banner
     this.secretUnsubscribe = globalSecretVault.onSecretDiscovered((event) => {
@@ -248,6 +327,7 @@ export class AgentRepl {
       tokensSaved: 0,
       compressibleTokens: 0,
       estimatedCost: 0,
+      unknownCostRequests: 0,
       filesModified: new Set<string>(),
       savingsBreakdown: defaultSavingsBreakdown(),
       optimisticTokensSaved: 0,
@@ -377,7 +457,8 @@ export class AgentRepl {
    * request finally settles.
    */
   public get isBusy(): boolean {
-    return this.isProcessing && !this.turnAbort?.signal.aborted;
+    if (!this.isProcessing && !this.workflowActive) return false;
+    return !this.turnAbort?.signal.aborted;
   }
 
   /**
@@ -386,7 +467,7 @@ export class AgentRepl {
    * autosave its old history into the new workspace.
    */
   public get isTurnActive(): boolean {
-    return this.isProcessing;
+    return this.isProcessing || this.workflowActive;
   }
 
   /**
@@ -412,6 +493,587 @@ export class AgentRepl {
     if (this.io.onModelChange) {
       this.io.onModelChange(model, provider);
     }
+  }
+
+  public getWorkflowConfig(): DualWorkflowConfig {
+    return { ...this.workflowConfig };
+  }
+
+  public getWorkflowState(): DualWorkflowState {
+    return { ...this.workflowState, config: { ...this.workflowState.config } };
+  }
+
+  private normalizeWorkflowConfig(input: Partial<DualWorkflowConfig>): DualWorkflowConfig {
+    const duties =
+      input.criticDuties === 'plan' || input.criticDuties === 'review' || input.criticDuties === 'both'
+        ? input.criticDuties
+        : this.workflowConfig.criticDuties;
+    const rawCycles = Number(input.maxCycles ?? this.workflowConfig.maxCycles);
+    const maxCycles = Number.isFinite(rawCycles)
+      ? Math.max(1, Math.min(20, Math.round(rawCycles)))
+      : 3;
+    return {
+      enabled: Boolean(input.enabled ?? this.workflowConfig.enabled),
+      coderModel: String(input.coderModel ?? this.workflowConfig.coderModel ?? '').trim(),
+      coderProvider: input.coderProvider ?? this.workflowConfig.coderProvider,
+      criticModel: String(input.criticModel ?? this.workflowConfig.criticModel ?? '').trim(),
+      criticProvider: input.criticProvider ?? this.workflowConfig.criticProvider,
+      criticDuties: duties,
+      maxCycles,
+    };
+  }
+
+  /** Configures the workflow from the setup modal. Never interrupts an active role. */
+  public setWorkflowConfig(input: Partial<DualWorkflowConfig>): void {
+    const next = this.normalizeWorkflowConfig({ ...this.workflowConfig, ...input });
+    if (this.workflowActive) {
+      // A running workflow cannot be switched to single-model or have its
+      // models changed mid-turn. Cycle limits are also locked until it pauses.
+      return;
+    }
+    this.workflowConfig = next;
+    if (!next.enabled) {
+      this.pendingWorkflowTurn = null;
+      this.clearPausedWorkflow();
+      this.workflowState = {
+        enabled: false,
+        status: 'idle',
+        phase: 'idle',
+        cycle: 0,
+        maxCycles: next.maxCycles,
+        config: { ...next },
+      };
+      this.io.onWorkflowState?.(this.getWorkflowState());
+      return;
+    }
+    if (this.workflowState.status === 'awaiting_decision' && this.pendingWorkflowTurn) {
+      this.workflowState = {
+        ...this.workflowState,
+        enabled: true,
+        maxCycles: next.maxCycles,
+        config: { ...next },
+      };
+    } else {
+      this.clearPausedWorkflow();
+      this.workflowState = {
+        enabled: true,
+        status: 'idle',
+        phase: 'idle',
+        cycle: 0,
+        maxCycles: next.maxCycles,
+        config: { ...next },
+      };
+    }
+    this.io.onWorkflowState?.(this.getWorkflowState());
+  }
+
+  private workflowSidecarPath(): string {
+    return `${sessionFilePath(process.env, process.cwd())}.workflow.json`;
+  }
+
+  private clearPausedWorkflow(): void {
+    try {
+      fs.rmSync(this.workflowSidecarPath(), { force: true });
+    } catch {
+      // best-effort cleanup
+    }
+  }
+
+  /**
+   * Persists only the paused decision (never image bytes or API keys) so a
+   * browser reload returns to the same Continue/Accept/Stop choice without
+   * making a model call.
+   */
+  private persistPausedWorkflow(): void {
+    const pending = this.pendingWorkflowTurn;
+    if (!pending || this.workflowState.status !== 'awaiting_decision') return;
+    try {
+      const file = this.workflowSidecarPath();
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const payload = {
+        version: 1,
+        state: {
+          ...this.workflowState,
+          config: { ...this.workflowConfig },
+        },
+        pending: {
+          prompt: pending.prompt,
+          cycle: pending.cycle,
+          plan: pending.plan,
+          startModel: pending.startModel,
+          startProvider: pending.startProvider,
+          startMode: pending.startMode,
+        },
+      };
+      fs.writeFileSync(file, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 });
+    } catch {
+      // Persistence is best-effort; the in-memory pause still works.
+    }
+  }
+
+  private restorePausedWorkflow(): void {
+    try {
+      const file = this.workflowSidecarPath();
+      if (!fs.existsSync(file)) return;
+      const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+        version?: number;
+        state?: DualWorkflowState;
+        pending?: {
+          prompt?: string;
+          cycle?: number;
+          plan?: string;
+          startModel?: string;
+          startProvider?: string;
+          startMode?: 'plan' | 'act';
+        };
+      };
+      if (
+        raw.version !== 1 ||
+        !raw.state ||
+        raw.state.status !== 'awaiting_decision' ||
+        !raw.pending ||
+        typeof raw.pending.prompt !== 'string' ||
+        !Number.isFinite(Number(raw.pending.cycle))
+      ) {
+        this.clearPausedWorkflow();
+        return;
+      }
+      const cfg = this.normalizeWorkflowConfig({ ...raw.state.config, enabled: true });
+      this.workflowConfig = cfg;
+      this.workflowState = {
+        ...raw.state,
+        enabled: true,
+        status: 'awaiting_decision',
+        phase: 'paused',
+        cycle: Number(raw.pending.cycle),
+        maxCycles: cfg.maxCycles,
+        config: { ...cfg },
+      };
+      this.pendingWorkflowTurn = {
+        prompt: raw.pending.prompt,
+        cycle: Number(raw.pending.cycle),
+        plan: String(raw.pending.plan || ''),
+        startModel: String(raw.pending.startModel || this.activeModel),
+        startProvider: String(raw.pending.startProvider || this.engine.config.provider),
+        startMode: raw.pending.startMode === 'plan' ? 'plan' : 'act',
+        images: undefined,
+      };
+      this.workflowStartModel = {
+        model: this.pendingWorkflowTurn.startModel,
+        provider: this.pendingWorkflowTurn.startProvider,
+        mode: this.pendingWorkflowTurn.startMode,
+      };
+    } catch {
+      this.clearPausedWorkflow();
+    }
+  }
+
+  private emitWorkflow(patch: Partial<DualWorkflowState>): void {
+    this.workflowState = {
+      ...this.workflowState,
+      ...patch,
+      enabled: this.workflowConfig.enabled,
+      config: { ...this.workflowConfig },
+    };
+    if (this.workflowState.status === 'awaiting_decision') {
+      this.persistPausedWorkflow();
+    } else if (
+      this.workflowState.status === 'completed' ||
+      this.workflowState.status === 'stopped' ||
+      this.workflowState.status === 'failed' ||
+      this.workflowState.status === 'idle'
+    ) {
+      this.clearPausedWorkflow();
+    }
+    this.io.onWorkflowState?.(this.getWorkflowState());
+  }
+
+  /**
+   * Whether the configured provider can make a real cloud call. Local runtimes
+   * and unknown/custom providers are not blocked here; known cloud providers
+   * without a credential would silently return the engine's offline mock.
+   */
+  private providerHasCredentials(provider?: string): boolean {
+    const p = (provider || this.engine.config.provider || '').toLowerCase();
+    if (['llamacpp', 'ollama', 'lmstudio', 'local'].includes(p)) return true;
+    const cfg = this.engine.config as unknown as Record<string, unknown>;
+    const has = (key: string, envName?: string) =>
+      Boolean(cfg[key]) || Boolean(envName && process.env[envName]);
+    switch (p) {
+      case 'openrouter':
+        return has('openRouterApiKey', 'OPENROUTER_API_KEY');
+      case 'openai':
+        return has('openaiApiKey', 'OPENAI_API_KEY');
+      case 'anthropic':
+        return has('anthropicApiKey', 'ANTHROPIC_API_KEY');
+      case 'vercel':
+        return (
+          has('vercelApiKey', 'VERCEL_API_KEY') || Boolean(process.env.AI_GATEWAY_API_KEY)
+        );
+      case 'cloudflare':
+        return has('cloudflareApiKey', 'CLOUDFLARE_API_KEY');
+      case 'together':
+        return has('togetherApiKey', 'TOGETHER_API_KEY');
+      case 'opencode':
+        return has('opencodeApiKey', 'OPENCODE_API_KEY');
+      default:
+        return true;
+    }
+  }
+
+  /** Switches the model for an internal role without persisting it as the user's global default. */
+  private switchModelForRole(model: string, provider?: string): void {
+    if (!model) return;
+    this.activeModel = model;
+    if (provider && provider !== this.engine.config.provider) {
+      this.engine.reconfigure({ ...this.engine.config, provider: provider as any });
+    }
+  }
+
+  private restoreWorkflowModel(): void {
+    const start = this.workflowStartModel;
+    this.workflowStartModel = null;
+    if (!start) return;
+    this.switchModelForRole(start.model, start.provider);
+    this.mode = start.mode;
+  }
+
+  private parseReviewVerdict(response: string): 'pass' | 'changes_required' | 'unclear' {
+    const match = /REVIEW_VERDICT\s*:\s*(PASS|CHANGES[_ ]REQUIRED)/gi;
+    let last: RegExpExecArray | null = null;
+    for (let m = match.exec(response); m; m = match.exec(response)) last = m;
+    if (!last) return 'unclear';
+    return (last[1] ?? '').toUpperCase() === 'PASS' ? 'pass' : 'changes_required';
+  }
+
+  private reviewBody(response: string): string {
+    return response
+      .replace(/^\s*REVIEW_VERDICT\s*:\s*(PASS|CHANGES[_ ]REQUIRED)\s*$/gim, '')
+      .trim()
+      .slice(0, 4000);
+  }
+
+  private buildCriticPlanPrompt(request: string): string {
+    return (
+      `[Coder + Critic workflow — Critic planning]\n` +
+      `You are the Critic acting as planner. This is READ-ONLY: do not modify files or run mutating commands.\n` +
+      `The user's actual request is:\n"""\n${request}\n"""\n` +
+      `Inspect the workspace as needed. Produce a concise, concrete plan: files/symbols involved, ordered changes, documentation/tests needed, and risks. ` +
+      `The Coder will execute your plan next. Do not implement anything yourself.`
+    );
+  }
+
+  private buildCoderPrompt(request: string, plan: string, cycle: number): string {
+    const planBlock = plan
+      ? `\nThe Critic's plan to follow:\n"""\n${plan.slice(0, 8000)}\n"""\n`
+      : '';
+    if (cycle === 1) {
+      return (
+        `[Coder + Critic workflow — Coder implementation, cycle 1]\n` +
+        `You are the Coder. Implement the user's actual request now by using the workspace tools; write both code and documentation as needed, and verify with tests where possible. ` +
+        `Do not stop at a plan or ask the Critic to implement it.\n` +
+        `User request:\n"""\n${request}\n"""\n${planBlock}`
+      );
+    }
+    return (
+      `[Coder + Critic workflow — Coder revision, cycle ${cycle}]\n` +
+      `Address every blocking issue in the Critic's most recent review above. Re-check the actual files, keep already-correct work intact, update tests/docs, and summarize what changed. ` +
+      `User request:\n"""\n${request}\n"""\n`
+    );
+  }
+
+  private buildCriticReviewPrompt(request: string, cycle: number, maxCycles: number): string {
+    return (
+      `[Coder + Critic workflow — Critic review, cycle ${cycle} of ${maxCycles}]\n` +
+      `You are the Critic acting as reviewer. This is READ-ONLY: inspect actual files, diffs, and test evidence; do not edit files or run mutating commands.\n` +
+      `Review the Coder's work against the user's actual request:\n"""\n${request}\n"""\n` +
+      `Check correctness, completeness, regressions, security, and documentation. Report only actionable blocking issues (with file references where possible). ` +
+      `Then end with exactly one line, either:\nREVIEW_VERDICT: PASS\nor\nREVIEW_VERDICT: CHANGES_REQUIRED`
+    );
+  }
+
+  /** Runs one role turn through the existing agent loop and returns its final response. */
+  private async runRoleTurn(
+    role: 'coder' | 'critic',
+    phase: 'planning' | 'implementing' | 'reviewing',
+    prompt: string,
+    images: ImageAttachment[] | undefined,
+    mode: 'plan' | 'act',
+    cycle: number,
+  ): Promise<string | null> {
+    if (this.workflowStopRequested) return null;
+    this.workflowFailureMessage = null;
+    const cfg = this.workflowConfig;
+    const model = role === 'coder' ? cfg.coderModel || this.workflowStartModel?.model || this.activeModel : cfg.criticModel || this.workflowStartModel?.model || this.activeModel;
+    const provider = role === 'coder' ? cfg.coderProvider || this.workflowStartModel?.provider : cfg.criticProvider || this.workflowStartModel?.provider;
+    this.activeRole = role;
+    if (!this.isModelLocal(model, provider) && !this.providerHasCredentials(provider)) {
+      const roleLabel = role === 'coder' ? 'Coder' : 'Critic';
+      this.workflowFailureMessage =
+        `${roleLabel} model "${model}" uses ${providerDisplayName(provider)}, but no API key is configured for that provider. ` +
+        `No request was sent. Add the key in Accounts & Keys (or workflow settings), or choose a local/configured model, then start the workflow again.`;
+      return null;
+    }
+    this.switchModelForRole(model, provider);
+    this.mode = mode;
+    this.activeRole = role;
+    const startedAt = Date.now();
+    this.emitWorkflow({
+      enabled: true,
+      status: 'running',
+      phase,
+      role,
+      model,
+      cycle,
+      maxCycles: cfg.maxCycles,
+      startedAt: this.workflowState.startedAt ?? startedAt,
+      roleStartedAt: startedAt,
+      message:
+        phase === 'planning'
+          ? 'Planning the implementation'
+          : phase === 'implementing'
+            ? 'Writing code and documentation'
+            : 'Reviewing the coder’s changes',
+      verdict: undefined,
+    });
+    const before = this.turns.length;
+    await this.executePrompt(prompt, images);
+    if (this.turns.length <= before) return null;
+    const turn = this.turns[this.turns.length - 1];
+    if (turn?.mock) {
+      this.workflowFailureMessage =
+        `${role === 'coder' ? 'Coder' : 'Critic'} model "${model}" returned an offline mock response. ` +
+        `Configure a real API key or choose a local/configured model; the workflow was stopped rather than continuing with mock output.`;
+      return null;
+    }
+    return turn?.response ?? '';
+  }
+
+  private failWorkflowRole(roleName: string): void {
+    const stopped = this.workflowStopRequested || this.lastTurnAborted;
+    const failure = this.workflowFailureMessage;
+    this.workflowFailureMessage = null;
+    this.pendingWorkflowTurn = null;
+    this.emitWorkflow({
+      status: stopped ? 'stopped' : 'failed',
+      phase: 'done',
+      role: this.activeRole,
+      model: this.activeModel,
+      message: stopped ? 'Stopped by user.' : (failure || `${roleName} did not complete its turn.`),
+    });
+  }
+
+  private async runDualCycles(startCycle: number): Promise<void> {
+    const pending = this.pendingWorkflowTurn;
+    if (!pending) return;
+    const cfg = this.workflowConfig;
+    let cycle = startCycle;
+    while (cycle <= cfg.maxCycles) {
+      if (this.workflowStopRequested) {
+        this.failWorkflowRole('Coder');
+        return;
+      }
+      pending.cycle = cycle;
+      const coderResponse = await this.runRoleTurn(
+        'coder',
+        'implementing',
+        this.buildCoderPrompt(pending.prompt, pending.plan, cycle),
+        pending.images,
+        'act',
+        cycle,
+      );
+      if (coderResponse === null) {
+        this.failWorkflowRole('Coder');
+        return;
+      }
+      if (cfg.criticDuties === 'plan') {
+        this.pendingWorkflowTurn = null;
+        this.emitWorkflow({
+          status: 'completed',
+          phase: 'done',
+          role: 'coder',
+          model: this.activeModel,
+          cycle,
+          message: 'Coder finished (critic review is disabled for this session).',
+          verdict: undefined,
+          unresolved: undefined,
+        });
+        return;
+      }
+      const review = await this.runRoleTurn(
+        'critic',
+        'reviewing',
+        this.buildCriticReviewPrompt(pending.prompt, cycle, cfg.maxCycles),
+        pending.images,
+        'plan',
+        cycle,
+      );
+      if (review === null) {
+        this.failWorkflowRole('Critic');
+        return;
+      }
+      const verdict = this.parseReviewVerdict(review);
+      if (verdict === 'pass') {
+        this.pendingWorkflowTurn = null;
+        this.emitWorkflow({
+          status: 'completed',
+          phase: 'done',
+          role: 'critic',
+          model: this.activeModel,
+          cycle,
+          verdict,
+          message: 'Critic approved the result.',
+          unresolved: undefined,
+        });
+        return;
+      }
+      if (verdict === 'unclear') {
+        this.emitWorkflow({
+          status: 'awaiting_decision',
+          phase: 'paused',
+          verdict,
+          message: 'Critic did not return a clear verdict. Your call is needed.',
+          unresolved: this.reviewBody(review),
+        });
+        return;
+      }
+      if (cycle >= cfg.maxCycles) {
+        this.emitWorkflow({
+          status: 'awaiting_decision',
+          phase: 'paused',
+          verdict,
+          message: `Review limit reached after cycle ${cycle}. Continue, accept, or stop.`,
+          unresolved: this.reviewBody(review),
+        });
+        return;
+      }
+      cycle += 1;
+    }
+  }
+
+  private async executeDualWorkflow(prompt: string, images?: ImageAttachment[]): Promise<void> {
+    if (this.workflowActive) return;
+    const cfg = this.workflowConfig;
+    this.workflowStartModel = {
+      model: this.activeModel,
+      provider: this.engine.config.provider,
+      mode: this.mode,
+    };
+    this.pendingWorkflowTurn = {
+      prompt,
+      images,
+      cycle: 1,
+      plan: '',
+      startModel: this.workflowStartModel.model,
+      startProvider: this.workflowStartModel.provider,
+      startMode: this.workflowStartModel.mode,
+    };
+    this.workflowStopRequested = false;
+    this.workflowActive = true;
+    this.workflowState = {
+      enabled: true,
+      status: 'running',
+      phase: 'planning',
+      cycle: 1,
+      maxCycles: cfg.maxCycles,
+      startedAt: Date.now(),
+      config: { ...cfg },
+    };
+    try {
+      if (cfg.criticDuties === 'plan' || cfg.criticDuties === 'both') {
+        const plan = await this.runRoleTurn(
+          'critic',
+          'planning',
+          this.buildCriticPlanPrompt(prompt),
+          images,
+          'plan',
+          1,
+        );
+        if (plan === null) {
+          this.failWorkflowRole('Critic');
+          return;
+        }
+        this.pendingWorkflowTurn.plan = plan;
+      }
+      await this.runDualCycles(1);
+    } finally {
+      this.activeRole = undefined;
+      this.restoreWorkflowModel();
+      this.workflowActive = false;
+      this.workflowStopRequested = false;
+    }
+  }
+
+  /** Grants one additional coder→critic cycle when paused at the review limit. */
+  public async continueDualWorkflow(): Promise<boolean> {
+    const pending = this.pendingWorkflowTurn;
+    if (!pending || this.workflowActive || this.workflowState.status !== 'awaiting_decision') {
+      return false;
+    }
+    const nextCycle = pending.cycle + 1;
+    this.workflowConfig = {
+      ...this.workflowConfig,
+      maxCycles: Math.max(this.workflowConfig.maxCycles, nextCycle),
+    };
+    this.workflowStopRequested = false;
+    this.workflowActive = true;
+    this.workflowStartModel = {
+      model: pending.startModel,
+      provider: pending.startProvider,
+      mode: pending.startMode,
+    };
+    this.emitWorkflow({
+      status: 'running',
+      phase: 'implementing',
+      cycle: nextCycle,
+      maxCycles: this.workflowConfig.maxCycles,
+      message: 'Continuing for one more cycle.',
+      verdict: undefined,
+    });
+    try {
+      await this.runDualCycles(nextCycle);
+      return true;
+    } finally {
+      this.activeRole = undefined;
+      this.restoreWorkflowModel();
+      this.workflowActive = false;
+      this.workflowStopRequested = false;
+    }
+  }
+
+  /** Finishes without another model call, preserving the critic's outstanding objections. */
+  public acceptDualWorkflow(): boolean {
+    if (this.workflowActive || !this.pendingWorkflowTurn) return false;
+    const unresolved = this.workflowState.unresolved;
+    this.pendingWorkflowTurn = null;
+    this.emitWorkflow({
+      status: 'completed',
+      phase: 'done',
+      message: 'Accepted by you with unresolved critic objections.',
+      unresolved,
+    });
+    return true;
+  }
+
+  /** Stops a running workflow or dismisses a paused decision. */
+  public stopDualWorkflow(): boolean {
+    this.workflowStopRequested = true;
+    if (this.workflowActive) {
+      this.cancelTurn();
+      return true;
+    }
+    if (!this.pendingWorkflowTurn && this.workflowState.status !== 'awaiting_decision') {
+      return false;
+    }
+    this.pendingWorkflowTurn = null;
+    this.emitWorkflow({
+      status: 'stopped',
+      phase: 'done',
+      message: 'Stopped by user.',
+      verdict: undefined,
+    });
+    this.workflowStopRequested = false;
+    return true;
   }
 
   public getStats(): ReplSessionStats {
@@ -608,7 +1270,7 @@ export class AgentRepl {
       return;
     }
 
-    if (this.isProcessing) {
+    if (this.isProcessing || this.workflowActive) {
       this.io.write(`\r\n${yellow('⚠ Still processing previous prompt... please wait.')}\r\n`);
       return;
     }
@@ -649,7 +1311,11 @@ export class AgentRepl {
       this.engine.handoff.setSecretPolicy('redact');
     }
     try {
-      await this.executePrompt(tokenized.text, images);
+      if (this.workflowConfig.enabled) {
+        await this.executeDualWorkflow(tokenized.text, images);
+      } else {
+        await this.executePrompt(tokenized.text, images);
+      }
     } finally {
       if (secretDecision === 'continue-once') {
         this.engine.handoff.setSecretPolicy(previousPolicy);
@@ -887,6 +1553,7 @@ export class AgentRepl {
 
       case 'clear-session':
         clearSession();
+        this.clearPausedWorkflow();
         this.io.write(
           `\r\n  ${green('✓')} Cleared the auto-saved session — the next launch starts fresh.\r\n\r\n`,
         );
@@ -926,6 +1593,7 @@ export class AgentRepl {
         // Also clear the auto-saved session file so a later launch doesn't
         // resurrect the reset conversation (or its stats).
         clearSession();
+        this.clearPausedWorkflow();
         this.io.write(
           `\r\n  ${green('✓')} Conversation context reset — the next launch starts fresh.\r\n\r\n`,
         );
@@ -1732,7 +2400,12 @@ export class AgentRepl {
     const direct = this.lastListedModels.find(
       (m) => m.id === modelId || m.id.toLowerCase() === modelId.toLowerCase(),
     );
-    if (direct && (direct.costPerMTokIn > 0 || direct.costPerMTokOut > 0 || direct.isLocal)) {
+    // An explicit pricing block (even source: 'unknown') is authoritative for
+    // this provider/model, so never fall through to a different catalog entry.
+    if (
+      direct &&
+      (direct.pricing || direct.costPerMTokIn > 0 || direct.costPerMTokOut > 0 || direct.isLocal)
+    ) {
       return direct;
     }
 
@@ -1769,15 +2442,8 @@ export class AgentRepl {
       return { ...configured, provider: this.engine.config.provider, isLocal: false };
     }
 
-    // Heuristic lookup for prefixed or vendor-scoped model IDs (e.g. openrouter/anthropic/claude-3.7-sonnet)
-    const normalized = modelId.toLowerCase();
-    const fuzzy = allDefaults.find((m) => {
-      const mid = m.id.toLowerCase();
-      return normalized.endsWith(mid) || mid.endsWith(normalized);
-    });
-    if (fuzzy) {
-      return { ...fuzzy, isLocal: false };
-    }
+    // No fuzzy/substring pricing lookup: a price is tied to one exact model
+    // id and serving provider. Models outside the reviewed list stay unpriced.
 
     if (configured) {
       return { ...configured, provider: this.engine.config.provider, isLocal: false };
@@ -1868,6 +2534,7 @@ export class AgentRepl {
     allowSecretRetry = true,
   ): Promise<void> {
     this.isProcessing = true;
+    this.lastTurnAborted = false;
     this.turnAbort = new AbortController();
     const started = Date.now();
     const currentTurnId = this.turns.length + 1;
@@ -1980,6 +2647,14 @@ export class AgentRepl {
         // instructions up front, so the obviously-relevant case costs no tool
         // call. Everything else still loads lazily through the skill tool.
         triggeredSkillsBlock(process.cwd(), prompt),
+        // Identity facts come last so a role/skill persona ("Act as…") cannot
+        // make the model claim another company's model identity.
+        buildRuntimeIdentityPrompt({
+          modelId: activeMod,
+          provider: this.engine.config.provider,
+          developer: this.resolveModelMeta(activeMod)?.developer ?? inferModelDeveloper(activeMod),
+          role: this.activeRole ?? 'assistant',
+        }),
       ]
         .filter((b) => b.trim().length > 0)
         .join('\n\n');
@@ -2179,17 +2854,32 @@ export class AgentRepl {
       this.stats.totalTokens += result.usage.totalTokens;
       const modelMeta = await this.resolveModelMetaAsync(result.model);
       if (modelMeta && !modelMeta.isLocal) {
-        const cachedToks = Math.min(result.usage.cachedTokens ?? 0, result.usage.promptTokens);
-        const uncachedToks = Math.max(0, result.usage.promptTokens - cachedToks);
-        const cacheReadRate =
-          modelMeta.costPerMTokCacheRead ??
-          (modelMeta.costPerMTokIn > 0 ? modelMeta.costPerMTokIn * 0.1 : 0);
-        const costIn =
-          (uncachedToks * modelMeta.costPerMTokIn + cachedToks * cacheReadRate) / 1_000_000;
-        const costOut = modelMeta.costPerMTokOut
-          ? (result.usage.completionTokens * modelMeta.costPerMTokOut) / 1_000_000
-          : 0;
-        this.stats.estimatedCost += costIn + costOut;
+        // Prefer explicit provenance. An unknown cloud price is excluded from
+        // the estimate and counted separately instead of being displayed as $0.
+        const pricing = modelMeta.pricing;
+        const pricingUnknown =
+          pricing?.source === 'unknown' ||
+          (!pricing &&
+            !modelMeta.costPerMTokIn &&
+            !modelMeta.costPerMTokOut &&
+            modelMeta.costPerMTokCacheRead === undefined);
+        if (pricingUnknown) {
+          this.stats.unknownCostRequests = (this.stats.unknownCostRequests ?? 0) + 1;
+        } else {
+          const cachedToks = Math.min(result.usage.cachedTokens ?? 0, result.usage.promptTokens);
+          const uncachedToks = Math.max(0, result.usage.promptTokens - cachedToks);
+          const inRate = pricing ? (pricing.input ?? 0) : modelMeta.costPerMTokIn;
+          const outRate = pricing ? (pricing.output ?? 0) : modelMeta.costPerMTokOut;
+          // With provenance, do not invent a cache discount the provider did
+          // not publish; bill cached input at the normal input rate instead.
+          const cacheReadRate = pricing
+            ? (pricing.cacheRead ?? inRate)
+            : (modelMeta.costPerMTokCacheRead ??
+              (modelMeta.costPerMTokIn > 0 ? modelMeta.costPerMTokIn * 0.1 : 0));
+          const costIn = (uncachedToks * inRate + cachedToks * cacheReadRate) / 1_000_000;
+          const costOut = (result.usage.completionTokens * outRate) / 1_000_000;
+          this.stats.estimatedCost += costIn + costOut;
+        }
       }
       if (result.cache.hit) this.stats.cacheHits++;
       // Input-side savings: what the modules removed, and what was still sent
@@ -2385,6 +3075,7 @@ export class AgentRepl {
         toolsCalled,
         filesModified: filesModifiedThisTurn,
         isLocal,
+        mock: result.mock === true,
         provider: this.engine.config.provider,
         topology: this.topology,
       };
@@ -2399,6 +3090,7 @@ export class AgentRepl {
       // A user cancel is not a failure: report it as such and keep the session
       // usable. Anything else is a real error worth surfacing.
       if (this.turnAbort?.signal.aborted) {
+        this.lastTurnAborted = true;
         // A partial answer is already on screen. Without a marker it reads like
         // a finished one — and it was never stored: nothing below the try ever
         // ran, so history, the session file and the cache do not have it.

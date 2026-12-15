@@ -29,6 +29,30 @@ own; check the linked repository for the authoritative version.
 | **Tokenizer** | Byte-pair-encoding token counting | OpenAI `tiktoken` (cl100k_base) | https://github.com/openai/tiktoken | MIT |
 | **xterm.js (vendored)** | The browser terminal pane — the xterm.js runtime and add-ons are vendored into `dist/vendor/xterm/` so the installed client runs fully offline; their MIT license files ship alongside the copies | xterm.js project (`xtermjs/xterm.js` · `xtermjs/xterm.js` addons) | https://github.com/xtermjs/xterm.js | MIT |
 
+## Bundled libraries and tools
+
+Standalone binaries are compiled with Bun and bundle the production dependencies below (plus their transitive dependencies). The generated [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) reproduces the package license texts and Bun runtime notice distributed with releases. Each library remains under its own license.
+
+| Library / tool | Used for | License | Upstream |
+| --- | --- | --- | --- |
+| **Bun** | Compiles and embeds portable Windows/Linux/macOS executables | MIT (Bun); LGPL-2 JavaScriptCore/WebKit and additional notices in Bun's license | https://github.com/oven-sh/bun |
+| **marked** | Offline Modern View Markdown renderer (vendored with its license) | MIT | https://github.com/markedjs/marked |
+| **KaTeX** | Offline math rendering (vendored with its license and fonts) | MIT | https://github.com/KaTeX/KaTeX |
+| **xterm.js + addons** | Browser terminal and shell pane (vendored with licenses) | MIT | https://github.com/xtermjs/xterm.js |
+| **commander** | CLI command parsing | MIT | https://github.com/tj/commander.js |
+| **diff** | Diff generation and hunk handling | BSD-3-Clause | https://github.com/kpdecker/jsdiff |
+| **dotenv** | Local `.env` loading | BSD-2-Clause | https://github.com/motdotla/dotenv |
+| **mammoth** | DOCX text extraction | BSD-2-Clause | https://github.com/mwilliamson/mammoth.js |
+| **pdf-parse** | PDF text extraction | Apache-2.0 | https://github.com/mehmet-kozan/pdf-parse |
+| **ws** | WebSocket server/client transport | MIT | https://github.com/websockets/ws |
+| **node-pty** | Optional local PTY shell | MIT | https://github.com/microsoft/node-pty |
+| **@modelcontextprotocol/sdk** | MCP client and server transport | MIT | https://github.com/modelcontextprotocol/typescript-sdk |
+| **redis** | Optional distributed Smart Cache backend | MIT | https://github.com/redis/node-redis |
+| **tiktoken** | BPE token counting | MIT | https://github.com/openai/tiktoken |
+| **zod** | MCP server schema validation | MIT | https://github.com/colinhacks/zod |
+
+Build and test tooling not bundled into the product includes TypeScript (Apache-2.0), Jest (MIT), ESLint (MIT), and Prettier (MIT).
+
 ## Notes
 
 - This project's own code is original; the modules above are _inspired by_ the

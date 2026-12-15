@@ -1,12 +1,13 @@
 <div align="center">
 
-# Mugil IDE — Token-Efficient AI Coding Agent & Local-First Browser IDE
+# Mugil IDE — Coder + Critic AI Coding Agent, Local-First Browser IDE & MCP Harness
 
-### An open-source AI coding agent for your browser, with local LLM support and up to 40–70% lower token costs on compressible work.
+### An open-source AI coding agent with a built-in Coder + Critic orchestrator, local LLM support, MCP tools, and up to 40–70% lower token costs on compressible work.
 
 [![GitHub Release](https://img.shields.io/github/v/release/auarunkumar1/mugil-ide?label=release&color=1f6feb&style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![CI](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml/badge.svg)](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml)
-[![Tests: 866 Passing](https://img.shields.io/badge/tests-866%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
+[![Tests: 883 Passing](https://img.shields.io/badge/tests-883%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
+[![Coder + Critic Orchestrator](https://img.shields.io/badge/new-Coder%20%2B%20Critic%20orchestrator-2dd4bf.svg?style=flat-square)](#coder--critic-orchestrator)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platforms: Windows · macOS · Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![Node: 20 | 22](https://img.shields.io/badge/node-20%20%7C%2022-339933.svg?style=flat-square)](https://nodejs.org/)
@@ -17,17 +18,21 @@
 <br />
 <br />
 
-<img src="docs/assets/mugil-ide-hero-ui.png" alt="Mugil IDE — Live Browser IDE, Modern View, Split Diffs, Mid-Turn Secret Pause, and Token Ledger" width="100%" />
+<img src="docs/assets/mugil-ide-hero-ui.png" alt="Mugil IDE v0.9.0 Coder + Critic orchestrator: one shared transcript with role-coloured User, Coder and Critic blocks, a prominent waiting-for-decision activity bar, and bounded review-cycle controls" width="100%" />
 
 <br />
 
-<img src="docs/assets/mugil-ide-hero-features.png" alt="Mugil IDE — Key Features: Post-Quantum Cryptography, Mid-Turn Secret Pause, 40–70% Token Savings, Modern View, Local-First AI, and Workspace Isolation" width="100%" />
+<img src="docs/assets/mugil-ide-hero-features.png" alt="Mugil IDE v0.9.0 key features: Coder + Critic orchestrator, single-pane visible agent, four CRT colourways, honest model pricing, token-efficient harness, and private portable binaries for Windows, Linux and macOS" width="100%" />
 
 </div>
 
-**Mugil IDE** is an open-source AI coding agent and browser-based developer environment. It reads, edits, tests, and debugs real repositories through a tool-driven agent loop — while a token-efficiency pipeline trims prompts, compresses noisy tool output, caches repeated work, and keeps an honest per-turn ledger of what you spend.
+**Mugil IDE** is an open-source AI coding agent, local-first browser IDE, and complete agent harness. It reads, edits, tests, and debugs real repositories through a tool-driven loop — while a token-efficiency pipeline trims prompts, compresses noisy tool output, caches repeated work, and keeps an honest per-turn ledger of what you spend.
 
-It is designed for developers who want **cloud-model capability without cloud-only assumptions**. Run it fully offline with the built-in `llama.cpp` runtime, connect Ollama or LM Studio, or hand complex work to OpenCode Go, OpenRouter, OpenAI, Anthropic, or another supported provider. The same browser UI, tools, permissions, diffs, and secret protection apply in every mode.
+**New in v0.9.0 — Coder + Critic:** pick two models in the session setup popup and get a second opinion without a second UI. The Critic plans first and reviews each Coder turn in read-only plan mode; the Coder implements, documents, and tests. Everything stays in one theme-coloured chronological transcript with a pinned activity bar, bounded review cycles, and explicit **Continue**, **Accept**, or **Stop** decisions. It works on desktop and small screens without split panes or role tabs.
+
+Mugil is built for **cloud-model capability without cloud-only assumptions**. Run fully offline with built-in `llama.cpp`, connect Ollama or LM Studio, or route to OpenCode Go/Zen, OpenRouter, OpenAI, Anthropic, Vercel AI Gateway, Cloudflare, or Together — only providers with configured keys appear in model lists. The same browser IDE, tools, permissions, diffs, MCP client/server, and fail-closed secret protection apply in every mode. Portable Windows, Linux, and macOS binaries are compiled with Bun and published with checksums.
+
+> **New in this release:** [Coder + Critic orchestrator](#coder--critic-orchestrator) · four CRT colourways · prominent agent activity bar · pricing provenance · truthful runtime identity · Windows app-scoped LAN firewall prompt · lossless clipboard screenshots · [full changelog](CHANGELOG.md)
 
 ---
 
@@ -45,7 +50,7 @@ It is designed for developers who want **cloud-model capability without cloud-on
 - [Compatibility](#compatibility)
 - [Configuration](#configuration)
 - [CLI and MCP](#cli-and-mcp)
-- [What is new in v0.8.3](#what-is-new-in-v083)
+- [What is new in v0.9.0](#what-is-new-in-v090)
 - [FAQ](#faq)
 - [Contributing](#contributing)
 - [License and attributions](#license-and-attributions)
@@ -72,8 +77,10 @@ In short: **a practical AI coding agent for people who care about cost, privacy,
 | | |
 | --- | --- |
 | **License** | MIT |
-| **Interface** | Browser-based IDE + CLI + standalone binaries |
+| **Workflow** | Single-model chat or **Coder + Critic** in one shared transcript |
+| **Interface** | Browser-based IDE + CLI + standalone portable Bun binaries + MCP |
 | **Platforms** | Windows x64, Linux x64/arm64, macOS arm64/x64 |
+| **Guardrails** | Up to five review cycles before pausing; Critic is read-only; only keyed providers listed |
 | **Local models** | Built-in `llama.cpp`; Ollama; LM Studio |
 | **Cloud providers** | OpenCode Go/Zen, OpenRouter, OpenAI, Anthropic, Vercel AI Gateway, Cloudflare Workers AI, Together AI |
 | **Wire protocols** | OpenAI Chat Completions, Anthropic Messages, OpenAI Responses |
@@ -84,6 +91,10 @@ In short: **a practical AI coding agent for people who care about cost, privacy,
 ---
 
 ## Why Mugil IDE?
+
+### Get a second opinion without a second UI
+
+Mugil’s **Coder + Critic orchestrator** gives implementation and review to two models while keeping one conversation. The Critic works read-only, reviews the real changed files rather than the Coder’s summary, and can never silently loop forever: at the review limit the workflow waits for you to **Continue**, **Accept** with objections recorded, or **Stop**.
 
 ### Spend less on the same work
 
@@ -126,7 +137,7 @@ chmod +x mugil-ide-darwin-arm64
 .\mugil-ide-windows-x64.exe
 ```
 
-Available artifacts include Windows x64, Linux x64, Linux arm64, macOS arm64, macOS x64, a Debian package, and `SHA256SUMS.txt`.
+Available artifacts are portable Bun-compiled executables for Windows x64, Linux x64, Linux arm64, macOS arm64, and macOS x64, plus a Debian package and `SHA256SUMS.txt`. No Node.js runtime is required for these binaries. On Windows, Stream Session can request an app-scoped Windows Firewall rule after UAC approval (TCP for the portable exe, Private profile and LocalSubnet only); Linux and macOS packages include CLI guidance for the equivalent host firewall allowance.
 
 ### Option 2 — Run from source
 
@@ -170,6 +181,17 @@ Mugil IDE probes `http://localhost:11434/v1` for Ollama and `http://localhost:12
 ---
 
 ## Feature highlights
+
+### Coder + Critic orchestrator
+
+Choose **Coder + Critic** in Session Setup (or the Workflow button in the chat header). Pick a Coder model for implementation and documentation and a Critic model for planning, review, or both.
+
+- The Critic plans first in read-only plan mode; the Coder then implements in act mode with the existing permission and tool rules.
+- After each Coder turn, the Critic reviews actual files, diffs, and test evidence, ending with `REVIEW_VERDICT: PASS` or `REVIEW_VERDICT: CHANGES_REQUIRED`.
+- A cycle is one Coder turn plus one Critic review. The **Review cycles** slider defaults to 3 and allows 1–5 automatic cycles. At the limit the workflow pauses before another model call.
+- **Continue for one cycle**, **Accept coder’s result**, or **Stop** are explicit choices. Paused decisions survive reload; accepting keeps unresolved critic objections visible in the result card.
+- All messages live in one role-coloured transcript. There are no split panes, role tabs, or stacked mobile views.
+- Only providers with configured API keys appear in the model selectors. Starting with an unconfigured model is blocked, and a missing key stops the workflow before any mock output is generated.
 
 ### Token-efficient context engine
 
@@ -395,9 +417,38 @@ mugil-ide-mcp
 
 ---
 
-## What is new in v0.8.3
+## What is new in v0.9.0
 
-v0.8.3 is the current release: **mid-turn resumable secret pauses**, **workspace isolation** (v0.8.2), the **pre-turn secret-detection flow** (v0.8.1), and **Readable Chat & Attachments** (v0.8.0). Modern View renders like a real Markdown client instead of a terminal transcript, tool calls stay out of the way, prompts can carry images, PDFs, DOCX files, and plain-text documents, and secret boundaries never fail abruptly mid-turn.
+v0.9.0 adds **Coder + Critic**, a single-transcript pair workflow with bounded reviews, theme-aware role colours, CRT colourways, a prominent agent activity bar, accurate pricing provenance, truthful model self-identification, clipboard image handling, and Windows firewall permission guidance.
+
+### Coder + Critic in one conversation
+
+- The session setup modal (and the Workflow button in the chat header) offers **Single model chat** or **Coder + Critic**. Pick a Coder model for code and documentation and a Critic model for planning and/or review.
+- Everything renders chronologically in **one scrollable transcript** — no split panes, tabs, or stacked role views on mobile. The Critic runs read-only in plan mode; the Coder runs in act mode. User, Coder, and Critic blocks and the active chat tab use distinct role accents that follow the active theme.
+- **Review cycles** default to 3 (slider 1–5). A cycle is one Coder turn followed by one Critic review. A `PASS` verdict finishes early; at the limit the workflow pauses **before another model call** and offers **Continue for one cycle**, **Accept coder’s result**, or **Stop**. The slider can raise the limit before continuing, and accepting lists unresolved objections in the result.
+- Paused decisions persist per workspace across a browser reload. The Critic must end a review with `REVIEW_VERDICT: PASS` or `REVIEW_VERDICT: CHANGES_REQUIRED`; unclear verdicts pause immediately instead of spending more cycles.
+
+### Agent activity bar
+
+A pinned bar above the conversation shows the active role/model, current activity, elapsed time, cycle count, and a Stop button. It shows distinct states for Coder working, Critic planning/reviewing, waiting for approval or an answer, paused decisions, failure, and reconnecting. It respects `prefers-reduced-motion` and uses `role="status"` without announcing the timer every second.
+
+### Themes and CRT colourways
+
+- Role accents are semantic tokens (`--role-user`, `--role-coder`, `--role-critic`) defined for GitHub Dark, Day, Nord, OLED, Dracula, Cyberpunk, and every CRT colourway.
+- CRT now includes **Phosphor Green**, **Amber**, **Ice Cyan**, and **Monochrome White**. Each has its own terminal palette, glow, scanline tint, and role accents. Monochrome relies on border patterns and labels as well as brightness, and forced-colours mode keeps explicit borders.
+- Existing `crt` preferences keep working as Phosphor Green.
+
+### Pricing, identity, and images
+
+- **Pricing provenance:** each model can carry `pricing.source` (`provider_api`, `catalog`, `override`, `local`, `unknown`), observation time, developer, and image capability. Missing prices stay unknown rather than `$0`; OpenRouter decimal per-token prices are converted without inventing cache rates. The model picker shows the source and has **Refresh lists & prices** (`/api/models?refresh=1`). Cloud catalogues are listed only for providers whose API key is configured; vendors without keys (including OpenRouter without `OPENROUTER_API_KEY`) are omitted from every model selector instead of appearing as runnable options.
+- **Identity:** every turn (including subagents and both workflow roles) gets a runtime identity block naming the active model, serving provider, developer when verified, and role. Models are no longer told blanket claims such as “not developed by Anthropic”; unknown developers must be described as unverified.
+- **Clipboard images:** paste accepts clipboard `files` and `items`; PNG screenshots are resized losslessly rather than converted to lossy JPEG. Coder + Critic warns before sending images when a selected role is not marked image-capable.
+
+### Windows network access
+
+Stream Session checks whether the server is LAN-bound and reports the active Windows network category and firewall rule state. On the host machine, **Allow on Private networks…** explains the scope and requests Windows administrator approval; the resulting inbound rule is app-scoped like a ufw application allow: TCP for the actual Mugil executable (`process.execPath`, so the portable Bun exe), the Private profile, and LocalSubnet only. It keeps working across the server’s random session ports without another UAC prompt. The firewall mutation endpoint is loopback-only and requires a custom host-action header. Public networks are never enabled automatically, and non-Windows platforms receive diagnostics plus a manual command.
+
+### Earlier v0.8.x highlights
 
 ### Workspace isolation
 
@@ -439,11 +490,11 @@ v0.8.3 is the current release: **mid-turn resumable secret pauses**, **workspace
 
 ### Quality gate
 
-- **866 tests** across core, CLI, docs, and MCP, including mid-turn secret-pause continuation and cancellation coverage, PDF/DOCX extraction fixtures, provider vision-block mappings, cache-bypass coverage, upload/storage tests, workspace cache/session isolation, busy-switch rejection, and stale-attachment rejection.
+- **883 tests** across core, CLI, docs, and MCP, including Coder + Critic plan/review orchestration, review-limit continuation, accept-with-objections, unclear-verdict pause, reload persistence, missing-key preflight, pricing provenance and no-fabrication rules, firewall loopback/rule-scope safeguards, and the existing secret-pause, attachment, cache, workspace-isolation, and browser coverage.
 - Real-browser smoke covers Modern View rendering, responsive layout, tool cards, restored-session table correction, and image/document attachment uploads.
 - `npm run build`, `npm run typecheck`, `npm run lint`, and the secret guard all pass.
 
-See [CHANGELOG.md](CHANGELOG.md) and the [v0.8.3 release](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.3) for the complete list.
+See [CHANGELOG.md](CHANGELOG.md) and the [v0.9.0 release](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.9.0) for the complete list.
 
 ---
 
@@ -511,7 +562,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for architecture, test conventions, and 
 
 Mugil IDE is released under the [MIT License](LICENSE).
 
-It builds on the ideas and work of the open-source community, including Caveman, RTK, Ponytail, Avoid AI Writing, Watermarks Remover, CodeGraph, and OpenCode. See [ATTRIBUTIONS.md](ATTRIBUTIONS.md) for complete credits and licenses.
+It builds on the ideas and work of the open-source community, including Caveman, RTK, Ponytail, Avoid AI Writing, Watermarks Remover, CodeGraph, and OpenCode. [ATTRIBUTIONS.md](ATTRIBUTIONS.md) credits those concepts and the bundled libraries; [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) reproduces the license texts for the production dependencies and the Bun runtime embedded in standalone binaries. The MIT license texts for vendored marked, KaTeX, and xterm.js assets are also shipped next to those assets in `dist/vendor/`.
 
 <div align="center">
 

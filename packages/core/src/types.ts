@@ -64,6 +64,30 @@ export type ExecutionTopology =
   | 'local-only'
   | 'cloud-only';
 
+export type ModelPricingSource =
+  | 'provider_api'
+  | 'catalog'
+  | 'override'
+  | 'local'
+  | 'unknown';
+
+/**
+ * Pricing provenance for one exact model offered by one serving provider.
+ * Rates are USD per 1M tokens. A missing rate is unknown, never zero.
+ */
+export interface ModelPricing {
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  currency: 'USD';
+  unit: 'per_million_tokens';
+  source: ModelPricingSource;
+  observedAt?: string;
+  catalogVersion?: string;
+  note?: string;
+}
+
 /** Cost figures are USD per 1M tokens, used for routing and budget decisions. */
 export interface ModelSpec {
   id: string;
@@ -73,12 +97,18 @@ export interface ModelSpec {
   costPerMTokOut: number;
   costPerMTokCacheRead?: number;
   costPerMTokCacheWrite?: number;
+  /** Authoritative pricing/provenance. Absent on legacy entries; prefer this over the cost fields. */
+  pricing?: ModelPricing;
   contextWindow: number;
   maxOutputTokens?: number;
   protocol?: 'chat' | 'messages' | 'responses';
   supportsThinking?: boolean;
   /** Whether the model can call tools. Populated from catalog data when available. */
   supportsTools?: boolean;
+  /** Whether the model accepts image content parts/blocks. */
+  supportsImages?: boolean;
+  /** Company that developed the underlying model (not the gateway serving it). */
+  developer?: string;
   provider?: string;
   providerLabel?: string;
   isGo?: boolean;

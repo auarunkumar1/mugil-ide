@@ -15,6 +15,7 @@ import {
 } from '@mugil-ide/core';
 import { runOnce } from './run.js';
 import { startIdeServer } from './server/server.js';
+import { applyWindowsFirewallRule, getFirewallStatus } from './server/firewall.js';
 import { PROVIDERS, maskKey } from './providers.js';
 import { bold, cyan, green, dim } from './terminal/ansi.js';
 import { createShutdownHandler } from './shutdown.js';
@@ -582,10 +583,54 @@ async function launchUi(options: {
   });
 
   const launchUrl = server.tokenUrl || server.url;
+
+  // Before printing a LAN QR/URL, check whether the host firewall is likely to
+  // block it. Windows gets an explicit y/N prompt that requests UAC approval
+  // for a narrowly scoped Private/LocalSubnet rule; non-interactive runs and
+  // other platforms get a diagnostic + manual command instead.
+  let firewallNote = '';
+  if (server.remoteStreamDetails?.primaryNetworkUrl && isRemote) {
+    try {
+      let fw = await getFirewallStatus(server.port, true);
+      if (fw.firewallEnabled === true && fw.rulePresent !== true) {
+        if (fw.canChange && process.platform === 'win32' && process.stdin.isTTY && process.stdout.isTTY) {
+          console.log(`\n  ${bold('🛡 Network access:')} Windows Firewall may block devices on your Wi-Fi.`);
+          console.log(`  ${dim('Scope: TCP for this Mugil executable only, Private networks only, local subnet only — works across random session ports. Windows will ask for administrator approval.')}`);
+          const { createInterface } = await import('node:readline/promises');
+          const rl = createInterface({ input: process.stdin, output: process.stdout });
+          let answer = '';
+          try {
+            answer = (await rl.question('  Allow this app through Windows Firewall on private networks? [y/N] ')).trim().toLowerCase();
+          } finally {
+            rl.close();
+          }
+          if (answer === 'y' || answer === 'yes') {
+            const result = await applyWindowsFirewallRule(server.port, 'allow');
+            fw = await getFirewallStatus(server.port, true);
+            if (result.ok && fw.ready) {
+              firewallNote = green('Firewall: allowed on Private networks for this port.');
+            } else if (result.cancelled) {
+              firewallNote = dim('Firewall permission was cancelled. In-app Stream Session can retry; manual command: ' + (fw.manualCommand || ''));
+            } else {
+              firewallNote = dim(`Firewall change did not complete: ${result.error || fw.summary}`);
+            }
+          } else {
+            firewallNote = dim('Firewall access was not granted. In-app Stream Session can retry; devices may be blocked.');
+          }
+        } else {
+          firewallNote = dim(fw.summary + (fw.manualCommand ? ` Manual: ${fw.manualCommand}` : ''));
+        }
+      }
+    } catch {
+      firewallNote = dim('Could not check firewall access. If devices cannot connect, allow this port for Private/local-subnet clients.');
+    }
+  }
+
   console.log(`\n  ${bold('☁️ Mugil IDE')} ${dim('— Token-Efficient PTY + xterm.js Interface')}`);
   console.log(`  ${green('✓')} Local:   ${bold(cyan(launchUrl))}`);
   if (server.remoteStreamDetails?.primaryNetworkUrl && isRemote) {
     console.log(`  ${green('📱')} Network: ${bold(cyan(server.remoteStreamDetails.primaryNetworkUrl))}`);
+    if (firewallNote) console.log(`  ${firewallNote}`);
     if (server.remoteStreamDetails.qrAnsi) {
       console.log(`\n  ${dim('Scan QR code to stream session to phone / tablet (same Wi-Fi):')}\n`);
       console.log(server.remoteStreamDetails.qrAnsi);

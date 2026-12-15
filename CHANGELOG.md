@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-15
+
+### Added
+
+- **Coder + Critic workflow:** the session setup modal offers single-model chat or a Coder + Critic workflow in one shared transcript. The Critic plans first and/or reviews after each Coder turn using read-only plan mode; the Coder writes code and documentation in act mode. Model, role, and workflow state are shown in the activity bar.
+- **Review cycle limit and explicit continuation:** a 1–5 cycle slider (default 3) bounds automatic revisions. At the limit the workflow pauses without making another call and offers **Continue for one cycle**, **Accept coder’s result**, or **Stop**. Paused decisions survive a browser reload; accepting preserves unresolved objections.
+- **Single-conversation role colours and CRT colourways:** Coder, Critic, and user blocks and active tabs use semantic theme tokens. Added CRT — Amber, Ice Cyan, and Monochrome White alongside Phosphor Green, each with its own terminal palette, glow, scanlines, and role accents (plus border-pattern fallbacks for monochrome and forced-colours modes).
+- **Prominent agent activity bar:** a pinned bar above the conversation shows the active model or role, current activity, elapsed time, cycle count, and Stop. It distinguishes reviewing, planning, waiting for approval/question, paused decisions, and reconnecting; respects reduced motion and announces state changes politely.
+- **Firewall access check and Windows permission flow:** Stream Session now reports whether network access is reachable, detects Windows network profiles/firewall state, and can request a UAC-elevated app-scoped rule: TCP for the actual Mugil executable (`process.execPath`; the portable Bun exe in packaged builds, node.exe in source runs), Private profile, and LocalSubnet. Because it is app-scoped rather than port-scoped, random session ports keep working without another UAC prompt. The change/remove endpoint is restricted to the host’s loopback UI and a custom host-action header; remote devices only see instructions. Linux/macOS get diagnostics and manual commands.
+- **Clipboard image improvements:** pasted clipboard images are picked up from both `files` and `items`, receive deterministic names, and PNG screenshots stay lossless so UI text remains readable. Coder + Critic warns when a selected role is not marked as image-capable.
+
+### Changed
+
+- **Model and pricing metadata:** provider model normalization now carries explicit pricing provenance (`provider_api`, `catalog`, `local`, `unknown`), observation time, developer, and image capability. OpenRouter pricing is converted from per-token decimal strings without inventing cache rates; missing prices remain unknown and are never displayed as `$0`. Direct-provider listings without pricing use exact reviewed-catalog entries only. Cloud catalogues are probed and listed only for providers whose API key is configured, `/api/models?refresh=1` bypasses the cache, and the picker has a refresh control and provenance detail.
+- **Model self-identification:** every agent turn, including subagents and Coder/Critic roles, receives a runtime identity block naming the active model, serving provider, verified developer if known, and role. The previous blanket claim that the model is not developed by Anthropic/OpenAI/Google was removed; unknown developers are described honestly.
+- **Cost tracking:** unknown cloud pricing is excluded from the estimated spend and counted in the status text instead of being shown as a zero-cost turn; provider-published cache-read rates are used when present and otherwise cached input is billed conservatively at the input rate.
+- **License and release packaging:** `THIRD-PARTY-NOTICES.md` is generated from the production dependency tree plus Bun’s runtime license, checked in CI, and shipped with the archives, Debian package, and GitHub release alongside `LICENSE` and `ATTRIBUTIONS.md`. README hero images and product copy highlight the Coder + Critic orchestrator and v0.9.0 features.
+
+### Fixed
+
+- **Cross-provider fuzzy price inheritance:** removed substring-based model metadata lookup so an exact model id is required for a reviewed price.
+- **Unconfigured models no longer appear at all:** cloud catalogues are probed only when their provider has a configured key, so the model modal, header selector, and Coder/Critic pickers show only runnable cloud models plus local models. The synthetic `openrouter/auto` fallback was removed; an empty selector explains that no configured cloud models exist. The setup modal blocks any stale saved selection from an unconfigured provider, and the workflow preflights both role providers before any call; a missing key fails with an actionable result card and no `[mock]` prompt echo. As a second line of defence, an offline mock role response stops the workflow instead of being evaluated as a Critic verdict.
+
 ## [0.8.3] - 2026-12-08
 
 ### Fixed
@@ -843,3 +866,5 @@ a browser-based autonomous AI IDE (there is no TUI / terminal CLI).
 [0.8.2]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.2
 
 [0.8.3]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.8.3
+
+[0.9.0]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.9.0

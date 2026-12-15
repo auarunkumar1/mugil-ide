@@ -2253,6 +2253,176 @@ export function getWebUiHtml(): string {
     @media (prefers-reduced-motion: reduce) {
       .busy-indicator { animation: none; }
     }
+
+    /* ── v0.9.0: theme-aware roles, workflow activity, CRT colourways ── */
+    :root {
+      --role-user: #79c0ff;
+      --role-coder: #2dd4bf;
+      --role-critic: #d2a8ff;
+      --role-single: #58a6ff;
+      --role-waiting: #d29922;
+      --activity-accent: var(--role-single);
+    }
+    [data-theme="nord"] { --role-user: #88c0d0; --role-coder: #a3be8c; --role-critic: #b48ead; --role-single: #88c0d0; --role-waiting: #ebcb8b; }
+    [data-theme="oled"] { --role-user: #60a5fa; --role-coder: #2dd4bf; --role-critic: #c084fc; --role-single: #38bdf8; --role-waiting: #eab308; }
+    [data-theme="dracula"] { --role-user: #8be9fd; --role-coder: #50fa7b; --role-critic: #ff79c6; --role-single: #bd93f9; --role-waiting: #f1fa8c; }
+    [data-theme="cyberpunk"] { --role-user: #38bdf8; --role-coder: #05ffa1; --role-critic: #f0abfc; --role-single: #ff007f; --role-waiting: #facc15; }
+    [data-theme="day"] { --role-user: #0550ae; --role-coder: #0f766e; --role-critic: #7e22ce; --role-single: #0969da; --role-waiting: #9a6700; }
+    [data-theme="crt"], [data-theme="crt-green"] { --role-user: #7df9ff; --role-coder: #33ff33; --role-critic: #ffd166; --role-single: #33ff33; --role-waiting: #ffd166; }
+    [data-theme="crt-amber"] { --role-user: #7dd3fc; --role-coder: #ffb000; --role-critic: #ff8fab; --role-single: #ffb000; --role-waiting: #ffe066; }
+    [data-theme="crt-cyan"] { --role-user: #fde68a; --role-coder: #67e8f9; --role-critic: #c4b5fd; --role-single: #67e8f9; --role-waiting: #fde68a; }
+    [data-theme="crt-white"] { --role-user: #e5e7eb; --role-coder: #ffffff; --role-critic: #c4c4c4; --role-single: #f5f5f5; --role-waiting: #f5f5f5; }
+
+    .chat-bubble.user {
+      border-left: 3px solid var(--role-user) !important;
+      background: color-mix(in srgb, var(--role-user) 9%, var(--panel-bg)) !important;
+    }
+    .chat-bubble.user .chat-bubble-header { color: var(--role-user); }
+    .chat-bubble.assistant.role-coder {
+      border-left: 3px solid var(--role-coder);
+      background: color-mix(in srgb, var(--role-coder) 7%, var(--panel-bg));
+    }
+    .chat-bubble.assistant.role-critic {
+      border-left: 3px solid var(--role-critic);
+      background: color-mix(in srgb, var(--role-critic) 7%, var(--panel-bg));
+    }
+    .chat-bubble.assistant:not(.role-coder):not(.role-critic) {
+      border-left: 3px solid var(--role-single);
+    }
+    .chat-bubble.role-coder .chat-bubble-header { color: var(--role-coder); }
+    .chat-bubble.role-critic .chat-bubble-header { color: var(--role-critic); }
+    .chat-bubble.user .chat-bubble-header { color: var(--role-user); }
+    .chat-bubble-header { gap: 8px; flex-wrap: wrap; }
+    .chat-bubble-header .role-badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700;
+      border: 1px solid currentColor; background: color-mix(in srgb, currentColor 12%, transparent);
+    }
+    .chat-bubble-header .model-chip { font-size: 10px; color: var(--text-dim); font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+    .tool-call-card.role-coder { border-left: 3px solid var(--role-coder); }
+    .tool-call-card.role-critic { border-left: 3px solid var(--role-critic); }
+    [data-theme="crt-white"] .chat-bubble.assistant.role-critic { border-left-style: dashed; }
+    [data-theme="crt-white"] .chat-bubble.assistant.role-coder { border-left-style: double; border-left-width: 5px; }
+    [data-theme="crt-white"] .chat-bubble.user { outline: 1px dashed color-mix(in srgb, var(--role-user) 45%, transparent); outline-offset: -4px; }
+
+    /* Active chat tab picks up the role currently working in the single pane. */
+    #chat-pane[data-workflow-role="coder"] .pane-tabs .tab-btn.active { border-bottom-color: var(--role-coder); color: var(--role-coder); }
+    #chat-pane[data-workflow-role="critic"] .pane-tabs .tab-btn.active { border-bottom-color: var(--role-critic); color: var(--role-critic); }
+    #chat-pane[data-workflow-role="user"] .pane-tabs .tab-btn.active { border-bottom-color: var(--role-user); color: var(--role-user); }
+    #chat-pane[data-workflow-role="coder"] .turn-chip.active, #chat-pane[data-workflow-role="coder"] .view-toggle-btn.active { border-color: var(--role-coder); color: var(--role-coder); }
+    #chat-pane[data-workflow-role="critic"] .view-toggle-btn.active { border-color: var(--role-critic); color: var(--role-critic); }
+
+    /* Prominent, pinned agent activity bar (not the tiny status-bar line). */
+    .agent-activity-bar {
+      display: none;
+      align-items: center;
+      gap: 12px;
+      margin: 0 8px 6px;
+      padding: 9px 12px;
+      border: 1px solid color-mix(in srgb, var(--activity-accent) 55%, var(--border));
+      border-left: 4px solid var(--activity-accent);
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--activity-accent) 12%, var(--panel-bg));
+      color: var(--text);
+      box-shadow: 0 4px 18px color-mix(in srgb, var(--activity-accent) 18%, transparent);
+      z-index: 6;
+      flex: 0 0 auto;
+    }
+    .agent-activity-bar.visible { display: flex; }
+    .agent-activity-bar[data-role="user"] { --activity-accent: var(--role-user); }
+    .agent-activity-bar[data-role="coder"] { --activity-accent: var(--role-coder); }
+    .agent-activity-bar[data-role="critic"] { --activity-accent: var(--role-critic); }
+    .agent-activity-bar[data-role="single"] { --activity-accent: var(--role-single); }
+    .agent-activity-bar[data-state="waiting"], .agent-activity-bar[data-state="paused"] { --activity-accent: var(--role-waiting); box-shadow: none; }
+    .agent-activity-bar[data-state="error"] { --activity-accent: var(--red); box-shadow: none; }
+    .activity-marker {
+      width: 12px; height: 12px; border-radius: 50%; flex: 0 0 auto;
+      background: var(--activity-accent);
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--activity-accent) 22%, transparent);
+      animation: activityPulse 1.25s ease-in-out infinite;
+    }
+    .agent-activity-bar[data-state="waiting"] .activity-marker,
+    .agent-activity-bar[data-state="paused"] .activity-marker,
+    .agent-activity-bar[data-state="error"] .activity-marker { animation: none; border-radius: 3px; transform: rotate(45deg); }
+    @keyframes activityPulse { 0%,100% { transform: scale(0.82); opacity: 0.65; } 50% { transform: scale(1.08); opacity: 1; } }
+    .activity-copy { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; }
+    .activity-headline { font-size: 13px; font-weight: 800; letter-spacing: 0.01em; color: var(--activity-accent); }
+    .activity-detail { font-size: 11px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .activity-meta { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; font-size: 11px; }
+    .activity-cycle { padding: 2px 8px; border: 1px solid color-mix(in srgb, var(--activity-accent) 50%, var(--border)); border-radius: 999px; color: var(--text); white-space: nowrap; }
+    .activity-elapsed { font-family: ui-monospace, monospace; color: var(--text-dim); min-width: 34px; text-align: right; }
+    .activity-stop { padding: 5px 11px; font-size: 11px; }
+
+    /* Coder + Critic decision panel, shown only when paused at the review limit or unclear verdict. */
+    #workflow-decision-panel {
+      display: none; flex: 0 0 auto; margin: 0 8px 6px; padding: 12px 14px;
+      border: 1px solid color-mix(in srgb, var(--role-waiting) 55%, var(--border));
+      border-left: 4px solid var(--role-waiting); border-radius: 10px;
+      background: color-mix(in srgb, var(--role-waiting) 10%, var(--panel-bg));
+    }
+    #workflow-decision-panel.visible { display: block; }
+    .decision-title { font-weight: 800; font-size: 13px; color: var(--role-waiting); margin-bottom: 4px; }
+    .decision-summary { font-size: 12px; color: var(--text); white-space: pre-wrap; line-height: 1.45; max-height: 120px; overflow: auto; margin-bottom: 8px; }
+    .decision-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .decision-controls label { font-size: 11px; color: var(--text-dim); display: flex; align-items: center; gap: 6px; }
+    .decision-controls input[type="range"] { width: 110px; accent-color: var(--role-waiting); }
+    .decision-hint { font-size: 10.5px; color: var(--text-dim); margin-top: 6px; }
+    .workflow-result-card {
+      margin: 4px auto; max-width: 1100px; padding: 9px 12px; border-radius: 8px;
+      border: 1px solid var(--border); border-left: 4px solid var(--role-single);
+      background: color-mix(in srgb, var(--role-single) 8%, var(--panel-bg));
+      font-size: 12px; color: var(--text);
+    }
+    .workflow-result-card.unresolved { border-left-color: var(--role-waiting); background: color-mix(in srgb, var(--role-waiting) 9%, var(--panel-bg)); }
+    .workflow-result-card.failed { border-left-color: var(--red); }
+    .workflow-result-title { font-weight: 800; margin-bottom: 2px; }
+    .workflow-result-body { white-space: pre-wrap; color: var(--text-dim); line-height: 1.45; max-height: 140px; overflow: auto; }
+
+    /* Setup modal workflow cards */
+    .setup-workflow-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .workflow-choice { cursor: pointer; border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; background: color-mix(in srgb, var(--card-bg) 70%, transparent); }
+    .workflow-choice.active { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
+    .workflow-choice strong { display: block; font-size: 12px; color: var(--text); }
+    .workflow-choice span { display: block; font-size: 10.5px; color: var(--text-dim); margin-top: 2px; }
+    #setup-dual-options { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
+    #setup-dual-options select { width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 6px 8px; border-radius: 6px; font-size: 12px; font-family: inherit; }
+    .dual-select-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .dual-select-row label { font-size: 11px; color: var(--text-dim); display: block; margin-bottom: 3px; }
+    .role-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+
+    /* CRT colourways share one structural effect layer and take hue from tokens. */
+    [data-theme="crt-green"] { color-scheme: dark; --bg:#070d07; --panel-bg:#030803; --card-bg:#0a130a; --border:#143514; --text:#33ff33; --text-dim:#1ea81e; --accent:#00ff66; --green:#33ff33; --magenta:#ffb000; --yellow:#ffd700; --red:#ff3333; --diff-add:#00ff6625; --diff-add-text:#33ff33; --diff-del:#ff333325; --diff-del-text:#ff5555; --crt-glow:51,255,51; }
+    [data-theme="crt-amber"] { color-scheme: dark; --bg:#0d0903; --panel-bg:#080502; --card-bg:#171005; --border:#4a320b; --text:#ffb000; --text-dim:#d18f00; --accent:#ffd166; --green:#ffc857; --magenta:#ff8fab; --yellow:#ffe066; --red:#ff6b6b; --diff-add:#ffb00026; --diff-add-text:#ffc857; --diff-del:#ff6b6b26; --diff-del-text:#ff8f8f; --crt-glow:255,176,0; }
+    [data-theme="crt-cyan"] { color-scheme: dark; --bg:#03101a; --panel-bg:#020a10; --card-bg:#071a26; --border:#12445a; --text:#67e8f9; --text-dim:#3bb6cc; --accent:#a5f3fc; --green:#67e8f9; --magenta:#c4b5fd; --yellow:#fde68a; --red:#fb7185; --diff-add:#67e8f926; --diff-add-text:#a5f3fc; --diff-del:#fb718526; --diff-del-text:#fda4af; --crt-glow:103,232,249; }
+    [data-theme="crt-white"] { color-scheme: dark; --bg:#0b0b0b; --panel-bg:#050505; --card-bg:#151515; --border:#3f3f3f; --text:#f5f5f5; --text-dim:#b8b8b8; --accent:#ffffff; --green:#f5f5f5; --magenta:#d4d4d4; --yellow:#ffffff; --red:#ffb3b3; --diff-add:#ffffff20; --diff-add-text:#ffffff; --diff-del:#ffffff12; --diff-del-text:#d4d4d4; --crt-glow:245,245,245; }
+    [data-theme^="crt-"] #workspace, [data-theme^="crt-"] .xterm, [data-theme^="crt-"] .chat-bubble-content {
+      text-shadow: 0 0 5px rgba(var(--crt-glow), 0.4);
+    }
+    [data-theme^="crt-"] #terminal-pane, [data-theme^="crt-"] #agent-view { position: relative; }
+    [data-theme^="crt-"] #terminal-pane::after, [data-theme^="crt-"] #agent-view::after {
+      content: " "; display: block; position: absolute; inset: 0; pointer-events: none; opacity: 0.5; z-index: 10;
+      background: linear-gradient(rgba(var(--crt-glow), 0) 50%, rgba(0, 0, 0, 0.24) 50%); background-size: 100% 4px;
+    }
+    [data-theme^="crt-"] .btn { border-color: color-mix(in srgb, var(--text-dim) 75%, var(--border)); color: var(--text); }
+    [data-theme^="crt-"] .btn-primary { background: color-mix(in srgb, var(--accent) 15%, transparent) !important; border-color: var(--accent) !important; color: var(--accent) !important; box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 30%, transparent); }
+    [data-theme^="crt-"] .chat-bubble-header, [data-theme^="crt-"] .activity-headline { text-shadow: 0 0 6px currentColor; }
+    @media (prefers-reduced-motion: reduce) {
+      .activity-marker { animation: none !important; }
+    }
+    @media (prefers-contrast: more), (forced-colors: active) {
+      .chat-bubble { border: 1px solid CanvasText !important; border-left-width: 5px !important; }
+      .agent-activity-bar { border: 2px solid CanvasText; box-shadow: none; }
+      .role-dot { forced-color-adjust: none; }
+    }
+    @media (max-width: 640px) {
+      .activity-headline { font-size: 12.5px; }
+      .activity-detail { max-width: 48vw; }
+      .activity-cycle { display: none; }
+      .agent-activity-bar { gap: 8px; padding: 8px 9px; margin: 0 4px 4px; }
+      .activity-stop { padding: 5px 8px; }
+      .setup-workflow-grid, .dual-select-row { grid-template-columns: 1fr; }
+      #workflow-decision-panel { margin: 0 4px 4px; padding: 10px; }
+    }
   </style>
 </head>
 <body>
@@ -2449,7 +2619,16 @@ export function getWebUiHtml(): string {
               <span style="width:10px;height:10px;border-radius:50%;background:#ffffff;border:1px solid #d0d7de;display:inline-block;"></span> ☀️ Day / White (Light)
             </button>
             <button class="menu-item-btn" onclick="closeMenuDropdown(); setTheme('crt');">
-              <span style="width:10px;height:10px;border-radius:50%;background:#33ff33;box-shadow:0 0 4px #33ff33;display:inline-block;"></span> 📺 CRT Retro (Phosphor)
+              <span style="width:10px;height:10px;border-radius:50%;background:#33ff33;box-shadow:0 0 4px #33ff33;display:inline-block;"></span> 📺 CRT — Phosphor Green
+            </button>
+            <button class="menu-item-btn" onclick="closeMenuDropdown(); setTheme('crt-amber');">
+              <span style="width:10px;height:10px;border-radius:50%;background:#ffb000;box-shadow:0 0 4px #ffb000;display:inline-block;"></span> 📺 CRT — Amber
+            </button>
+            <button class="menu-item-btn" onclick="closeMenuDropdown(); setTheme('crt-cyan');">
+              <span style="width:10px;height:10px;border-radius:50%;background:#67e8f9;box-shadow:0 0 4px #67e8f9;display:inline-block;"></span> 📺 CRT — Ice Cyan
+            </button>
+            <button class="menu-item-btn" onclick="closeMenuDropdown(); setTheme('crt-white');">
+              <span style="width:10px;height:10px;border-radius:50%;background:#f5f5f5;box-shadow:0 0 4px #f5f5f5;display:inline-block;"></span> 📺 CRT — Monochrome White
             </button>
             <button class="menu-item-btn" onclick="closeMenuDropdown(); setTheme('nord');">
               <span style="width:10px;height:10px;border-radius:50%;background:#88c0d0;display:inline-block;"></span> Nordic (Nord)
@@ -2592,6 +2771,7 @@ export function getWebUiHtml(): string {
           <button class="btn pane-toggle-btn active" id="toggle-files-btn" onclick="toggleFilesPane()" title="Toggle Files Panel">📁 Files</button>
           <button class="btn pane-toggle-btn active" id="toggle-diff-btn" onclick="toggleDiffPane()" title="Toggle Diff Viewer">🔍 Diff (<span id="diff-count">0</span>)</button>
           <button class="btn" style="padding:2px 6px; font-size:10px;" onclick="openModelModal()"><span class="desktop-label">Switch Model ▾</span><span class="mobile-label" style="display:none;">🧠 Model</span></button>
+          <button class="btn" style="padding:2px 6px; font-size:10px;" onclick="openSessionSetupModal()" title="Choose single-model chat or Coder + Critic, models and review cycles">🧭 <span class="desktop-label">Workflow</span></button>
           <button class="btn" style="padding:2px 6px; font-size:10px;" onclick="sendAgentCmd('/reset')"><span class="desktop-label">Reset Context</span><span class="mobile-label" style="display:none;">↺ Clear</span></button>
         </div>
       </div>
@@ -2605,6 +2785,20 @@ export function getWebUiHtml(): string {
         <button id="view-toggle-modern" class="view-toggle-btn active" onclick="switchAgentViewMode('modern')">✨ Modern View</button>
         <button id="view-toggle-terminal" class="view-toggle-btn" onclick="switchAgentViewMode('terminal')">💻 Raw Terminal</button>
         <span id="modern-renderer-badge" title="Modern View renderer build" style="margin-left:auto; padding:0 6px; font-size:9.5px; color:var(--text-dim); font-family:ui-monospace,monospace;">marked 18</span>
+      </div>
+
+      <!-- Prominent agent activity indicator: pinned above the single conversation stream -->
+      <div id="agent-activity-bar" class="agent-activity-bar" data-state="idle" data-role="single" role="status" aria-live="polite" aria-atomic="true">
+        <span class="activity-marker" aria-hidden="true"></span>
+        <div class="activity-copy">
+          <span class="activity-headline" id="activity-headline">Model working</span>
+          <span class="activity-detail" id="activity-detail">Starting…</span>
+        </div>
+        <div class="activity-meta">
+          <span class="activity-cycle" id="activity-cycle" style="display:none;"></span>
+          <span class="activity-elapsed" id="activity-elapsed">0s</span>
+          <button type="button" class="btn activity-stop" id="activity-stop-btn" onclick="stopAgentTurn()" title="Stop the active turn or workflow">■ Stop</button>
+        </div>
       </div>
 
       <div id="terminal-container">
@@ -2663,6 +2857,19 @@ export function getWebUiHtml(): string {
             <span id="browser-last-action"></span>
           </div>
         </div>
+      </div>
+
+      <!-- Coder + Critic decision panel: appears only when the workflow pauses for the user -->
+      <div id="workflow-decision-panel" role="region" aria-label="Coder and Critic decision">
+        <div class="decision-title" id="decision-title">Your decision needed</div>
+        <div class="decision-summary" id="decision-summary"></div>
+        <div class="decision-controls">
+          <button type="button" class="btn btn-primary" id="decision-continue-btn" onclick="continueDualWorkflow()">▶ Continue for one cycle</button>
+          <label>Review cycles <input type="range" id="decision-cycle-slider" min="1" max="8" step="1" value="3" oninput="onDecisionCycleSlider(this.value)" /><span id="decision-cycle-value">3</span></label>
+          <button type="button" class="btn" onclick="acceptDualWorkflow()">Accept coder’s result</button>
+          <button type="button" class="btn" onclick="stopDualWorkflow()">■ Stop</button>
+        </div>
+        <div class="decision-hint">Continuing grants another coder revision and critic review. Accepting finishes without another model call and keeps unresolved objections listed in the transcript.</div>
       </div>
 
       <!-- Multi-Line Prompt Input (5-6 Lines Height) -->
@@ -2773,6 +2980,14 @@ export function getWebUiHtml(): string {
         </p>
         <div style="font-size:11px; color:#58a6ff; background:rgba(56,139,253,0.1); border:1px solid rgba(56,139,253,0.25); border-radius:6px; padding:6px 10px; margin-bottom:12px; text-align:left; line-height:1.4;">
           📶 <b>Wi-Fi Check:</b> Ensure your mobile device is connected to the same local Wi-Fi router (not cellular data).
+        </div>
+        <div id="remote-firewall-panel" style="font-size:11.5px; text-align:left; border:1px solid var(--border); border-radius:8px; padding:9px 10px; margin-bottom:10px; background:var(--panel-bg);">
+          <div id="remote-firewall-status" style="line-height:1.4;">Checking whether network devices can reach this server…</div>
+          <div id="remote-firewall-actions" style="display:none; margin-top:7px; flex-wrap:wrap; gap:6px;">
+            <button type="button" class="btn btn-primary" id="remote-firewall-allow" onclick="changeRemoteFirewall('allow')">🛡 Allow on Private networks…</button>
+            <button type="button" class="btn" id="remote-firewall-remove" onclick="changeRemoteFirewall('remove')">Remove rule…</button>
+          </div>
+          <div id="remote-firewall-note" style="display:none; margin-top:6px; color:var(--text-dim); font-size:10.5px; line-height:1.4;"></div>
         </div>
         <div id="qr-code-display" style="display:flex; justify-content:center; align-items:center; margin:12px auto; padding:12px; background:#ffffff; border-radius:12px; width:220px; height:220px; box-shadow:0 8px 24px rgba(0,0,0,0.3);">
           <div style="color:#000;">Loading QR Code...</div>
@@ -3238,6 +3453,52 @@ export function getWebUiHtml(): string {
           </div>
         </div>
 
+        <!-- Workflow: one model, or Coder + Critic in the same single conversation stream -->
+        <div style="background:#11151c; border:1px solid var(--border); border-radius:6px; padding:12px 14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <label style="font-size:12px; font-weight:600; color:var(--text); margin-bottom:0;">🧭 Conversation Workflow:</label>
+            <span id="setup-workflow-status" style="font-size:11px; color:var(--text-dim);">Single model chat</span>
+          </div>
+          <div class="setup-workflow-grid" role="radiogroup" aria-label="Conversation workflow">
+            <div class="workflow-choice active" id="setup-workflow-single" role="radio" aria-checked="true" tabindex="0" onclick="setSetupWorkflowMode('single')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();setSetupWorkflowMode('single');}">
+              <strong>💬 Single model chat</strong>
+              <span>One model answers in the usual conversation.</span>
+            </div>
+            <div class="workflow-choice" id="setup-workflow-dual" role="radio" aria-checked="false" tabindex="0" onclick="setSetupWorkflowMode('dual')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();setSetupWorkflowMode('dual');}">
+              <strong><span class="role-dot" style="background:var(--role-coder);"></span>Coder <span style="color:var(--text-dim);">+</span> <span class="role-dot" style="background:var(--role-critic);"></span>Critic</strong>
+              <span>One shared transcript. Critic plans/reviews read-only; Coder writes code and docs.</span>
+            </div>
+          </div>
+          <div id="setup-dual-options" style="display:none;">
+            <div class="dual-select-row">
+              <div>
+                <label for="setup-coder-model-select"><span class="role-dot" style="background:var(--role-coder);"></span>Coder model (writes code & docs)</label>
+                <select id="setup-coder-model-select"></select>
+              </div>
+              <div>
+                <label for="setup-critic-model-select"><span class="role-dot" style="background:var(--role-critic);"></span>Critic model (plans / reviews, read-only)</label>
+                <select id="setup-critic-model-select"></select>
+              </div>
+            </div>
+            <div class="dual-select-row" style="margin-top:8px;">
+              <div>
+                <label for="setup-critic-duties-select">Critic duties</label>
+                <select id="setup-critic-duties-select">
+                  <option value="both">Plan first, then review</option>
+                  <option value="review">Review only</option>
+                  <option value="plan">Plan only (no review loop)</option>
+                </select>
+              </div>
+              <div>
+                <label for="setup-workflow-cycles">Review cycles: <b id="setup-workflow-cycles-value">3</b></label>
+                <input type="range" id="setup-workflow-cycles" min="1" max="5" step="1" value="3" oninput="onSetupWorkflowCycles(this.value)" style="width:100%; accent-color:var(--role-critic);" />
+              </div>
+            </div>
+            <div style="font-size:10.5px; color:var(--text-dim); margin-top:6px;">A cycle is one Coder attempt followed by one Critic review. At the limit the workflow pauses — no extra call is made until you choose Continue, Accept, or Stop. Both roles see attached images; pick vision-capable models for screenshots.</div>
+            <div id="setup-workflow-warning" style="display:none; margin-top:6px; font-size:10.5px; color:var(--role-waiting);"></div>
+          </div>
+        </div>
+
         <!-- Section: Local Offline AI Model Selector -->
         <div style="background:#11151c; border:1px solid var(--border); border-radius:6px; padding:12px 14px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
@@ -3266,7 +3527,10 @@ export function getWebUiHtml(): string {
               <span style="font-size:14px;">☁️</span>
               <label style="font-size:12px; font-weight:600; color:var(--text); margin-bottom:0;" for="setup-cloud-model-select">Cloud AI Model (Online API):</label>
             </div>
-            <button type="button" class="btn" onclick="openAccountModal();" style="font-size:10.5px; padding:2px 8px; color:var(--accent);">🔑 Manage API Keys</button>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn" onclick="loadModels(true);" style="font-size:10.5px; padding:2px 8px;" title="Re-fetch provider model lists and live pricing">↻ Refresh lists & prices</button>
+              <button type="button" class="btn" onclick="openAccountModal();" style="font-size:10.5px; padding:2px 8px; color:var(--accent);">🔑 Manage API Keys</button>
+            </div>
           </div>
           <select id="setup-cloud-model-select" onchange="onSetupCloudModelChange()" style="width:100%; background:#0d1117; border:1px solid var(--border); color:var(--text); padding:7px 10px; border-radius:6px; font-size:12.5px; font-family:inherit;">
             <option value="">Loading cloud models...</option>
@@ -3918,19 +4182,27 @@ export function getWebUiHtml(): string {
         }
       },
       'crt': {
-        name: 'CRT Retro (Phosphor)',
+        name: 'CRT — Phosphor Green',
         xterm: {
-          background: '#070d07',
-          foreground: '#33ff33',
-          cursor: '#33ff33',
-          black: '#001a00',
-          red: '#ff3333',
-          green: '#33ff33',
-          yellow: '#ffd700',
-          blue: '#00ffcc',
-          magenta: '#ffb000',
-          cyan: '#33ffff',
-          white: '#e6ffe6',
+          background: '#070d07', foreground: '#33ff33', cursor: '#33ff33', black: '#001a00', red: '#ff3333', green: '#33ff33', yellow: '#ffd700', blue: '#00ffcc', magenta: '#ffb000', cyan: '#33ffff', white: '#e6ffe6',
+        }
+      },
+      'crt-amber': {
+        name: 'CRT — Amber',
+        xterm: {
+          background: '#0d0903', foreground: '#ffb000', cursor: '#ffb000', black: '#1a1002', red: '#ff6b6b', green: '#ffc857', yellow: '#ffe066', blue: '#8bd3dd', magenta: '#ff8fab', cyan: '#ffd166', white: '#fff1cc',
+        }
+      },
+      'crt-cyan': {
+        name: 'CRT — Ice Cyan',
+        xterm: {
+          background: '#03101a', foreground: '#67e8f9', cursor: '#67e8f9', black: '#020a10', red: '#fb7185', green: '#67e8f9', yellow: '#fde68a', blue: '#93c5fd', magenta: '#c4b5fd', cyan: '#a5f3fc', white: '#ecfeff',
+        }
+      },
+      'crt-white': {
+        name: 'CRT — Monochrome White',
+        xterm: {
+          background: '#0b0b0b', foreground: '#f5f5f5', cursor: '#ffffff', black: '#1a1a1a', red: '#ffb3b3', green: '#f5f5f5', yellow: '#ffffff', blue: '#d4d4d4', magenta: '#e5e5e5', cyan: '#fafafa', white: '#ffffff',
         }
       }
     };
@@ -3946,7 +4218,7 @@ export function getWebUiHtml(): string {
       localStorage.setItem('mugil_ide_theme', name);
       document.documentElement.setAttribute('data-theme', name);
       const palette = THEMES[name].xterm;
-      const cursorColor = name === 'day' ? '#0969da' : (name === 'crt' ? '#33ff33' : '#3fb950');
+      const cursorColor = name === 'day' ? '#0969da' : (name.startsWith('crt') ? palette.foreground : '#3fb950');
       if (agentTerm && agentTerm.options) agentTerm.options.theme = { ...palette };
       if (ptyTerm && ptyTerm.options) ptyTerm.options.theme = { ...palette, cursor: cursorColor };
       const themeLabel = document.getElementById('menu-theme-name');
@@ -3992,6 +4264,16 @@ export function getWebUiHtml(): string {
     const ATTACHMENT_DOC_MIME = { txt: 'text/plain', md: 'text/markdown', markdown: 'text/markdown', csv: 'text/csv', json: 'application/json', log: 'text/plain', ndjson: 'application/x-ndjson', pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
     let currentToolCard = null;
     let currentIsLocalEngine = false;
+    let workflowState = null;
+    let workflowPausedLocally = false;
+    let currentActivityText = '';
+    let agentTurnStartedAt = 0;
+    let activityTimer = null;
+    let wsConnected = false;
+    let approvalWaiting = false;
+    let questionWaiting = false;
+    let setupWorkflowMode = 'single';
+    let lastWorkflowNoticeKey = '';
 
     /** Menu fallback for the Modern/Raw toggle (hidden on mobile). */
     function toggleAgentViewMode() {
@@ -4135,14 +4417,19 @@ export function getWebUiHtml(): string {
       canvas.height = Math.max(1, Math.round(height * scale));
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Could not prepare image');
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // Clipboard screenshots/UI captures are usually PNG: keep them lossless so
+      // small text stays readable. Photos stay JPEG to control upload size.
+      const preserveLossless = detected.mime === 'image/png';
+      if (!preserveLossless) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const resized = canvas.toDataURL('image/jpeg', 0.86);
+      const resized = preserveLossless ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.86);
       return {
         name: file.name,
-        mime: 'image/jpeg',
-        size: file.size,
+        mime: preserveLossless ? 'image/png' : 'image/jpeg',
+        size: Math.round((resized.length - resized.indexOf(',') - 1) * 0.75),
         kind: 'image',
         dataBase64: resized.slice(resized.indexOf(',') + 1),
         previewUrl: resized,
@@ -4330,29 +4617,260 @@ export function getWebUiHtml(): string {
       const input = document.getElementById('chat-input');
       if (input) {
         input.addEventListener('paste', function (event) {
-          const files = event.clipboardData && event.clipboardData.files;
-          if (files && files.length > 0) {
+          const cb = event.clipboardData;
+          if (!cb) return;
+          const files = [];
+          if (cb.files && cb.files.length > 0) {
+            for (let i = 0; i < cb.files.length; i++) files.push(cb.files[i]);
+          } else if (cb.items && cb.items.length > 0) {
+            for (let i = 0; i < cb.items.length; i++) {
+              const item = cb.items[i];
+              if (item && item.kind === 'file') {
+                const f = item.getAsFile();
+                if (f) files.push(f);
+              }
+            }
+          }
+          if (files.length > 0) {
             event.preventDefault();
-            handleAttachmentFiles(files);
+            const named = files.map(function (f, idx) {
+              if (f.name && f.name !== 'image.png' && f.name !== 'image.jpg' && f.name !== 'image.jpeg') return f;
+              const ext = (f.type === 'image/jpeg') ? 'jpg' : (f.type === 'image/webp' ? 'webp' : (f.type === 'image/gif' ? 'gif' : 'png'));
+              const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+              try { return new File([f], 'clipboard-' + stamp + '-' + (idx + 1) + '.' + ext, { type: f.type || 'image/png' }); } catch (e) { return f; }
+            });
+            handleAttachmentFiles(named);
           }
         });
       }
     })();
+
+    function currentRoleMeta() {
+      const st = workflowState;
+      if (st && st.enabled && st.role && (st.status === 'running' || st.status === 'awaiting_decision')) {
+        const isCoder = st.role === 'coder';
+        return {
+          role: st.role,
+          label: isCoder ? 'Coder' : 'Critic',
+          icon: isCoder ? '🛠' : '🧐',
+          cls: isCoder ? 'role-coder' : 'role-critic',
+          model: st.model || activeModelId || '',
+        };
+      }
+      return { role: 'assistant', label: 'Assistant', icon: '🤖', cls: '', model: activeModelId || '' };
+    }
+
+    function setChatWorkflowRole(role) {
+      const pane = document.getElementById('chat-pane');
+      if (!pane) return;
+      if (role) pane.setAttribute('data-workflow-role', role);
+      else pane.removeAttribute('data-workflow-role');
+    }
+
+    function formatActivityElapsed(startedAt) {
+      if (!startedAt) return '0s';
+      const sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+      if (sec < 60) return sec + 's';
+      const mins = Math.floor(sec / 60);
+      return mins + 'm ' + String(sec % 60).padStart(2, '0') + 's';
+    }
+
+    function updateActivityElapsed() {
+      const bar = document.getElementById('agent-activity-bar');
+      const el = document.getElementById('activity-elapsed');
+      if (!bar || !el) return;
+      el.textContent = formatActivityElapsed(bar._startedAt || 0);
+    }
+
+    function updateAgentActivity() {
+      const bar = document.getElementById('agent-activity-bar');
+      if (!bar) return;
+      let visible = false;
+      let stateName = 'running';
+      let role = 'single';
+      let headline = '';
+      let detail = '';
+      let cycle = '';
+      let startedAt = 0;
+      let showStop = true;
+      const st = workflowState;
+      const workflowRunning = Boolean(st && st.enabled && st.status === 'running');
+      const workflowPaused = Boolean(st && st.enabled && st.status === 'awaiting_decision');
+      if (!wsConnected && (agentBusy || workflowRunning)) {
+        visible = true; stateName = 'error'; headline = 'Reconnecting…';
+        detail = 'Connection lost. The activity state will be restored when Mugil IDE reconnects.';
+        showStop = false;
+      } else if (approvalWaiting) {
+        visible = true; stateName = 'waiting'; role = 'user'; headline = 'Waiting for your approval';
+        detail = 'A tool call needs your permission before the agent can continue.';
+        showStop = false;
+      } else if (questionWaiting) {
+        visible = true; stateName = 'waiting'; role = 'user'; headline = 'Waiting for your answer';
+        detail = 'The agent asked a question and needs your choice to continue.';
+        showStop = false;
+      } else if (workflowRunning) {
+        visible = true; role = st.role || 'single';
+        stateName = 'running';
+        if (st.role === 'coder') headline = 'Coder working';
+        else if (st.phase === 'planning') headline = 'Critic planning';
+        else headline = 'Critic reviewing';
+        detail = (st.model || '') + ' · ' + (currentActivityText || st.message || 'Working');
+        cycle = 'Cycle ' + st.cycle + ' of ' + st.maxCycles;
+        startedAt = st.roleStartedAt || st.startedAt || 0;
+      } else if (workflowPaused) {
+        visible = true; role = st.role || 'critic'; stateName = 'paused';
+        headline = 'Waiting for your decision';
+        detail = st.message || 'Review limit reached. Continue, accept, or stop.';
+        cycle = 'Cycle ' + st.cycle + ' of ' + st.maxCycles;
+        showStop = false;
+      } else if (agentBusy) {
+        visible = true; role = 'single'; stateName = 'running';
+        headline = 'Model working';
+        detail = (activeModelId || 'Model') + ' · ' + (currentActivityText || 'Thinking');
+        startedAt = agentTurnStartedAt || Date.now();
+      }
+      bar.classList.toggle('visible', visible);
+      bar.dataset.state = stateName;
+      bar.dataset.role = role;
+      bar._startedAt = startedAt;
+      const head = document.getElementById('activity-headline');
+      const det = document.getElementById('activity-detail');
+      const cyc = document.getElementById('activity-cycle');
+      const stop = document.getElementById('activity-stop-btn');
+      if (head) head.textContent = headline;
+      if (det) det.textContent = detail;
+      if (cyc) { cyc.textContent = cycle; cyc.style.display = cycle ? '' : 'none'; }
+      if (stop) stop.style.display = showStop && visible ? '' : 'none';
+      if (visible) {
+        updateActivityElapsed();
+        if (!activityTimer) activityTimer = setInterval(updateActivityElapsed, 1000);
+      } else if (activityTimer) {
+        clearInterval(activityTimer);
+        activityTimer = null;
+      }
+    }
+
+    function updateDecisionPanel() {
+      const panel = document.getElementById('workflow-decision-panel');
+      if (!panel) return;
+      const st = workflowState;
+      const show = Boolean(st && st.enabled && st.status === 'awaiting_decision');
+      panel.classList.toggle('visible', show);
+      if (!show) return;
+      const title = document.getElementById('decision-title');
+      const summary = document.getElementById('decision-summary');
+      const slider = document.getElementById('decision-cycle-slider');
+      const sliderValue = document.getElementById('decision-cycle-value');
+      const btn = document.getElementById('decision-continue-btn');
+      if (title) {
+        title.textContent = st.verdict === 'unclear'
+          ? 'Critic verdict was unclear — your call is needed'
+          : 'Review limit reached — your call is needed';
+      }
+      if (summary) {
+        summary.textContent = st.unresolved || st.message || 'The workflow paused before making another model call.';
+        summary.scrollTop = 0;
+      }
+      const maxCycles = (st.config && st.config.maxCycles) || st.maxCycles || 3;
+      if (slider) {
+        slider.max = String(Math.max(8, maxCycles, (st.cycle || 0) + 1));
+        slider.value = String(maxCycles);
+      }
+      if (sliderValue) sliderValue.textContent = String(maxCycles);
+      if (btn) btn.textContent = '▶ Continue for one cycle (next: ' + ((st.cycle || 0) + 1) + ')';
+    }
+
+    function onDecisionCycleSlider(value) {
+      const v = Math.max(1, Math.min(20, parseInt(value, 10) || 3));
+      const el = document.getElementById('decision-cycle-value');
+      if (el) el.textContent = String(v);
+      if (!workflowState || !workflowState.enabled) return;
+      const cfg = Object.assign({}, workflowState.config || {}, { enabled: true, maxCycles: v });
+      sendWorkflowConfig(cfg);
+    }
+
+    function continueDualWorkflow() {
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'workflow_continue' }));
+      currentActivityText = '';
+      agentTurnStartedAt = Date.now();
+      setAgentBusy(true);
+    }
+
+    function acceptDualWorkflow() {
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'workflow_accept' }));
+    }
+
+    function stopDualWorkflow() {
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'workflow_stop' }));
+    }
+
+    function sendWorkflowConfig(cfg) {
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'set_workflow', config: cfg }));
+    }
+
+    function appendWorkflowResultCard(state) {
+      const stream = document.getElementById('modern-chat-stream');
+      if (!stream) return;
+      const key = [state.status, state.cycle, state.verdict || '', state.startedAt || '', state.message || ''].join('|');
+      if (key === lastWorkflowNoticeKey) return;
+      lastWorkflowNoticeKey = key;
+      const card = document.createElement('div');
+      const unresolved = Boolean(state.unresolved);
+      card.className = 'workflow-result-card' + (state.status === 'failed' ? ' failed' : (unresolved || state.status === 'stopped' ? ' unresolved' : ''));
+      card.setAttribute('role', 'status');
+      const title = document.createElement('div');
+      title.className = 'workflow-result-title';
+      if (state.status === 'failed') title.textContent = '⚠ Coder + Critic failed';
+      else if (state.status === 'stopped') title.textContent = '■ Coder + Critic stopped';
+      else if (state.verdict === 'pass') title.textContent = '✅ Critic approved · cycle ' + (state.cycle || 1) + ' of ' + (state.maxCycles || 1);
+      else if (unresolved) title.textContent = '⚠ Finished with unresolved critic objections · cycle ' + (state.cycle || 1);
+      else title.textContent = '✅ Coder + Critic finished';
+      const body = document.createElement('div');
+      body.className = 'workflow-result-body';
+      body.textContent = (state.message || '') + (unresolved ? '\\n\\nUnresolved:\\n' + state.unresolved : '');
+      card.append(title, body);
+      const stick = isModernNearBottom();
+      stream.appendChild(card);
+      if (stick) scrollModernToBottom();
+      else updateScrollBottomPill();
+    }
+
+    function applyWorkflowState(state) {
+      workflowState = state && state.enabled ? state : (state || null);
+      if (state && state.enabled && (state.status === 'completed' || state.status === 'stopped' || state.status === 'failed')) {
+        appendWorkflowResultCard(state);
+      }
+      const runningOrPaused = Boolean(state && state.enabled && (state.status === 'running' || state.status === 'awaiting_decision'));
+      setChatWorkflowRole(runningOrPaused && state.role ? state.role : null);
+      if (state && state.enabled && state.status === 'running') {
+        agentTurnStartedAt = state.startedAt || Date.now();
+        currentActivityText = '';
+      }
+      if (state && state.enabled && (state.status === 'completed' || state.status === 'stopped' || state.status === 'failed')) {
+        currentActivityText = '';
+      }
+      updateAgentActivity();
+      updateDecisionPanel();
+    }
 
     function appendAssistantText(text) {
       const modernChat = document.getElementById('modern-chat-stream');
       if (!modernChat) return;
 
       if (!currentAssistantBubble) {
+        const role = currentRoleMeta();
         currentAssistantBubble = document.createElement('div');
-        currentAssistantBubble.className = 'chat-bubble assistant';
+        currentAssistantBubble.className = 'chat-bubble assistant ' + role.cls;
+        currentAssistantBubble.setAttribute('data-role', role.role);
         currentAssistantBubble._rawMarkdown = '';
         const isLoc = currentIsLocalEngine;
         const engineBadge = isLoc
-          ? '<span style="font-size:10px; background:rgba(63,185,80,0.15); color:var(--green); border:1px solid rgba(63,185,80,0.3); border-radius:10px; padding:1px 6px; margin-left:6px; font-weight:600;">💻 Local Engine</span>'
-          : '<span style="font-size:10px; background:rgba(88,166,255,0.15); color:var(--accent); border:1px solid rgba(88,166,255,0.3); border-radius:10px; padding:1px 6px; margin-left:6px; font-weight:600;">☁️ Online Cloud</span>';
-        currentAssistantBubble.innerHTML = '<div class="chat-bubble-header" style="display:flex; align-items:center; justify-content:space-between;"><div><span>🤖 Assistant</span>' + engineBadge + '</div><span style="font-size:10px; color:var(--text-dim);">' + escapeHtml(activeModelId || '') + '</span></div><div class="chat-bubble-content md-body"></div>';
+          ? '<span class="role-badge" style="color:var(--green);">💻 Local</span>'
+          : '<span class="role-badge" style="color:var(--accent);">☁️ Cloud</span>';
+        currentAssistantBubble.innerHTML = '<div class="chat-bubble-header"><div><span class="role-badge">' + role.icon + ' ' + escapeHtml(role.label) + '</span>' + engineBadge + '</div><span class="model-chip">' + escapeHtml(role.model || activeModelId || '') + '</span></div><div class="chat-bubble-content md-body"></div>';
         modernChat.appendChild(currentAssistantBubble);
+        currentActivityText = 'Writing response';
+        updateAgentActivity();
       }
       const stick = isModernNearBottom();
       const contentEl = currentAssistantBubble.querySelector('.chat-bubble-content');
@@ -4394,8 +4912,12 @@ export function getWebUiHtml(): string {
       const stick = isModernNearBottom();
       currentAssistantBubble = null;
 
+      const role = currentRoleMeta();
+      currentActivityText = 'Running tool ' + (tool.name || 'tool');
+      updateAgentActivity();
       const card = document.createElement('details');
-      card.className = 'tool-call-card';
+      card.className = 'tool-call-card ' + role.cls;
+      card.setAttribute('data-role', role.role);
       const summary = document.createElement('summary');
       const status = document.createElement('span');
       status.className = 'tool-status';
@@ -4449,14 +4971,16 @@ export function getWebUiHtml(): string {
       if (!bubble) return;
 
       const stick = isModernNearBottom();
-      bubble._rawMarkdown = turn.response;
+      // The verdict marker drives the workflow state machine; keep it out of the visible answer.
+      const displayResponse = String(turn.response).replace(/^\\s*REVIEW_VERDICT\\s*:\\s*(PASS|CHANGES[_ ]REQUIRED)\\s*$/gim, '').trim();
+      bubble._rawMarkdown = displayResponse;
       let content = bubble.querySelector('.chat-bubble-content');
       if (!content) {
         content = document.createElement('div');
         content.className = 'chat-bubble-content md-body';
         bubble.appendChild(content);
       }
-      content.innerHTML = MugilModernView.render(turn.response);
+      content.innerHTML = MugilModernView.render(displayResponse);
       currentAssistantBubble = null;
       if (stick) scrollModernToBottom();
       else updateScrollBottomPill();
@@ -4475,6 +4999,8 @@ export function getWebUiHtml(): string {
       // Detect <think> tag
       if (clean.includes('<think>')) {
         isThinking = true;
+        currentActivityText = 'Thinking';
+        updateAgentActivity();
         thinkingStartTime = Date.now();
         if (thinkingContainer) thinkingContainer.style.display = 'block';
         if (thinkingBody) thinkingBody.textContent = '';
@@ -4526,7 +5052,7 @@ export function getWebUiHtml(): string {
       if (clean.startsWith('👤') || clean.startsWith('User:') || clean.startsWith('> ') || (clean.includes('Turn #') && clean.includes('User'))) {
         const bubble = document.createElement('div');
         bubble.className = 'chat-bubble user';
-        bubble.innerHTML = '<div class="chat-bubble-header"><span>👤 You</span></div><div class="chat-bubble-content">' + escapeHtml(clean) + '</div>';
+        bubble.innerHTML = '<div class="chat-bubble-header"><span class="role-badge">👤 You</span></div><div class="chat-bubble-content">' + escapeHtml(clean) + '</div>';
         modernChat.appendChild(bubble);
         currentAssistantBubble = null;
         if (stick) scrollModernToBottom();
@@ -4557,9 +5083,89 @@ export function getWebUiHtml(): string {
           const link = data.primaryNetworkUrl || data.localUrl;
           if (linkInput) linkInput.value = link;
           if (countEl) countEl.textContent = (data.connectedClients || 1) + ' client(s) connected';
+          renderRemoteFirewall(data.firewall, data.hostLocal);
+        } else {
+          const fwText = document.getElementById('remote-firewall-status');
+          if (fwText) fwText.textContent = 'Could not check firewall state.';
         }
       } catch (err) {
         if (qrDisplay) qrDisplay.innerHTML = '<span style="color:#ff7b72;font-size:11px;">Failed to load QR code</span>';
+      }
+    }
+
+    let lastFirewallInfo = null;
+    function renderRemoteFirewall(fw, hostLocal) {
+      lastFirewallInfo = fw || null;
+      const statusEl = document.getElementById('remote-firewall-status');
+      const actions = document.getElementById('remote-firewall-actions');
+      const allowBtn = document.getElementById('remote-firewall-allow');
+      const removeBtn = document.getElementById('remote-firewall-remove');
+      const note = document.getElementById('remote-firewall-note');
+      if (!statusEl || !actions || !note) return;
+      if (!fw) {
+        statusEl.textContent = 'Firewall state unavailable.';
+        actions.style.display = 'none';
+        note.style.display = 'none';
+        return;
+      }
+      let color = 'var(--text)';
+      let prefix = '🛡 ';
+      if (fw.ready === true) { color = 'var(--green)'; prefix = '✅ '; }
+      else if (fw.ready === false) { color = 'var(--role-waiting)'; prefix = '⚠ '; }
+      statusEl.style.color = color;
+      statusEl.textContent = prefix + fw.summary;
+      const localHost = Boolean(hostLocal);
+      const showButtons = localHost && fw.canChange && fw.remoteBound !== false;
+      actions.style.display = showButtons ? 'flex' : 'none';
+      if (allowBtn) allowBtn.style.display = fw.rulePresent === true ? 'none' : '';
+      if (removeBtn) removeBtn.style.display = fw.rulePresent === true ? '' : 'none';
+      const notes = [];
+      if (!localHost) notes.push('This page is open on another device. Ask the person at the host computer to open Stream Session and allow access there.');
+      if (fw.canChange && localHost && fw.rulePresent !== true) notes.push('Windows will ask for administrator approval. Scope: TCP for this Mugil executable only, Private networks only, local subnet only — works across random session ports. Mugil never enables Public access.');
+      if (fw.publicConnections && fw.publicConnections.length > 0) notes.push('Public network detected (' + fw.publicConnections.join(', ') + '). Switch it to Private in Windows Settings if this is your home Wi-Fi.');
+      if (fw.manualCommand && (!fw.canChange || !localHost)) notes.push('Manual alternative: ' + fw.manualCommand);
+      if (fw.remoteBound === false) notes.push('Network binding is disabled. Restart without --no-remote (and without --no-remote-like host restrictions) to expose the session.');
+      note.textContent = notes.join(' ');
+      note.style.display = notes.length ? 'block' : 'none';
+    }
+
+    async function changeRemoteFirewall(action) {
+      const statusEl = document.getElementById('remote-firewall-status');
+      const allowBtn = document.getElementById('remote-firewall-allow');
+      const removeBtn = document.getElementById('remote-firewall-remove');
+      if (statusEl) { statusEl.style.color = 'var(--text)'; statusEl.textContent = action === 'allow' ? 'Waiting for Windows administrator approval…' : 'Waiting for Windows administrator approval to remove the rule…'; }
+      if (allowBtn) allowBtn.disabled = true;
+      if (removeBtn) removeBtn.disabled = true;
+      try {
+        const res = await fetch('/api/network/firewall', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Mugil-Host-Action': '1' },
+          body: JSON.stringify({ action: action }),
+        });
+        const data = await res.json().catch(function () { return {}; });
+        if (data.firewall) renderRemoteFirewall(data.firewall, true);
+        if (!res.ok || data.ok === false) {
+          const msg = data.error || (data.cancelled ? 'Windows permission request was cancelled.' : 'Firewall change failed.');
+          const note = document.getElementById('remote-firewall-note');
+          if (statusEl) { statusEl.style.color = 'var(--role-waiting)'; statusEl.textContent = '⚠ ' + msg; }
+          if (note && data.firewall) { note.textContent = data.firewall.summary + ' ' + (data.firewall.manualCommand ? 'Manual alternative: ' + data.firewall.manualCommand : ''); note.style.display = 'block'; }
+        }
+        const modal = document.getElementById('remote-stream-modal');
+        if (modal && modal.classList.contains('open')) {
+          // Refresh QR/link: when access just became ready, show the LAN URL.
+          const linkRes = await fetch('/api/session/remote-stream');
+          if (linkRes.ok) {
+            const d = await linkRes.json();
+            const linkInput = document.getElementById('remote-stream-link');
+            if (linkInput) linkInput.value = d.primaryNetworkUrl || d.localUrl;
+            if (d.firewall) renderRemoteFirewall(d.firewall, d.hostLocal);
+          }
+        }
+      } catch (err) {
+        if (statusEl) { statusEl.style.color = 'var(--red)'; statusEl.textContent = '⚠ ' + (err && err.message ? err.message : String(err)); }
+      } finally {
+        if (allowBtn) allowBtn.disabled = false;
+        if (removeBtn) removeBtn.disabled = false;
       }
     }
 
@@ -5440,19 +6046,33 @@ export function getWebUiHtml(): string {
     // before the first frame lands so Stop is clickable immediately.
     let agentBusy = false;
     function setAgentBusy(busy) {
+      const wasBusy = agentBusy;
       agentBusy = Boolean(busy);
+      if (agentBusy && !wasBusy) {
+        agentTurnStartedAt = Date.now();
+        currentActivityText = '';
+      }
+      if (!agentBusy) {
+        currentActivityText = '';
+        agentTurnStartedAt = 0;
+      }
       const btn = document.getElementById('stop-btn');
       if (btn) btn.style.display = agentBusy ? '' : 'none';
       const busyEl = document.getElementById('status-busy');
       if (busyEl) busyEl.style.display = agentBusy ? '' : 'none';
       const dot = document.getElementById('status-dot');
       if (dot && ws && ws.readyState === WebSocket.OPEN) {
-        dot.style.background = agentBusy ? '#d29922' : '#3fb950';
+        dot.style.background = agentBusy ? 'var(--yellow)' : 'var(--green)';
       }
+      updateAgentActivity();
     }
     function stopAgentTurn() {
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'cancel_turn' }));
+        if (workflowState && workflowState.enabled && workflowState.status === 'running') {
+          ws.send(JSON.stringify({ type: 'workflow_stop' }));
+        } else {
+          ws.send(JSON.stringify({ type: 'cancel_turn' }));
+        }
       }
       setAgentBusy(false);
     }
@@ -5538,6 +6158,18 @@ export function getWebUiHtml(): string {
         val = 'Describe the attached file(s).';
       }
       if (!val) return;
+      const readyImages = readyAttachments.filter(function (att) { return att.kind === 'image'; });
+      if (readyImages.length > 0 && workflowState && workflowState.enabled && workflowState.config) {
+        const cfg = workflowState.config;
+        const coderMeta = (allAvailableModels || []).find(function (m) { return m.id === cfg.coderModel; });
+        const criticMeta = (allAvailableModels || []).find(function (m) { return m.id === cfg.criticModel; });
+        const coderNoVision = coderMeta && coderMeta.supportsImages === false;
+        const criticNoVision = criticMeta && criticMeta.supportsImages === false && cfg.criticDuties !== 'plan';
+        if (coderNoVision || criticNoVision) {
+          const who = [coderNoVision ? 'Coder' : '', criticNoVision ? 'Critic' : ''].filter(Boolean).join(' and ');
+          if (!confirm(who + ' is not marked as accepting images. Image turns may fail or ignore the image for that role. Continue anyway?')) return;
+        }
+      }
       if (val === '/models' || val === '/model') {
         openModelModal();
         input.value = '';
@@ -5564,7 +6196,10 @@ export function getWebUiHtml(): string {
       );
       input.value = '';
       clearPendingAttachments();
-      if (!isSlash) setAgentBusy(true);
+      if (!isSlash) {
+        setAgentBusy(true);
+        setChatWorkflowRole('user');
+      }
       switchLeftTab('agent');
     }
 
@@ -5575,20 +6210,30 @@ export function getWebUiHtml(): string {
       ws = new WebSocket(wsUrl);
 
       ws.onopen = () => {
-        document.getElementById('status-dot').style.background = '#3fb950';
+        wsConnected = true;
+        document.getElementById('status-dot').style.background = 'var(--green)';
         document.getElementById('connection-status').textContent = 'Connected';
         notifyResize();
         const savedTopo = localStorage.getItem('mugil_topology') || 'auto';
         ws.send(JSON.stringify({ type: 'set_topology', topology: savedTopo }));
+        try {
+          const savedWorkflow = JSON.parse(localStorage.getItem('mugil_workflow_config') || 'null');
+          if (savedWorkflow && savedWorkflow.enabled) sendWorkflowConfig(savedWorkflow);
+        } catch (e) { /* ignore malformed preference */ }
+        updateAgentActivity();
       };
 
       ws.onclose = () => {
-        setAgentBusy(false);
-        document.getElementById('status-dot').style.background = '#ff7b72';
+        wsConnected = false;
+        document.getElementById('status-dot').style.background = 'var(--red)';
         if (serverShutdown) {
+          setAgentBusy(false);
           document.getElementById('connection-status').textContent = 'Server stopped';
           return;
         }
+        // Keep the activity bar in its reconnecting state instead of
+        // pretending work stopped just because this browser lost the socket.
+        updateAgentActivity();
         document.getElementById('connection-status').textContent = 'Disconnected (Reconnecting...)';
         setTimeout(connectWs, 2000);
       };
@@ -5684,8 +6329,17 @@ export function getWebUiHtml(): string {
                 status.textContent = msg.status;
               }
             }
+          } else if (msg.type === 'workflow_state') {
+            applyWorkflowState(msg.state);
+            if (msg.state && msg.state.enabled && msg.state.status === 'running') {
+              setAgentBusy(true);
+            } else if (msg.state && msg.state.enabled && msg.state.status !== 'running') {
+              setAgentBusy(false);
+            }
           } else if (msg.type === 'turn_complete') {
-            setAgentBusy(false);
+            if (!(workflowState && workflowState.enabled && workflowState.status === 'running')) {
+              setAgentBusy(false);
+            }
             if (isThinking) {
               isThinking = false;
               if (thinkingTimer) {
@@ -5716,6 +6370,9 @@ export function getWebUiHtml(): string {
               activeBreakpointId = null;
               document.getElementById('step-debugger-modal').classList.remove('open');
             }
+            approvalWaiting = false;
+            questionWaiting = false;
+            updateAgentActivity();
           } else if (msg.type === 'tool_breakpoint') {
             showStepDebugger(msg);
           } else if (msg.type === 'question') {
@@ -5759,11 +6416,13 @@ export function getWebUiHtml(): string {
               const popoverUsed = document.getElementById('popover-used');
               if (popoverUsed) popoverUsed.textContent = msg.stats.totalTokens + ' tok';
               const cost = typeof msg.stats.estimatedCost === 'number' ? msg.stats.estimatedCost : 0;
-              const costText = 'Est. Spent: $' + cost.toFixed(4);
+              const unknownCosts = Number(msg.stats.unknownCostRequests || 0);
+              const costNote = unknownCosts > 0 ? ' + ' + unknownCosts + ' turn(s) with unknown pricing' : '';
+              const costText = 'Est. Spent: $' + cost.toFixed(4) + costNote;
               const headerSpent = document.getElementById('session-spent');
               if (headerSpent) headerSpent.textContent = costText;
               const popoverSpent = document.getElementById('popover-spent');
-              if (popoverSpent) popoverSpent.textContent = '$' + cost.toFixed(4);
+              if (popoverSpent) popoverSpent.textContent = '$' + cost.toFixed(4) + costNote;
               const statusSpent = document.getElementById('status-spent');
               if (statusSpent) statusSpent.textContent = costText;
 
@@ -5971,6 +6630,8 @@ export function getWebUiHtml(): string {
         container.appendChild(btn);
       });
       document.getElementById('question-modal').classList.add('open');
+      questionWaiting = true;
+      updateAgentActivity();
     }
 
     function sendQuestionAnswer(id, answer) {
@@ -5983,16 +6644,20 @@ export function getWebUiHtml(): string {
       if (pendingQuestionId == null) return;
       const id = pendingQuestionId;
       pendingQuestionId = null;
+      questionWaiting = false;
       document.getElementById('question-modal').classList.remove('open');
       sendQuestionAnswer(id, answer);
+      updateAgentActivity();
     }
 
     function dismissQuestion() {
       if (pendingQuestionId == null) return;
       const id = pendingQuestionId;
       pendingQuestionId = null;
+      questionWaiting = false;
       document.getElementById('question-modal').classList.remove('open');
       sendQuestionAnswer(id, '(dismissed)');
+      updateAgentActivity();
     }
 
     document.addEventListener('keydown', (e) => {
@@ -6018,6 +6683,9 @@ export function getWebUiHtml(): string {
       document.getElementById('approval-tool').textContent = msg.tool || 'run a tool';
       document.getElementById('approval-args').textContent = msg.args || '{}';
       document.getElementById('approval-modal').classList.add('open');
+      approvalWaiting = true;
+      currentActivityText = 'Waiting for approval: ' + (msg.tool || 'tool');
+      updateAgentActivity();
     }
 
     function sendApprovalAnswer(id, granted) {
@@ -6030,16 +6698,20 @@ export function getWebUiHtml(): string {
       if (pendingApprovalId == null) return;
       const id = pendingApprovalId;
       pendingApprovalId = null;
+      approvalWaiting = false;
       document.getElementById('approval-modal').classList.remove('open');
       sendApprovalAnswer(id, true);
+      updateAgentActivity();
     }
 
     function denyApproval() {
       if (pendingApprovalId == null) return;
       const id = pendingApprovalId;
       pendingApprovalId = null;
+      approvalWaiting = false;
       document.getElementById('approval-modal').classList.remove('open');
       sendApprovalAnswer(id, false);
+      updateAgentActivity();
     }
 
     function addTurnChip(turn) {
@@ -6049,8 +6721,16 @@ export function getWebUiHtml(): string {
       chip.className = 'turn-chip';
       const isLoc = turn.isLocal ?? false;
       const icon = isLoc ? '💻' : '☁️';
-      chip.textContent = icon + ' #' + turn.id + ' ' + (turn.prompt.length > 20 ? turn.prompt.slice(0, 20) + '…' : turn.prompt);
-      chip.title = (isLoc ? '💻 Local Engine' : '☁️ Online Cloud') + ' (' + (turn.model || '') + ')';
+      const inWorkflow = Boolean(workflowState && workflowState.enabled && workflowState.role && (workflowState.status === 'running' || workflowState.status === 'awaiting_decision'));
+      if (inWorkflow) {
+        const roleLabel = workflowState.role === 'coder' ? 'Coder' : 'Critic';
+        const phase = workflowState.phase === 'planning' ? 'plan' : (workflowState.phase === 'reviewing' ? 'review' : 'work');
+        chip.textContent = icon + ' #' + turn.id + ' ' + roleLabel + ' ' + phase + (workflowState.cycle ? ' · cycle ' + workflowState.cycle : '');
+        chip.title = roleLabel + ' (' + (turn.model || workflowState.model || '') + ') — internal workflow prompt omitted';
+      } else {
+        chip.textContent = icon + ' #' + turn.id + ' ' + (turn.prompt.length > 20 ? turn.prompt.slice(0, 20) + '…' : turn.prompt);
+        chip.title = (isLoc ? '💻 Local Engine' : '☁️ Online Cloud') + ' (' + (turn.model || '') + ')';
+      }
       chip.onclick = () => {
         switchRightTab('diff');
         document.getElementById('diff-file-title').textContent = 'Turn #' + turn.id + ' Summary (' + (isLoc ? '💻 Local' : '☁️ Online') + ')';
@@ -6972,14 +7652,17 @@ export function getWebUiHtml(): string {
       filterModels(document.getElementById('model-search').value);
     }
 
-    async function loadModels() {
+    let lastModelsFetchedAt = '';
+    async function loadModels(forceRefresh) {
       try {
-        const res = await fetch('/api/models');
+        const res = await fetch('/api/models' + (forceRefresh === true ? '?refresh=1' : ''));
         if (res.ok) {
           const data = await res.json();
           availableLocalModels = data.localModels || [];
           availableCloudModels = data.cloudModels || [];
           allAvailableModels = data.models || [];
+          lastModelsFetchedAt = data.fetchedAt || new Date().toISOString();
+          try { populateSetupModels(); restoreSetupWorkflowUi(); } catch (e) { /* setup modal not ready */ }
           document.getElementById('local-count').textContent = availableLocalModels.length;
           document.getElementById('cloud-count').textContent = availableCloudModels.length;
           const allCountEl = document.getElementById('all-count');
@@ -7058,8 +7741,11 @@ export function getWebUiHtml(): string {
 
       models.forEach(function(m) {
         const card = document.createElement('div');
-        const isActive = m.id === activeModelId;
+        const needsKey = m.configured === false;
+        const isActive = !needsKey && m.id === activeModelId;
         card.className = 'modal-item-card' + (isActive ? ' active' : '');
+        if (needsKey) { card.style.opacity = '0.72'; card.title = 'Needs an API key for ' + (m.providerLabel || m.provider || 'this provider'); }
+        const keyBadge = needsKey ? '<span style="color:var(--role-waiting); font-size:10px; font-weight:bold;">[Needs API key]</span>' : '';
         const toolsBadge = m.supportsTools ? '<span style="color:var(--accent); font-size:10px; font-weight:bold;">[Tools]</span>' : '';
         const thinkBadge = m.supportsThinking ? '<span style="color:var(--magenta); font-size:10px; font-weight:bold;">[Thinking]</span>' : '';
         const sizeBadge = m.sizeBytes ? '<span style="color:var(--green); font-size:10px; font-weight:bold;">[' + (m.sizeBytes / 1e9).toFixed(2) + ' GB]</span>' : '';
@@ -7067,21 +7753,31 @@ export function getWebUiHtml(): string {
         const providerBadge = '<span style="display:inline-flex; align-items:center; gap:3px; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:4px; padding:1px 6px; font-size:10px; font-weight:600; color:' + (m.isLocal ? 'var(--green)' : 'var(--accent)') + ';">'
           + prov.logo + ' ' + escapeHtml(prov.name)
           + '</span>';
-        const activeBadge = isActive ? '<span style="color:var(--green); font-weight:bold; font-size:11px;">● Active</span>' : '<button class="btn btn-primary" style="padding:2px 8px; font-size:10px;">Select & Run</button>';
+        const activeBadge = isActive
+          ? '<span style="color:var(--green); font-weight:bold; font-size:11px;">● Active</span>'
+          : (needsKey ? '<button class="btn" style="padding:2px 8px; font-size:10px; color:var(--role-waiting);">🔑 Add API key</button>' : '<button class="btn btn-primary" style="padding:2px 8px; font-size:10px;">Select & Run</button>');
         const isLocalGguf = m.provider === 'llamacpp' || (m.isLocal && m.id && m.id.endsWith('.gguf'));
         const sizeStr = m.sizeBytes ? (m.sizeBytes / 1e9).toFixed(2) + ' GB' : '';
         const delBtnHtml = isLocalGguf
           ? '<button class="btn" style="padding:2px 8px; font-size:10px; margin-left:6px; color:var(--red); border-color:rgba(207,34,46,0.35); background:transparent;" title="Permanently delete this model file from disk" onclick="event.stopPropagation(); deleteGgufModelPrompt(&apos;' + escapeHtml(m.id) + '&apos;, &apos;' + sizeStr + '&apos;);">🗑 Delete</button>'
           : '';
         
-        card.onclick = function() { selectModel(m.id, m.provider); };
+        card.onclick = function() {
+          if (needsKey) {
+            alert('"' + m.id + '" needs an API key for ' + (m.providerLabel || m.provider) + '. Add it in Accounts & Keys, or choose a local/configured model.');
+            closeModelModal();
+            openAccountModal();
+            return;
+          }
+          selectModel(m.id, m.provider);
+        };
         card.innerHTML = '<div>'
           + '<div style="display:flex; align-items:center; gap:8px;">'
           + '<span style="font-weight:600; font-size:13px; color:var(--text);">' + escapeHtml(m.name || m.id) + '</span>'
           + providerBadge
           + '</div>'
           + '<div style="font-size:11px; color:var(--text-dim); margin-top:3px;">'
-          + sizeBadge + (m.costPerMTokIn || m.costPerMTokOut ? ' · $' + m.costPerMTokIn.toFixed(2) + ' in / $' + m.costPerMTokOut.toFixed(2) + ' out' : '') + ' · Tier: <span style="text-transform:capitalize;">' + escapeHtml(m.tier || 'standard') + '</span> · ' + toolsBadge + ' ' + thinkBadge
+          + keyBadge + ' ' + sizeBadge + ' · ' + escapeHtml(modelPricingView(m).text) + ' · Tier: <span style="text-transform:capitalize;">' + escapeHtml(m.tier || 'standard') + '</span> · ' + toolsBadge + ' ' + thinkBadge
           + '</div>'
           + '</div>'
           + '<div style="display:flex; align-items:center;">'
@@ -8007,8 +8703,119 @@ export function getWebUiHtml(): string {
       } catch (e) {}
     }
 
+    function setupWorkflowModelList() {
+      // Only configured/local models are listed. No synthetic "current model"
+      // fallback: an unconfigured provider must never appear selectable.
+      return (allAvailableModels || []).filter((m) => m.configured !== false);
+    }
+
+    function populateSetupWorkflowModels() {
+      const coderSel = document.getElementById('setup-coder-model-select');
+      const criticSel = document.getElementById('setup-critic-model-select');
+      if (!coderSel || !criticSel) return;
+      const prevCoder = coderSel.value;
+      const prevCritic = criticSel.value;
+      const list = setupWorkflowModelList();
+      const isUsable = (id) => list.some((m) => m.id === id);
+      const build = (sel) => {
+        sel.innerHTML = '';
+        if (list.length === 0) {
+          const empty = document.createElement('option');
+          empty.value = '';
+          empty.disabled = true;
+          empty.selected = true;
+          empty.textContent = lastModelsFetchedAt
+            ? 'No configured models — add an API key or a local model'
+            : 'Loading configured models…';
+          sel.appendChild(empty);
+          return;
+        }
+        list.forEach((m) => {
+          const opt = document.createElement('option');
+          opt.value = m.id;
+          const pv = modelPricingView(m);
+          const price = pv.local ? '$0 local' : (pv.known ? pv.text.replace(' per 1M', '') : 'price unknown');
+          const vision = m.supportsImages ? ' · images' : '';
+          opt.textContent = '[' + (m.providerLabel || m.provider || 'provider') + '] ' + (m.name || m.id) + ' · ' + price + vision;
+          sel.appendChild(opt);
+        });
+      };
+      build(coderSel);
+      build(criticSel);
+      if (list.length === 0) {
+        coderSel.value = '';
+        criticSel.value = '';
+        return;
+      }
+      coderSel.value = (prevCoder && isUsable(prevCoder)) ? prevCoder : (isUsable(activeModelId) ? activeModelId : list[0].id);
+      if (prevCritic && isUsable(prevCritic)) criticSel.value = prevCritic;
+      if (!criticSel.value) {
+        const distinct = list.find((m) => m.id !== coderSel.value);
+        criticSel.value = distinct ? distinct.id : coderSel.value;
+      }
+    }
+
+    function setSetupWorkflowMode(mode) {
+      setupWorkflowMode = mode === 'dual' ? 'dual' : 'single';
+      const single = document.getElementById('setup-workflow-single');
+      const dual = document.getElementById('setup-workflow-dual');
+      if (single) { single.classList.toggle('active', setupWorkflowMode === 'single'); single.setAttribute('aria-checked', String(setupWorkflowMode === 'single')); }
+      if (dual) { dual.classList.toggle('active', setupWorkflowMode === 'dual'); dual.setAttribute('aria-checked', String(setupWorkflowMode === 'dual')); }
+      const opts = document.getElementById('setup-dual-options');
+      if (opts) opts.style.display = setupWorkflowMode === 'dual' ? 'block' : 'none';
+      const status = document.getElementById('setup-workflow-status');
+      if (status) status.textContent = setupWorkflowMode === 'dual' ? 'Coder + Critic · single transcript' : 'Single model chat';
+      if (setupWorkflowMode === 'dual') { populateSetupWorkflowModels(); updateSetupWorkflowWarning(); }
+    }
+
+    function onSetupWorkflowCycles(value) {
+      const v = Math.max(1, Math.min(5, parseInt(value, 10) || 3));
+      const label = document.getElementById('setup-workflow-cycles-value');
+      if (label) label.textContent = String(v);
+    }
+
+    function updateSetupWorkflowWarning() {
+      const warn = document.getElementById('setup-workflow-warning');
+      const coderSel = document.getElementById('setup-coder-model-select');
+      const criticSel = document.getElementById('setup-critic-model-select');
+      if (!warn || !coderSel || !criticSel) return;
+      const coder = (allAvailableModels || []).find((m) => m.id === coderSel.value);
+      const critic = (allAvailableModels || []).find((m) => m.id === criticSel.value);
+      const notes = [];
+      if (coderSel.value && coderSel.value === criticSel.value) notes.push('Coder and Critic use the same model — independence is reduced, though the Critic still has read-only tools.');
+      if (coderSel.value && criticSel.value && (!coder || !critic)) notes.push('Choose both models. If the model list is still loading, use Refresh after it completes.');
+      if (!coderSel.value || !criticSel.value) {
+        notes.push(lastModelsFetchedAt
+          ? 'No configured models are available. Add an API key in Accounts & Keys, or download/import a local model, then reopen this dialog.'
+          : 'Loading configured models…');
+      }
+      warn.textContent = notes.join(' ');
+      warn.style.display = notes.length ? 'block' : 'none';
+    }
+
+    function restoreSetupWorkflowUi() {
+      let cfg = null;
+      try { cfg = JSON.parse(localStorage.getItem('mugil_workflow_config') || 'null'); } catch (e) { cfg = null; }
+      setSetupWorkflowMode(cfg && cfg.enabled ? 'dual' : 'single');
+      if (cfg && cfg.enabled) {
+        populateSetupWorkflowModels();
+        const coderSel = document.getElementById('setup-coder-model-select');
+        const criticSel = document.getElementById('setup-critic-model-select');
+        const duties = document.getElementById('setup-critic-duties-select');
+        const cycles = document.getElementById('setup-workflow-cycles');
+        if (coderSel && cfg.coderModel) coderSel.value = cfg.coderModel;
+        if (criticSel && cfg.criticModel) criticSel.value = cfg.criticModel;
+        if (duties && cfg.criticDuties) duties.value = cfg.criticDuties;
+        const max = Math.max(1, Math.min(5, parseInt(cfg.maxCycles, 10) || 3));
+        if (cycles) cycles.value = String(max);
+        onSetupWorkflowCycles(max);
+        updateSetupWorkflowWarning();
+      }
+    }
+
     function openSessionSetupModal() {
       populateSetupModels();
+      restoreSetupWorkflowUi();
 
       const wsBadge = document.getElementById('setup-workspace-current-badge');
       if (wsBadge) wsBadge.textContent = currentWorkspaceRoot || '.';
@@ -8138,24 +8945,34 @@ export function getWebUiHtml(): string {
       // 2. Populate Cloud Models select (Setup modal & Header dropdown)
       const cloudSelect = document.getElementById('setup-cloud-model-select');
       const headerCloudSelect = document.getElementById('header-cloud-model-select');
-      const cloudList = (availableCloudModels && availableCloudModels.length > 0) ? availableCloudModels : [
-        { id: 'openrouter/auto', provider: 'openrouter', costPerMTokIn: 0, costPerMTokOut: 0, contextWindow: 128000 }
-      ];
+      // Only providers with configured credentials are listed. If none exist,
+      // show a disabled explanation rather than a synthetic openrouter/auto.
+      const cloudList = (availableCloudModels || []).filter((m) => m.configured !== false);
 
       [cloudSelect, headerCloudSelect].forEach((sel) => {
         if (!sel) return;
         sel.innerHTML = '';
+        if (cloudList.length === 0) {
+          const empty = document.createElement('option');
+          empty.value = '';
+          empty.disabled = true;
+          empty.selected = true;
+          empty.textContent = lastModelsFetchedAt ? 'No configured cloud models — add an API key' : 'Loading configured cloud models…';
+          sel.appendChild(empty);
+          return;
+        }
         cloudList.forEach((m) => {
           const opt = document.createElement('option');
           opt.value = m.id;
           const prov = getProviderBadgeInfo(m.provider, m.providerLabel);
-          const costStr = (m.costPerMTokIn || m.costPerMTokOut)
-            ? ' ($' + m.costPerMTokIn.toFixed(2) + ' in / $' + m.costPerMTokOut.toFixed(2) + ' out)'
-            : '';
+          const pv = modelPricingView(m);
+          const costStr = pv.local ? ' · $0 local' : (pv.known ? ' (' + pv.text + ')' : ' (price unknown)');
           opt.textContent = prov.logo + ' [' + prov.name + '] ' + m.id + costStr;
           if (m.id === activeModelId) opt.selected = true;
           sel.appendChild(opt);
         });
+        const chosen = sel.options[sel.selectedIndex];
+        if (!sel.value || (chosen && chosen.disabled)) sel.value = cloudList[0].id;
       });
 
       // 3. Fallback compatibility for setup-model-select
@@ -8173,6 +8990,8 @@ export function getWebUiHtml(): string {
         });
       }
 
+      populateSetupWorkflowModels();
+      updateSetupWorkflowWarning();
       onSetupLocalModelChange();
       onSetupCloudModelChange();
     }
@@ -8258,9 +9077,9 @@ export function getWebUiHtml(): string {
         if (provEl) provEl.textContent = 'Provider: ' + (m.providerLabel || m.provider || 'Cloud');
         if (ctxEl) ctxEl.textContent = 'Context: ' + ((m.contextWindow || 128000) / 1000).toFixed(0) + 'k tokens';
         if (priceEl) {
-          priceEl.textContent = (m.costPerMTokIn || m.costPerMTokOut)
-            ? '$' + m.costPerMTokIn.toFixed(2) + ' in / $' + m.costPerMTokOut.toFixed(2) + ' out per 1M'
-            : 'Catalog default pricing';
+          const pv = modelPricingView(m);
+          priceEl.textContent = pv.text;
+          priceEl.title = pv.detail;
         }
       }
       const headerCloud = document.getElementById('header-cloud-model-select');
@@ -8290,27 +9109,34 @@ export function getWebUiHtml(): string {
       }
     }
 
+    function modelPricingView(m) {
+      if (!m) return { known: false, local: false, text: 'Unknown pricing', detail: 'Select a model to see its price.' };
+      if (m.isLocal || (m.pricing && m.pricing.source === 'local')) {
+        return { known: true, local: true, text: 'Local · $0', detail: 'Runs on this machine; no API token charge.' };
+      }
+      const p = m.pricing;
+      if (p && (p.input !== undefined || p.output !== undefined)) {
+        const src = p.source === 'provider_api' ? 'live provider list' : (p.source === 'catalog' ? 'reviewed catalog' : (p.source === 'override' ? 'user override' : p.source));
+        const when = p.observedAt ? ' · fetched ' + new Date(p.observedAt).toLocaleString() : '';
+        const inp = p.input !== undefined ? '$' + Number(p.input).toFixed(2) : 'unknown';
+        const out = p.output !== undefined ? '$' + Number(p.output).toFixed(2) : 'unknown';
+        return { known: true, local: false, text: inp + ' in / ' + out + ' out per 1M', detail: 'USD per 1M tokens · Source: ' + src + when + (p.note ? ' · ' + p.note : '') };
+      }
+      if (!p && (m.costPerMTokIn > 0 || m.costPerMTokOut > 0)) {
+        return { known: true, local: false, text: '$' + Number(m.costPerMTokIn).toFixed(2) + ' in / $' + Number(m.costPerMTokOut).toFixed(2) + ' out per 1M', detail: 'USD per 1M tokens · legacy catalog rate; provenance unavailable' };
+      }
+      return { known: false, local: false, text: 'Price unknown', detail: (p && p.note) || 'This provider did not return pricing for this model. Cost estimates will be marked unknown rather than $0.' };
+    }
+
     function updateCostEstimate() {
       const cloudSelect = document.getElementById('setup-cloud-model-select');
       const chosenId = cloudSelect && cloudSelect.value ? cloudSelect.value : activeModelId;
       const m = (allAvailableModels || []).find((x) => x.id === chosenId);
-
-      const costIn = (m && typeof m.costPerMTokIn === 'number') ? m.costPerMTokIn : 0;
-      const costOut = (m && typeof m.costPerMTokOut === 'number') ? m.costPerMTokOut : 0;
-      const isLocal = m ? Boolean(m.isLocal) : false;
-
+      const view = modelPricingView(m);
       const costEl = document.getElementById('setup-estimated-cost');
       const detailEl = document.getElementById('setup-pricing-detail');
-
-      if (isLocal || (costIn === 0 && costOut === 0)) {
-        if (costEl) costEl.textContent = 'Free ($0.00)';
-        if (detailEl) detailEl.textContent = 'Local LLM / free provider (zero API token cost)';
-      } else {
-        if (costEl) costEl.textContent = '$' + costIn.toFixed(2) + ' in / $' + costOut.toFixed(2) + ' out';
-        if (detailEl) {
-          detailEl.textContent = 'Pricing per 1M tokens: $' + costIn.toFixed(2) + ' In · $' + costOut.toFixed(2) + ' Out (auto-compacted; model context window applies)';
-        }
-      }
+      if (costEl) costEl.textContent = view.text;
+      if (detailEl) detailEl.textContent = view.detail;
     }
 
     function updateTurboUI(enabled) {
@@ -8349,6 +9175,10 @@ export function getWebUiHtml(): string {
     }
 
     async function applySessionSetup() {
+      if (agentBusy) {
+        alert('Stop the active turn before changing the workflow or session setup.');
+        return;
+      }
       const webfetchVal = Boolean(document.getElementById('setup-webfetch-checkbox')?.checked);
       const turboVal = Boolean(document.getElementById('setup-turbo-checkbox').checked);
 
@@ -8368,8 +9198,44 @@ export function getWebUiHtml(): string {
       const cloudSel = document.getElementById('setup-cloud-model-select');
       let targetModel = activeModelId;
       let targetProvider = undefined;
+      let workflowCfg = null;
 
-      if (currentTopo === 'local-only') {
+      if (setupWorkflowMode === 'dual') {
+        const coderSel = document.getElementById('setup-coder-model-select');
+        const criticSel = document.getElementById('setup-critic-model-select');
+        const dutiesSel = document.getElementById('setup-critic-duties-select');
+        const cyclesEl = document.getElementById('setup-workflow-cycles');
+        const coderModel = coderSel ? coderSel.value : '';
+        const criticModel = criticSel ? criticSel.value : '';
+        if (!coderModel || !criticModel) {
+          alert('Coder + Critic needs both a Coder model and a Critic model. If the model list is still loading, wait a moment and try again.');
+          return;
+        }
+        const coderMeta = (allAvailableModels || []).find((m) => m.id === coderModel);
+        const criticMeta = (allAvailableModels || []).find((m) => m.id === criticModel);
+        const missingKeys = [];
+        if (coderMeta && coderMeta.configured === false) missingKeys.push('Coder (' + (coderMeta.providerLabel || coderMeta.provider) + ')');
+        if (criticMeta && criticMeta.configured === false) missingKeys.push('Critic (' + (criticMeta.providerLabel || criticMeta.provider) + ')');
+        if (missingKeys.length > 0) {
+          alert('Cannot start Coder + Critic: no API key is configured for ' + missingKeys.join(' and ') + '. Add the key in Accounts & Keys, or pick local/configured models. Nothing was sent.');
+          return;
+        }
+        workflowCfg = {
+          enabled: true,
+          coderModel: coderModel,
+          coderProvider: coderMeta ? coderMeta.provider : undefined,
+          criticModel: criticModel,
+          criticProvider: criticMeta ? criticMeta.provider : undefined,
+          criticDuties: dutiesSel ? dutiesSel.value : 'both',
+          maxCycles: Math.max(1, Math.min(5, parseInt(cyclesEl ? cyclesEl.value : '3', 10) || 3)),
+        };
+        targetModel = coderModel;
+        targetProvider = workflowCfg.coderProvider;
+      }
+
+      if (setupWorkflowMode === 'dual') {
+        // Explicit Coder + Critic selection already chose the active (Coder) model.
+      } else if (currentTopo === 'local-only') {
         if (localSel && localSel.value) {
           targetModel = localSel.value;
           targetProvider = 'llamacpp';
@@ -8393,7 +9259,20 @@ export function getWebUiHtml(): string {
       }
 
       if (targetModel) {
+        const targetMeta = (allAvailableModels || []).find((m) => m.id === targetModel);
+        if (targetMeta && targetMeta.configured === false) {
+          alert('Cannot use "' + targetModel + '": no API key is configured for ' + (targetMeta.providerLabel || targetMeta.provider) + '. Add the key in Accounts & Keys, or pick a local/configured model.');
+          return;
+        }
         await selectModel(targetModel, targetProvider);
+      }
+
+      if (workflowCfg) {
+        try { localStorage.setItem('mugil_workflow_config', JSON.stringify(workflowCfg)); } catch (e) { /* ignore */ }
+        sendWorkflowConfig(workflowCfg);
+      } else {
+        try { localStorage.removeItem('mugil_workflow_config'); } catch (e) { /* ignore */ }
+        sendWorkflowConfig({ enabled: false });
       }
 
       // 2. Save config (remove artificial caps + auto-compact)

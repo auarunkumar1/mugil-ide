@@ -32,6 +32,11 @@ import { createPtySession, type PtyInstance } from './ptyManager.js';
 import { createDiffRunner } from './diffRunner.js';
 import { isLocalOrLanHost, getRemoteStreamDetails, type RemoteStreamDetails } from './network.js';
 import {
+  getFirewallStatus,
+  applyWindowsFirewallRule,
+  isLoopbackAddress,
+} from './firewall.js';
+import {
   extractDocumentText,
   sniffOfficeMime,
   MAX_EXTRACTED_CHARS,
@@ -820,6 +825,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
 
     if (url.pathname === '/api/models' && req.method === 'GET') {
       try {
+        const forceModelRefresh = url.searchParams.get('refresh') === '1';
         const localModels: Array<any> = [];
         const cloudModels: Array<any> = [];
         const env = readUserEnv();
@@ -951,12 +957,16 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
             }
           })(),
 
+          // Only list providers the user can actually call. OpenRouter's
+          // public catalogue is not shown until an OpenRouter key exists;
+          // otherwise its models are not runnable and appear nowhere in the UI.
           openRouterKey
             ? fetchProviderModels({
                 provider: 'openrouter',
                 apiKey: openRouterKey,
                 baseUrl: engine.config.openRouterBaseUrl,
                 timeoutMs: 4000,
+                refresh: forceModelRefresh,
               })
                 .then((m) => ({
                   isLocal: false,
@@ -976,6 +986,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
                 apiKey: openaiKey,
                 baseUrl: engine.config.openaiBaseUrl,
                 timeoutMs: 4000,
+                refresh: forceModelRefresh,
               })
                 .then((m) => ({
                   isLocal: false,
@@ -995,6 +1006,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
                 apiKey: anthropicKey,
                 baseUrl: engine.config.anthropicBaseUrl,
                 timeoutMs: 4000,
+                refresh: forceModelRefresh,
               })
                 .then((m) => ({
                   isLocal: false,
@@ -1014,6 +1026,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
                 apiKey: vercelKey,
                 baseUrl: engine.config.vercelBaseUrl,
                 timeoutMs: 4000,
+                refresh: forceModelRefresh,
               })
                 .then((m) => ({
                   isLocal: false,
@@ -1033,6 +1046,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
                 apiKey: cloudflareKey,
                 baseUrl: engine.config.cloudflareBaseUrl,
                 timeoutMs: 4000,
+                refresh: forceModelRefresh,
               })
                 .then((m) => ({
                   isLocal: false,
@@ -1052,6 +1066,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
                 apiKey: togetherKey,
                 baseUrl: engine.config.togetherBaseUrl,
                 timeoutMs: 4000,
+                refresh: forceModelRefresh,
               })
                 .then((m) => ({
                   isLocal: false,
@@ -1071,6 +1086,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
                 apiKey: opencodeKey,
                 baseUrl: engine.config.opencodeBaseUrl,
                 timeoutMs: 4000,
+                refresh: forceModelRefresh,
               })
                 .then((m) => ({
                   isLocal: false,
@@ -1097,6 +1113,22 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           }
         }
 
+        // Public catalog listings (OpenRouter without a key) are useful for
+        // pricing discovery, but a model whose provider has no credential is
+        // not runnable and must not be selectable as a live cloud model.
+        const providerConfigured: Record<string, boolean> = {
+          openrouter: Boolean(openRouterKey),
+          openai: Boolean(openaiKey),
+          anthropic: Boolean(anthropicKey),
+          vercel: Boolean(vercelKey),
+          cloudflare: Boolean(cloudflareKey),
+          together: Boolean(togetherKey),
+          opencode: Boolean(opencodeKey),
+        };
+        for (const m of cloudModels) {
+          m.configured = providerConfigured[String(m.provider)] !== false;
+        }
+        for (const m of localModels) m.configured = true;
         const combinedModels = [...localModels, ...cloudModels];
         probedModelsCache = combinedModels;
         if (activeRepl) {
@@ -1111,6 +1143,9 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
             localModels,
             cloudModels,
             models: combinedModels,
+            fetchedAt: new Date().toISOString(),
+            pricingNotice:
+              'Prices are USD per 1M tokens from each serving provider or the reviewed catalog. Unknown prices are not shown as $0.',
           }),
         );
       } catch (err) {
@@ -1149,18 +1184,74 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       return;
     }
     if (url.pathname === '/api/session/remote-stream' && req.method === 'GET') {
-      const details = getRemoteStreamDetails(
-        actualPort,
-        sessionToken,
-        isRemoteEnabled || explicitHost === '0.0.0.0',
-      );
+      const remoteBound =
+        isRemoteEnabled ||
+        Boolean(explicitHost && !['localhost', '127.0.0.1', '::1'].includes(explicitHost));
+      const details = getRemoteStreamDetails(actualPort, sessionToken, remoteBound);
+      const firewall = await getFirewallStatus(actualPort, remoteBound);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
           ...details,
           connectedClients: connectedClients.size,
+          firewall,
+          hostLocal: isLoopbackAddress(req.socket.remoteAddress),
         }),
       );
+      return;
+    }
+    if (url.pathname === '/api/network/firewall' && req.method === 'GET') {
+      const remoteBound =
+        isRemoteEnabled ||
+        Boolean(explicitHost && !['localhost', '127.0.0.1', '::1'].includes(explicitHost));
+      const firewall = await getFirewallStatus(actualPort, remoteBound);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ firewall, hostLocal: isLoopbackAddress(req.socket.remoteAddress) }));
+      return;
+    }
+    if (url.pathname === '/api/network/firewall' && req.method === 'POST') {
+      // This endpoint can raise a UAC prompt and change a host firewall rule.
+      // Only the host's own loopback UI may call it: a phone/tablet on the LAN,
+      // a reverse proxy, or a cross-site form must never be able to trigger it.
+      if (!isLoopbackAddress(req.socket.remoteAddress)) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Firewall changes are only allowed from the host machine.' }));
+        return;
+      }
+      if (req.headers['x-mugil-host-action'] !== '1') {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Missing host-action header.' }));
+        return;
+      }
+      const origin = req.headers.origin;
+      if (origin) {
+        try {
+          const oh = new URL(String(origin)).hostname;
+          if (!['localhost', '127.0.0.1', '::1', '[::1]'].includes(oh)) {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Cross-origin firewall changes are not allowed.' }));
+            return;
+          }
+        } catch {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Invalid Origin.' }));
+          return;
+        }
+      }
+      try {
+        const body = await readJsonBody(req);
+        const action = body.action === 'remove' ? 'remove' : 'allow';
+        const result = await applyWindowsFirewallRule(actualPort, action);
+        const remoteBound =
+          isRemoteEnabled ||
+          Boolean(explicitHost && !['localhost', '127.0.0.1', '::1'].includes(explicitHost));
+        const status = await getFirewallStatus(actualPort, remoteBound);
+        res.writeHead(result.ok ? 200 : 409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ...result, firewall: status }));
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      }
       return;
     }
     if (url.pathname === '/api/shutdown' && req.method === 'POST') {
@@ -3062,6 +3153,13 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
         onWorkspaceChange: (wsRoot) => {
           broadcastPayload(JSON.stringify({ type: 'workspace_changed', root: wsRoot }));
         },
+        onWorkflowState: (state) => {
+          broadcastPayload(JSON.stringify({ type: 'workflow_state', state }));
+          // Defer so the status snapshot observes the post-transition
+          // workflowActive flag (especially when pausing at a review limit).
+          const timer = setTimeout(() => sendStatusNow(), 0);
+          timer.unref?.();
+        },
       },
       activeModel,
       {
@@ -3154,12 +3252,33 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
     });
 
     sendStatusNow();
+    safeSend(JSON.stringify({ type: 'workflow_state', state: repl.getWorkflowState() }));
 
     ws.on('message', async (messageRaw) => {
       try {
         const msg = JSON.parse(messageRaw.toString());
 
-        if (msg.type === 'set_model') {
+        if (msg.type === 'set_workflow') {
+          repl.setWorkflowConfig(msg.config && typeof msg.config === 'object' ? msg.config : {});
+          sendStatusNow();
+        } else if (msg.type === 'workflow_continue') {
+          const ok = await repl.continueDualWorkflow();
+          if (!ok) {
+            broadcastPayload(
+              JSON.stringify({
+                type: 'workflow_state',
+                state: repl.getWorkflowState(),
+              }),
+            );
+          }
+          sendStatusNow();
+        } else if (msg.type === 'workflow_accept') {
+          repl.acceptDualWorkflow();
+          sendStatusNow();
+        } else if (msg.type === 'workflow_stop') {
+          if (repl.stopDualWorkflow()) cancelPendingInteractions();
+          sendStatusNow();
+        } else if (msg.type === 'set_model') {
           const newModel = String(msg.model);
           repl.setActiveModel(newModel, msg.provider);
           await updateActiveModel(newModel, msg.provider);
