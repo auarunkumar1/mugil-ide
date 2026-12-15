@@ -5567,27 +5567,28 @@ export function getWebUiHtml(): string {
 
     function getProviderBadgeInfo(provider, providerLabel) {
       const p = (provider || '').toLowerCase();
-      const pl = (providerLabel || '').toLowerCase();
-      if (p === 'opencode' || pl.includes('opencode')) {
-        if (pl.includes('go')) {
-          return { logo: '🌐', name: 'OpenCode Go', short: 'OpenCode Go' };
-        }
-        if (pl.includes('zen')) {
-          return { logo: '⚡', name: 'OpenCode Zen', short: 'OpenCode Zen' };
-        }
-        return { logo: '🌐', name: 'OpenCode Go', short: 'OpenCode' };
+      // The API-supplied providerLabel is authoritative. Fixed names below are
+      // only offline/legacy fallbacks when a provider did not return one.
+      const label = String(providerLabel || '').trim();
+      const iconForProvider = {
+        openrouter: '🪐', openai: '🟩', anthropic: '🟧', vercel: '▲', cloudflare: '🟠',
+        together: '🤝', llamacpp: '💻', ollama: '🦙', lmstudio: '🧪', local: '💻',
+      };
+      if (p === 'opencode') {
+        const logo = label.toLowerCase().includes('zen') ? '⚡' : '🌐';
+        if (label) return { logo: logo, name: label, short: label };
+        return { logo: '🌐', name: 'OpenCode', short: 'OpenCode' };
       }
-      if (p === 'openrouter') return { logo: '🪐', name: 'OpenRouter', short: 'OpenRouter' };
-      if (p === 'openai') return { logo: '🟩', name: 'OpenAI', short: 'OpenAI' };
-      if (p === 'anthropic') return { logo: '🟧', name: 'Anthropic', short: 'Anthropic' };
-      if (p === 'vercel') return { logo: '▲', name: 'Vercel AI', short: 'Vercel' };
-      if (p === 'cloudflare') return { logo: '🟠', name: 'Cloudflare', short: 'Cloudflare' };
-      if (p === 'together') return { logo: '🤝', name: 'Together AI', short: 'Together' };
-      if (p === 'llamacpp') return { logo: '💻', name: 'llama.cpp', short: 'llama.cpp' };
-      if (p === 'ollama') return { logo: '🦙', name: 'Ollama', short: 'Ollama' };
-      if (p === 'lmstudio') return { logo: '🧪', name: 'LM Studio', short: 'LM Studio' };
-      if (p === 'local') return { logo: '💻', name: 'Local AI', short: 'Local' };
-      return { logo: '☁️', name: providerLabel || provider || 'Cloud', short: provider || 'Cloud' };
+      if (Object.prototype.hasOwnProperty.call(iconForProvider, p)) {
+        if (label) return { logo: iconForProvider[p], name: label, short: label };
+      }
+      if (label) return { logo: iconForProvider[p] || '☁️', name: label, short: label };
+      const fallbacks = {
+        openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', vercel: 'Vercel AI',
+        cloudflare: 'Cloudflare', together: 'Together AI', llamacpp: 'llama.cpp', ollama: 'Ollama',
+        lmstudio: 'LM Studio', local: 'Local AI',
+      };
+      return { logo: iconForProvider[p] || '☁️', name: fallbacks[p] || provider || 'Cloud', short: fallbacks[p] || provider || 'Cloud' };
     }
 
     function updateHeaderModelDisplay(modelId, provider) {

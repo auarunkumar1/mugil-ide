@@ -1094,7 +1094,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
                     ...x,
                     provider: 'opencode',
                     isLocal: false,
-                    providerLabel: x.providerLabel || 'OpenCode Go',
+                    providerLabel: x.providerLabel || 'OpenCode',
                     isGo: Boolean(x.isGo),
                   })),
                 }))
@@ -1836,7 +1836,8 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
 
     if (url.pathname === '/api/keys' && req.method === 'GET') {
       try {
-        const { readUserEnv, detectOpenCodeSubscription } = await import('@mugil-ide/core');
+        const { readUserEnv, detectOpenCodeSubscription, fetchOpenCodeProviderNames } =
+          await import('@mugil-ide/core');
         const { PROVIDERS, maskKey } = await import('../providers.js');
         const env = readUserEnv();
         const activeProvider = engine.config.provider;
@@ -1848,10 +1849,17 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
             let label = p.label;
             if (p.id === 'opencode' && isConfigured) {
               try {
-                const isGo = await detectOpenCodeSubscription(keyVal, 2000);
+                const [isGo, providerNames] = await Promise.all([
+                  detectOpenCodeSubscription(keyVal, 2000),
+                  fetchOpenCodeProviderNames(keyVal, 2000),
+                ]);
+                // Prefer the workspace/provider name returned by the Console
+                // models API; the plan labels are only an offline fallback.
+                const providerName = (isGo ? providerNames.go : providerNames.zen) || '';
+                const baseName = providerName || (isGo ? 'OpenCode Go' : 'OpenCode Zen');
                 label = isGo
-                  ? 'OpenCode Go (Active Subscription)'
-                  : 'OpenCode Zen (Pay-as-you-go Credits)';
+                  ? `${baseName} (Active Subscription)`
+                  : `${baseName} (Pay-as-you-go Credits)`;
               } catch {
                 /* fallback to default */
               }

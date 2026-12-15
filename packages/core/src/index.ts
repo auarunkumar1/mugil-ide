@@ -364,6 +364,8 @@ export {
 export {
   OpenCodeClient,
   fetchOpenCodeUsage,
+  fetchOpenCodeProviderNames,
+  parseOpenCodeProviderNames,
   resolveOpenCodePlan,
   clearOpenCodePlanCache,
 } from './modules/handoff/openCode.js';
@@ -371,6 +373,7 @@ export type {
   OpenCodeClientOptions,
   OpenCodeUsageInfo,
   OpenCodePlanResult,
+  OpenCodeProviderNames,
 } from './modules/handoff/openCode.js';
 export { ProviderError, mockCompletion } from './modules/handoff/provider.js';
 export type { ProviderClient, ProviderCompleteOptions } from './modules/handoff/provider.js';

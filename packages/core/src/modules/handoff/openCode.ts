@@ -103,6 +103,67 @@ export async function fetchOpenCodeUsage(
   }
 }
 
+export interface OpenCodeProviderNames {
+  /** Provider display name returned by the Console models API. */
+  go?: string;
+  zen?: string;
+  /** Preferred-provider model-id → provider display name mapping. */
+  byModel: Record<string, string>;
+}
+
+/**
+ * Parses GET https://opencode.ai/console/api/v1/models. That endpoint returns
+ * an object keyed by provider id, each with the workspace-visible `name` and
+ * its models. Provider names are workspace/API data, not constants in Mugil.
+ */
+export function parseOpenCodeProviderNames(
+  json: unknown,
+  preferredPlan?: 'go' | 'zen',
+): OpenCodeProviderNames {
+  const result: OpenCodeProviderNames = { byModel: {} };
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return result;
+  const preferredId = preferredPlan === 'go' ? 'opencode-go' : preferredPlan === 'zen' ? 'opencode' : undefined;
+  for (const [key, raw] of Object.entries(json as Record<string, unknown>)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const provider = raw as { id?: unknown; name?: unknown; models?: unknown };
+    const id = typeof provider.id === 'string' && provider.id ? provider.id : key;
+    const name = typeof provider.name === 'string' ? provider.name.trim() : '';
+    if (!name) continue;
+    if (id === 'opencode-go') result.go = name;
+    if (id === 'opencode') result.zen = name;
+    if (preferredId && id !== preferredId) continue;
+    if (provider.models && typeof provider.models === 'object' && !Array.isArray(provider.models)) {
+      for (const modelId of Object.keys(provider.models as Record<string, unknown>)) {
+        result.byModel[modelId] = name;
+      }
+    }
+  }
+  return result;
+}
+
+/** Fetches provider display names for the workspace's OpenCode models. */
+export async function fetchOpenCodeProviderNames(
+  apiKey?: string,
+  timeoutMs = 3000,
+  preferredPlan?: 'go' | 'zen',
+): Promise<OpenCodeProviderNames> {
+  if (!apiKey) return { byModel: {} };
+  try {
+    const res = await fetch('https://opencode.ai/console/api/v1/models', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'User-Agent': `mugil-ide/${VERSION}`,
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return { byModel: {} };
+    return parseOpenCodeProviderNames(await res.json(), preferredPlan);
+  } catch {
+    return { byModel: {} };
+  }
+}
+
 /** Resolves the OpenCode subscription plan ('go' vs 'zen'). */
 export async function resolveOpenCodePlan(
   apiKey?: string,

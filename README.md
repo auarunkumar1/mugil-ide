@@ -6,7 +6,7 @@
 
 [![GitHub Release](https://img.shields.io/github/v/release/auarunkumar1/mugil-ide?label=release&color=1f6feb&style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![CI](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml/badge.svg)](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml)
-[![Tests: 883 Passing](https://img.shields.io/badge/tests-883%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
+[![Tests: 884 Passing](https://img.shields.io/badge/tests-884%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
 [![Coder + Critic Orchestrator](https://img.shields.io/badge/new-Coder%20%2B%20Critic%20orchestrator-2dd4bf.svg?style=flat-square)](#coder--critic-orchestrator)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platforms: Windows · macOS · Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
@@ -440,7 +440,7 @@ A pinned bar above the conversation shows the active role/model, current activit
 
 ### Pricing, identity, and images
 
-- **Pricing provenance:** each model can carry `pricing.source` (`provider_api`, `catalog`, `override`, `local`, `unknown`), observation time, developer, and image capability. Missing prices stay unknown rather than `$0`; OpenRouter decimal per-token prices are converted without inventing cache rates. The model picker shows the source and has **Refresh lists & prices** (`/api/models?refresh=1`). Cloud catalogues are listed only for providers whose API key is configured; vendors without keys (including OpenRouter without `OPENROUTER_API_KEY`) are omitted from every model selector instead of appearing as runnable options.
+- **Pricing provenance:** each model can carry `pricing.source` (`provider_api`, `catalog`, `override`, `local`, `unknown`), observation time, developer, and image capability. Missing prices stay unknown rather than `$0`; OpenRouter decimal per-token prices are converted without inventing cache rates. The model picker shows the source and has **Refresh lists & prices** (`/api/models?refresh=1`). Cloud catalogues are listed only for providers whose API key is configured; vendors without keys (including OpenRouter without `OPENROUTER_API_KEY`) are omitted from every model selector instead of appearing as runnable options. Provider display names come from the provider API when it exposes one (for example OpenCode’s workspace-scoped Console models API); fixed labels are only offline fallbacks.
 - **Identity:** every turn (including subagents and both workflow roles) gets a runtime identity block naming the active model, serving provider, developer when verified, and role. Models are no longer told blanket claims such as “not developed by Anthropic”; unknown developers must be described as unverified.
 - **Clipboard images:** paste accepts clipboard `files` and `items`; PNG screenshots are resized losslessly rather than converted to lossy JPEG. Coder + Critic warns before sending images when a selected role is not marked image-capable.
 
@@ -490,7 +490,7 @@ Stream Session checks whether the server is LAN-bound and reports the active Win
 
 ### Quality gate
 
-- **883 tests** across core, CLI, docs, and MCP, including Coder + Critic plan/review orchestration, review-limit continuation, accept-with-objections, unclear-verdict pause, reload persistence, missing-key preflight, pricing provenance and no-fabrication rules, firewall loopback/rule-scope safeguards, and the existing secret-pause, attachment, cache, workspace-isolation, and browser coverage.
+- **884 tests** across core, CLI, docs, and MCP, including Coder + Critic plan/review orchestration, review-limit continuation, accept-with-objections, unclear-verdict pause, reload persistence, missing-key preflight, API-sourced provider names, pricing provenance and no-fabrication rules, firewall loopback/rule-scope safeguards, and the existing secret-pause, attachment, cache, workspace-isolation, and browser coverage.
 - Real-browser smoke covers Modern View rendering, responsive layout, tool cards, restored-session table correction, and image/document attachment uploads.
 - `npm run build`, `npm run typecheck`, `npm run lint`, and the secret guard all pass.
 

@@ -7,6 +7,7 @@ import {
   withModelMetadata,
 } from '../src/modules/handoff/modelMetadata.js';
 import { clearModelsCache, fetchProviderModels } from '../src/modules/handoff/models.js';
+import { parseOpenCodeProviderNames } from '../src/modules/handoff/openCode.js';
 
 describe('model metadata, pricing provenance and runtime identity', () => {
   afterEach(() => {
@@ -115,6 +116,62 @@ describe('model metadata, pricing provenance and runtime identity', () => {
     expect(mystery.pricing?.source).toBe('unknown');
     expect(mystery.pricing?.input).toBeUndefined();
     expect(mystery.costPerMTokIn).toBe(0);
+  });
+
+  it('reads the OpenCode provider name from the Console models API instead of hardcoding it', async () => {
+    const parsed = parseOpenCodeProviderNames(
+      {
+        'opencode-go': {
+          id: 'opencode-go',
+          name: 'Acme Inc. / OpenCode Go',
+          models: { 'glm-5.3-flash': {}, 'deepseek-v4.1-flash': {} },
+        },
+        opencode: { id: 'opencode', name: 'Acme Inc. / OpenCode', models: { 'glm-5.3-flash': {} } },
+      },
+      'go',
+    );
+    expect(parsed.go).toBe('Acme Inc. / OpenCode Go');
+    expect(parsed.zen).toBe('Acme Inc. / OpenCode');
+    expect(parsed.byModel['glm-5.3-flash']).toBe('Acme Inc. / OpenCode Go');
+
+    jest.spyOn(globalThis, 'fetch' as never).mockImplementation((async (url: string) => {
+      if (String(url).includes('/console/api/v1/models')) {
+        return {
+          ok: true,
+          json: async () => ({
+            'opencode-go': {
+              id: 'opencode-go',
+              name: 'Acme Inc. / OpenCode Go',
+              models: { 'glm-5.3-flash': {} },
+            },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          data: [
+            {
+              id: 'glm-5.3-flash',
+              name: 'GLM-5.3-Flash',
+              type: 'chat',
+              limit: { context: 200000, output: 8192 },
+              cost: { text: { input: { price: 0.6 }, output: { price: 2.2 } } },
+              capabilities: { tools: { supported: true } },
+            },
+          ],
+        }),
+      };
+    }) as never);
+
+    const models = await fetchProviderModels({
+      provider: 'opencode',
+      apiKey: 'test-key',
+      baseUrl: 'https://opencode.ai/inference/go',
+      cacheTtlMs: 0,
+    });
+    expect(models).toHaveLength(1);
+    expect(models[0]!.providerLabel).toBe('Acme Inc. / OpenCode Go');
   });
 
   it('marks explicit zero provider prices as known free, not unknown', () => {

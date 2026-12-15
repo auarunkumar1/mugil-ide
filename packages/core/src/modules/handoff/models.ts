@@ -1,6 +1,11 @@
 import type { ModelSpec } from '../../types.js';
 import { VERSION } from '../../branding.js';
-import { OPENCODE_USER_AGENT, opencodeBaseUrls, resolveOpenCodePlan } from './openCode.js';
+import {
+  OPENCODE_USER_AGENT,
+  fetchOpenCodeProviderNames,
+  opencodeBaseUrls,
+  resolveOpenCodePlan,
+} from './openCode.js';
 import {
   modelSupportsThinking,
   modelSupportsTools,
@@ -227,13 +232,19 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
         ? 'https://opencode.ai/inference/go/v1/models'
         : opencodeBaseUrls(baseUrl).models;
       const isConsoleOrGo = isGo || /\/inference(\/go)?$/.test((baseUrl || '').replace(/\/+$/, ''));
-      const res = await fetch(url, {
-        headers: {
-          'User-Agent': isConsoleOrGo ? `mugil-ide/${VERSION}` : OPENCODE_USER_AGENT,
-          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-        },
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+      const [res, providerNames] = await Promise.all([
+        fetch(url, {
+          headers: {
+            'User-Agent': isConsoleOrGo ? `mugil-ide/${VERSION}` : OPENCODE_USER_AGENT,
+            ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+          },
+          signal: AbortSignal.timeout(timeoutMs),
+        }),
+        // The inference list says which models exist; the Console models list
+        // says what the workspace's provider is actually called. If that call
+        // is unavailable, labels fall back to the plan name below.
+        fetchOpenCodeProviderNames(apiKey, timeoutMs, isGo ? 'go' : 'zen'),
+      ]);
       if (res.ok) {
         const json = (await res.json()) as {
           data?: Array<{
@@ -263,7 +274,8 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
           }>;
         };
         if (json.data && json.data.length > 0) {
-          const providerLabel = isGo ? 'OpenCode Go' : 'OpenCode Zen';
+          const fallbackProviderLabel = isGo ? 'OpenCode Go' : 'OpenCode Zen';
+          const defaultApiProviderName = (isGo ? providerNames.go : providerNames.zen) || '';
           const list: ModelSpec[] = json.data
             .filter((m) => {
               if (m.type && m.type !== 'chat') return false;
@@ -336,7 +348,10 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
                 },
                 'opencode',
                 pricing,
-                { providerLabel },
+                {
+                  providerLabel:
+                    providerNames.byModel[m.id] || defaultApiProviderName || fallbackProviderLabel,
+                },
               );
             });
           if (isGo) {
