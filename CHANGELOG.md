@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-29
+
 ### Fixed
 
 - **Semantic cache opt-in:** `MUGIL_IDE_SEMANTIC_CACHE=1` now actually gates the semantic response-cache layer in `createEngine` (off by default; when off, semantic lookup is skipped and no embeddings are computed/stored). Documented in README; exact and prefix/partial hits are unchanged.
@@ -922,3 +924,5 @@ a browser-based autonomous AI IDE (there is no TUI / terminal CLI).
 [0.9.1]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.9.1
 
 [0.11.0]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.0
+
+[0.11.1]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.1
