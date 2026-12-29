@@ -6,7 +6,7 @@
 
 [![GitHub Release](https://img.shields.io/github/v/release/auarunkumar1/mugil-ide?label=release&color=1f6feb&style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![CI](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml/badge.svg)](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml)
-[![Tests: 884 Passing](https://img.shields.io/badge/tests-884%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
+[![Tests: 922 Passing](https://img.shields.io/badge/tests-922%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
 [![Coder + Critic Orchestrator](https://img.shields.io/badge/new-Coder%20%2B%20Critic%20orchestrator-2dd4bf.svg?style=flat-square)](#coder--critic-orchestrator)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platforms: Windows · macOS · Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
@@ -18,21 +18,21 @@
 <br />
 <br />
 
-<img src="docs/assets/mugil-ide-hero-ui.png" alt="Mugil IDE v0.9.1 Coder + Critic orchestrator: one shared transcript with role-coloured User, Coder and Critic blocks, a prominent waiting-for-decision activity bar, and bounded review-cycle controls" width="100%" />
+<img src="docs/assets/mugil-ide-hero-ui.png" alt="Mugil IDE v0.11.0: one shared transcript with role-coloured User, Coder and Critic blocks, a rebuilt mobile prompt composer, and a Token Efficiency panel with compaction checkpoints and cache controls" width="100%" />
 
 <br />
 
-<img src="docs/assets/mugil-ide-hero-features.png" alt="Mugil IDE v0.9.1 key features: Coder + Critic orchestrator, single-pane visible agent, four CRT colourways, honest model pricing, token-efficient harness, and private portable binaries for Windows, Linux and macOS" width="100%" />
+<img src="docs/assets/mugil-ide-hero-features.png" alt="Mugil IDE v0.11.0 key features: Coder + Critic orchestrator, cache-aware prompt layering, anchored compaction v2, read ledger and repo map, parallel tool calls, four CRT colourways, and private portable binaries for Windows, Linux and macOS" width="100%" />
 
 </div>
 
 **Mugil IDE** is an open-source AI coding agent, local-first browser IDE, and complete agent harness. It reads, edits, tests, and debugs real repositories through a tool-driven loop — while a token-efficiency pipeline trims prompts, compresses noisy tool output, caches repeated work, and keeps an honest per-turn ledger of what you spend.
 
-**New in v0.9.0 — Coder + Critic:** pick two models in the session setup popup and get a second opinion without a second UI. The Critic plans first and reviews each Coder turn in read-only plan mode; the Coder implements, documents, and tests. Everything stays in one theme-coloured chronological transcript with a pinned activity bar, bounded review cycles, and explicit **Continue**, **Accept**, or **Stop** decisions. It works on desktop and small screens without split panes or role tabs.
+**New in v0.11.0 — a cheaper, faster agent loop:** cache-aware prompt layering, anchored compaction v2, a read ledger that stops repeated code reads, a persistent repo map and outline index, parallel read-only tool calls, memoised token counting, a rebuilt mobile prompt composer and a Token Efficiency panel. **Coder + Critic** (from v0.9.0) remains included: pick two models and get a second opinion without a second UI, with the Critic planning and reviewing read-only while the Coder implements and tests in one theme-coloured transcript with bounded review cycles.
 
 Mugil is built for **cloud-model capability without cloud-only assumptions**. Run fully offline with built-in `llama.cpp`, connect Ollama or LM Studio, or route to OpenCode Go/Zen, OpenRouter, OpenAI, Anthropic, Vercel AI Gateway, Cloudflare, or Together — only providers with configured keys appear in model lists. The same browser IDE, tools, permissions, diffs, MCP client/server, and fail-closed secret protection apply in every mode. Portable Windows, Linux, and macOS binaries are compiled with Bun and published with checksums.
 
-> **New in this release:** [Coder + Critic orchestrator](#coder--critic-orchestrator) · four CRT colourways · prominent agent activity bar · pricing provenance · truthful runtime identity · Windows app-scoped LAN firewall prompt · lossless clipboard screenshots · [full changelog](CHANGELOG.md)
+> **New in this release:** cache-aware prompt layering · anchored compaction v2 · read ledger & repo map · token memo & parallel read-only tools · rebuilt mobile composer · Token Efficiency panel · static cache assets (no install prompt) · [full changelog](CHANGELOG.md)
 
 ---
 
@@ -50,7 +50,7 @@ Mugil is built for **cloud-model capability without cloud-only assumptions**. Ru
 - [Compatibility](#compatibility)
 - [Configuration](#configuration)
 - [CLI and MCP](#cli-and-mcp)
-- [What is new in v0.9.1](#what-is-new-in-v091)
+- [What is new in v0.11.0](#what-is-new-in-v0110)
 - [FAQ](#faq)
 - [Contributing](#contributing)
 - [License and attributions](#license-and-attributions)
@@ -382,6 +382,16 @@ Settings can be changed in the Web UI or in `~/.config/mugil-ide/.env`.
 | `MUGIL_IDE_LOCAL_ENDPOINTS` | `loopback` | `loopback` or `private-lan` |
 | `MUGIL_IDE_SKILLS_DIR` | `~/.config/mugil-ide/skills` | Global skills directory |
 | `MUGIL_IDE_IMAGE_MODEL` | `bfl/flux-2-klein-4b` | Default image model for Vercel AI Gateway |
+| `MUGIL_IDE_CACHE_LAYOUT` | `1` | Cache-aware prompt layers: stable system layers carry provider cache breakpoints; volatile env/triggered skills ride in the final user message (`0` disables) |
+| `MUGIL_IDE_COMPACTION_V2` | `1` | Anchored checkpoint compaction for the tool loop (`0` restores the legacy step digest) |
+| `MUGIL_IDE_COMPACTION_MODEL` | auto | Summariser model for compaction v2 checkpoints; `off`/`none` keeps the deterministic checkpoint only |
+| `MUGIL_IDE_COMPACTION_SUMMARIZER` | `1` | `0` disables the summariser LLM call while keeping compaction v2 |
+| `MUGIL_IDE_REPO_MAP` | `1` | Inject the compact ranked repo map into the cached prompt prefix (`0` disables) |
+| `MUGIL_IDE_READ_LEDGER` | `1` | Per-session read ledger: repeated reads of unchanged ranges return short stubs (`0` disables) |
+| `MUGIL_IDE_OUTLINE_INDEX` | `1` | Persistent content-hash outline index under the cache directory (`0` disables) |
+| `MUGIL_IDE_PARALLEL_TOOLS` | `1` | Run contiguous read-only tool calls concurrently (batch ≤ 6); mutating/approval tools stay serial (`0` disables) |
+| `MUGIL_IDE_WS_COALESCE` | `1` | Batch plain `agent_data` chunks into ~40 ms / 8 KB WebSocket frames (`0` sends every chunk immediately) |
+| `MUGIL_IDE_CACHE_DIR` | `~/.cache/mugil-ide` | Cache directory (outline index, file cache backend) |
 
 See the Web UI setup dialog and [CONTRIBUTING.md](CONTRIBUTING.md) for the complete development configuration.
 
@@ -417,11 +427,56 @@ mugil-ide-mcp
 
 ---
 
-## What is new in v0.9.1
+## What is new in v0.11.0
 
-**v0.9.1 is the current patch release.** It makes OpenCode provider names API-sourced: the workspace-scoped Console models API returns the actual provider display name, which now flows into model pickers, Coder + Critic selectors, model cards, and Accounts & Keys instead of fixed “OpenCode Go” / “OpenCode Zen” labels. Fixed names remain offline fallbacks only. Standalone binaries built from this tag report `0.9.1`.
+**v0.11.0 is the token-efficiency release.** It cuts repeated context cost on both sides of the provider call — fewer tokens sent, fewer provider round-trips, and no codebase re-reading — and rebuilds the mobile prompt composer. Standalone binaries built from this tag report `0.11.0`.
 
-v0.9.1 also includes the full v0.9.0 feature set: **Coder + Critic**, a single-transcript pair workflow with bounded reviews, theme-aware role colours, CRT colourways, a prominent agent activity bar, accurate pricing provenance, truthful model self-identification, clipboard image handling, and Windows firewall permission guidance.
+### Cache-aware prompt layering and provider caching
+
+- Stable system layers — mode instruction, workspace conventions (`AGENTS.md`/`CLAUDE.md`), repo map, skills index, runtime identity — are rendered once and carry provider cache breakpoints (Anthropic `cache_control` per layer, OpenAI Chat/Responses `prompt_cache_key` derived from the stable prefix hash), so an unchanged prefix stays cached across turns.
+- Volatile context (today's date, workspace listing, prompt-triggered skill bodies) travels in the final user message as `<runtime_context>` and never invalidates the cached prefix.
+- `MUGIL_IDE_CACHE_LAYOUT=0` disables the layered layout.
+
+### Compaction v2 — anchored, mergeable, recoverable
+
+- Replaces the truncated step digest with a structured checkpoint: Task & acceptance criteria, Constraints & preferences, Decisions & rationale, Files touched (manifest with hashes), Verified evidence, Open questions / next steps.
+- Checkpoints merge across crossings (earlier decisions are append-only) and are inserted as their own message; earlier messages are never rewritten.
+- Evicted tool outputs stay recoverable through `blob:<id>` handles (`read_blob` restores exact text). An optional LLM summariser (`MUGIL_IDE_COMPACTION_MODEL`) is merged over the deterministic manifest and receipts, with deterministic fallback on failure.
+- `MUGIL_IDE_COMPACTION_V2=0` restores the legacy digest.
+
+### Read ledger, repo map and persistent outline index
+
+- **Read ledger:** repeat reads of unchanged line ranges return a compact unchanged-stub instead of re-sending the text; partially delivered ranges send only the missing lines; changed files return a bounded changed-lines summary. Compaction evicts delivered ranges so they can be re-fetched; agent edits invalidate the edited file.
+- **Repo map:** a compact ranked repository outline (imports, symbols, call sites, recency; ≤3.6 KB by default) is injected into the cached prompt prefix.
+- **Persistent outline index:** symbol outlines are cached by content hash under `~/.cache/mugil-ide/outline-index.json` with a stat-gated fast path, LRU bound and corrupt-file recovery.
+
+### Performance
+
+- **Token counting** is memoised (content-keyed LRU, 4,096 entries; stats shown in the efficiency panel).
+- **Parallel read-only tool calls:** contiguous reads/searches run concurrently in batches of up to 6; mutating, approval-gated and step-debugged calls stay serial and results append in the model's original call order.
+- **Streaming:** streamed assistant Markdown renders on animation frames with adaptive throttling for long answers; plain `agent_data` chunks are coalesced into ~40 ms / 8 KB WebSocket frames for the browser UI (opt-in; control frames such as tool cards and thinking markers still go out immediately).
+- **Browser frames** are muted while the Browser pane is hidden.
+- **Delivery:** HTML and vendor assets carry `ETag`/304 and cached gzip; `/api/diffs` patches are LRU-cached by content hash.
+
+### Mobile composer, Token Efficiency panel and static cache assets
+
+- **Mobile prompt composer rebuilt:** one-row auto-growing textarea (44 px minimum, capped at 35vh/220 px then scrolls internally), single action bar with inline SVG attach/send/stop buttons (≥44×44 px), 16 px input font, hidden desktop hint on mobile, safe-area padding, `interactive-widget=resizes-content` viewport and IME-safe Enter handling.
+- **Token Efficiency panel** (header ⚡ button, or Menu → Token Efficiency & Cache on mobile): provider prompt-cache reads/writes and hit ratio, read-ledger savings, token-memo stats, response-cache stats, the latest compaction checkpoint, and buttons to clear response, outline or all caches (`GET /api/efficiency`, `POST /api/cache/clear`).
+- **Static cache assets:** a static-assets-only `/sw.js` service worker and icons speed up repeat loads (vendor assets and icons only; never HTML, `/api/*` or `/ws`). There is **no web-app manifest, install button or install prompt for now** — the app still needs the local Mugil server running, so distribution remains the Bun-compiled single binaries on the [GitHub releases page](https://github.com/auarunkumar1/mugil-ide/releases).
+
+### Quality gate
+
+- **922 tests** across core, CLI, docs, and MCP, including 38 new core tests for prompt layout, compaction v2, the read ledger, outline index/repo map, SmartCache indexes and the token-count memo.
+- New real-browser `npm run smoke:composer` covers composer geometry at 320/360/412 px, static-cache assets, the efficiency panel, cache clearing and ETag revalidation; `npm run smoke:modern-view` still passes every Modern View path; `npm run bench:tokens` prints the deterministic token-efficiency baseline (spec in `specs/token-efficiency.md`).
+- `npm run build`, `npm run typecheck`, `npm run lint`, the secret guard and `npm run notices:check` all pass.
+
+See [CHANGELOG.md](CHANGELOG.md) and the [v0.11.0 release](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.0) for the complete list.
+
+### Earlier release highlights (v0.9.x)
+
+**v0.9.1** made OpenCode provider names API-sourced: the workspace-scoped Console models API returns the actual provider display name, which now flows into model pickers, Coder + Critic selectors, model cards, and Accounts & Keys instead of fixed “OpenCode Go” / “OpenCode Zen” labels. Fixed names remain offline fallbacks only.
+
+v0.9.x also includes **Coder + Critic**, a single-transcript pair workflow with bounded reviews, theme-aware role colours, CRT colourways, a prominent agent activity bar, accurate pricing provenance, truthful model self-identification, clipboard image handling, and Windows firewall permission guidance.
 
 ### Coder + Critic in one conversation
 
@@ -492,7 +547,7 @@ Stream Session checks whether the server is LAN-bound and reports the active Win
 
 ### Quality gate
 
-- **884 tests** across core, CLI, docs, and MCP, including Coder + Critic plan/review orchestration, review-limit continuation, accept-with-objections, unclear-verdict pause, reload persistence, missing-key preflight, API-sourced provider names, pricing provenance and no-fabrication rules, firewall loopback/rule-scope safeguards, and the existing secret-pause, attachment, cache, workspace-isolation, and browser coverage.
+- **922 tests** across core, CLI, docs, and MCP, including Coder + Critic plan/review orchestration, review-limit continuation, accept-with-objections, unclear-verdict pause, reload persistence, missing-key preflight, API-sourced provider names, pricing provenance and no-fabrication rules, firewall loopback/rule-scope safeguards, and the existing secret-pause, attachment, cache, workspace-isolation, and browser coverage.
 - Real-browser smoke covers Modern View rendering, responsive layout, tool cards, restored-session table correction, and image/document attachment uploads.
 - `npm run build`, `npm run typecheck`, `npm run lint`, and the secret guard all pass.
 

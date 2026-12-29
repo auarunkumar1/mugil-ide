@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Cache-aware prompt layering:** stable system layers (mode instruction, workspace conventions, repo map, skills index, runtime identity) are rendered once and carry provider cache breakpoints — Anthropic `cache_control` markers per layer, OpenAI Chat/Responses `prompt_cache_key` derived from the stable prefix hash. Volatile context (today's date, workspace listing, prompt-triggered skill bodies) is moved out of the system prompt into `<runtime_context>` in the final user message so it never invalidates the cached prefix (`MUGIL_IDE_CACHE_LAYOUT=0` disables).
+- **Compaction v2:** mid-loop compaction now writes an anchored, mergeable checkpoint (Task & acceptance criteria, Constraints & preferences, Decisions & rationale, Files touched manifest with hashes, Verified evidence, Open questions / next steps) as its own message; earlier messages are never rewritten. Evicted tool outputs remain recoverable through `blob:<id>` handles (`read_blob`). An optional LLM summariser (`MUGIL_IDE_COMPACTION_MODEL`, disabled with `off`/`none` or `MUGIL_IDE_COMPACTION_SUMMARISER=0`) is merged over the deterministic manifest and receipts with deterministic fallback on failure (`MUGIL_IDE_COMPACTION_V2=0` restores the legacy step digest).
+- **Read ledger:** per-session ledger of delivered line ranges keyed by content hash — repeat reads of unchanged ranges return a compact unchanged-stub, partially delivered ranges send only the missing lines, and changed files return a bounded changed-lines summary. Compaction evicts ranges so they can be re-fetched; agent writes invalidate the edited file; `read_file` gains `force`/`raw` bypass (`MUGIL_IDE_READ_LEDGER=0` disables).
+- **Repo map and persistent outline index:** a compact ranked repository outline (imports, symbols, call sites, recency; budgeted) is injected into the cached prompt prefix (`MUGIL_IDE_REPO_MAP=0` disables); symbol outlines are persisted by content hash under `~/.cache/mugil-ide/outline-index.json` with a stat-gated fast path, LRU cap and corrupt-file recovery (`MUGIL_IDE_OUTLINE_INDEX=0` disables).
+- **Token-count memoisation:** content-keyed LRU around token counting (4,096 entries; very large strings bypass) with `getTokenCacheStats()` / `resetTokenCache()`.
+- **Token Efficiency panel:** header ⚡ button (also under Menu → Token Efficiency & Cache) showing provider prompt-cache reads/writes and hit ratio, read-ledger savings, token-memo stats, response-cache stats, the latest compaction checkpoint, and controls to clear response, outline or all caches (`GET /api/efficiency`, `POST /api/cache/clear`). WS `status` frames and `GET /api/status` include the same `efficiency` snapshot.
+- **Static cache assets:** `/sw.js` service worker (static vendor assets and icons only; never HTML, `/api/*` or `/ws`) plus embedded PWA icons and a dependency-free icon generator (`npm run icons:pwa`).
+- **Token-efficiency spec and benchmark:** `specs/token-efficiency.md` and `npm run bench:tokens` (`scripts/bench/token-efficiency.mjs`) covering token memo hits, read-ledger savings, prefix stability and compaction v2 anchors/merge; real-browser `npm run smoke:composer` covers mobile composer geometry, static-cache assets, the efficiency panel and cache clearing.
+
+### Changed
+
+- **Tool loop performance:** contiguous read-only tool calls (`read_file`, `read_skeleton`, `read_symbol`, `read_blob`, `list_files`, `search_code`, `codegraph`, `webfetch`, `websearch`, `todoread`, `lsp`, `skill`) run concurrently in batches of up to 6; mutating, approval-gated and step-debugged calls stay serial and outcomes append in the model's original call order (`MUGIL_IDE_PARALLEL_TOOLS=0` disables).
+- **Streaming delivery:** the browser UI renders streamed assistant Markdown on animation frames with adaptive throttling for long answers; plain `agent_data` chunks are coalesced into ~40 ms / 8 KB WebSocket frames for clients that opt in with `stream_coalesce` (control frames — tool cards, thinking markers, prompt echo — still flush and send immediately; `MUGIL_IDE_WS_COALESCE=0` disables). `browser_frame` updates are muted while the Browser pane is hidden (`browser_subscribe`) and legacy clients keep their previous behaviour.
+- **HTTP delivery and diff cache:** HTML and vendored assets are served with `ETag`/304 and cached gzip; `/api/diffs` patches are LRU-cached by relative path plus before/after content hashes.
+- **SmartCache lookups:** semantic and partial lookups use in-memory indexes built lazily from the backend instead of reading every cache key per lookup; stale entries are dropped when the backend evicts them.
+- **Mobile prompt composer rebuilt:** auto-growing `rows="1"` textarea (44 px minimum, capped at 35vh/220 px then scrolls internally), single action bar with inline SVG attach/send/stop buttons (≥44×44 px on mobile), 16 px input font to prevent iOS focus zoom, hidden desktop hint on mobile, safe-area padding, `interactive-widget=resizes-content` viewport and IME-safe Enter handling.
+- **Documentation:** README and environment-variable table updated for the v0.11.0 token-efficiency, performance and mobile-composer features.
+
+### Removed
+
+- **PWA install affordance and web-app manifest:** the install button, install-prompt handler, `/manifest.webmanifest` route, manifest link and `apple-touch-icon` were removed for now. An installed PWA would still need the local Mugil server running, so distribution remains the Bun-compiled single binaries on the official GitHub releases page; the static-asset service worker stays for repeat-load caching.
+- **Desktop shell plan dropped:** the Tauri-based desktop track is not part of v0.11.0; Android standalone remains deferred to a later release.
+
+### Deferred
+
+- Extracting inline CSS/JS from `packages/cli/src/server/html.ts` into hashed cacheable bundles and lazy-loading xterm/KaTeX is deferred to v0.11.x; HTML and vendor assets are already ETag/gzip/service-worker cached.
+
 ## [0.9.1] - 2026-12-15
 
 ### Fixed
