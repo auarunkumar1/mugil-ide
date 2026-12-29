@@ -602,40 +602,63 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
   };
 
   // T5 streaming coalescing: plain assistant text chunks are batched into
-  // ~40ms / 8KB frames. Control chunks (tool cards, thinking markers, prompt
-  // echo) flush the batch first and travel on their own so the client's
-  // line-oriented stream parser stays exact.
+  // ~40ms / 8KB frames per client. Only sockets that sent
+  // `{type:'stream_coalesce', enabled:true}` have a buffer; every other client
+  // keeps one `agent_data` frame per write. Control chunks (tool cards,
+  // thinking markers, prompt echo) flush every buffer first and travel on
+  // their own so the client's line-oriented stream parser stays exact.
   const AGENT_BATCH_INTERVAL_MS = 40;
   const AGENT_BATCH_MAX_CHARS = 8 * 1024;
-  let pendingAgentData = '';
-  let agentBatchTimer: NodeJS.Timeout | null = null;
+  type AgentBatch = { pending: string; timer: NodeJS.Timeout | null };
+  const agentBatches = new Map<WebSocket, AgentBatch>();
   const looksLikeControlChunk = (chunk: string): boolean =>
     /(^|\n)(?:⚡|✓|✗|👤|> |Turn #)/.test(chunk) ||
     chunk.includes(' thinking') ||
     chunk.includes(' response') ||
     chunk.includes('[Auto') ||
     chunk.includes('[Context checkpoint');
-  const flushAgentDataBatch = (): void => {
-    if (agentBatchTimer) {
-      clearTimeout(agentBatchTimer);
-      agentBatchTimer = null;
+  const flushAgentDataFor = (client: WebSocket): void => {
+    const batch = agentBatches.get(client);
+    if (!batch) return;
+    if (batch.timer) {
+      clearTimeout(batch.timer);
+      batch.timer = null;
     }
-    if (!pendingAgentData) return;
-    const payload = JSON.stringify({ type: 'agent_data', data: pendingAgentData });
-    pendingAgentData = '';
-    for (const client of connectedClients) {
-      if (client.readyState === WebSocket.OPEN) {
-        try {
-          client.send(payload);
-        } catch {
-          // ignore broken socket
-        }
-      }
+    if (!batch.pending) return;
+    const data = batch.pending;
+    batch.pending = '';
+    if (client.readyState !== WebSocket.OPEN) return;
+    try {
+      client.send(JSON.stringify({ type: 'agent_data', data }));
+    } catch {
+      // ignore broken socket
     }
+  };
+  const flushAllAgentData = (): void => {
+    for (const client of Array.from(agentBatches.keys())) flushAgentDataFor(client);
+  };
+  /** Queues a plain chunk for an opted-in client. Returns false for legacy clients. */
+  const queueAgentData = (client: WebSocket, data: string): boolean => {
+    const batch = agentBatches.get(client);
+    if (!batch) return false;
+    batch.pending += data;
+    if (batch.pending.length >= AGENT_BATCH_MAX_CHARS) {
+      flushAgentDataFor(client);
+      return true;
+    }
+    if (!batch.timer) {
+      batch.timer = setTimeout(() => {
+        const current = agentBatches.get(client);
+        if (current) current.timer = null;
+        flushAgentDataFor(client);
+      }, AGENT_BATCH_INTERVAL_MS);
+      batch.timer.unref?.();
+    }
+    return true;
   };
   const broadcastPayload = (payload: string): void => {
     // Preserve stream order: flush buffered assistant text before any other frame.
-    flushAgentDataBatch();
+    flushAllAgentData();
     for (const client of connectedClients) {
       if (client.readyState === WebSocket.OPEN) {
         try {
@@ -3231,8 +3254,6 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
     let ptyPaused = false;
     let drainTimer: NodeJS.Timeout | null = null;
     let agentThrottleNoticed = false;
-    /** Opt-in via `{type:'stream_coalesce', enabled:true}` (new browser UI). */
-    let coalesceAgentStream = false;
     const safeSend = (payload: string): void => {
       if (ws.readyState !== WebSocket.OPEN) return;
       try {
@@ -3279,27 +3300,23 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
         scheduleDrainCheck();
         return;
       }
-      if (
-        !coalesceAgentStream ||
-        process.env.MUGIL_IDE_WS_COALESCE === '0' ||
-        looksLikeControlChunk(data)
-      ) {
+      if (process.env.MUGIL_IDE_WS_COALESCE === '0' || looksLikeControlChunk(data)) {
         // Control chunks and the kill switch go out immediately, after flushing
-        // any buffered plain text so the stream stays ordered.
+        // every client's buffered plain text so the stream stays ordered.
         broadcastPayload(JSON.stringify({ type: 'agent_data', data }));
         return;
       }
-      pendingAgentData += data;
-      if (pendingAgentData.length >= AGENT_BATCH_MAX_CHARS) {
-        flushAgentDataBatch();
-        return;
-      }
-      if (!agentBatchTimer) {
-        agentBatchTimer = setTimeout(() => {
-          agentBatchTimer = null;
-          flushAgentDataBatch();
-        }, AGENT_BATCH_INTERVAL_MS);
-        agentBatchTimer.unref?.();
+      // Per-client delivery: opted-in sockets buffer (40ms / 8KB); legacy
+      // sockets keep one `agent_data` frame per write.
+      const payload = JSON.stringify({ type: 'agent_data', data });
+      for (const client of connectedClients) {
+        if (client.readyState !== WebSocket.OPEN) continue;
+        if (queueAgentData(client, data)) continue;
+        try {
+          client.send(payload);
+        } catch {
+          // ignore broken socket
+        }
       }
     };
 
@@ -3678,9 +3695,15 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
             repl?.setColumns(Number(msg.cols));
           }
         } else if (msg.type === 'stream_coalesce') {
-          // Opt-in (new browser UI): coalesce plain agent_data chunks into
-          // ~40ms / 8KB frames. Clients that never ask keep one frame per write.
-          coalesceAgentStream = Boolean(msg.enabled);
+          // Per-socket opt-in (new browser UI): coalesce plain agent_data
+          // chunks into ~40ms / 8KB frames for this client only. Clients that
+          // never ask — or opt back out — keep one frame per write.
+          if (msg.enabled) {
+            if (!agentBatches.has(ws)) agentBatches.set(ws, { pending: '', timer: null });
+          } else {
+            flushAgentDataFor(ws);
+            agentBatches.delete(ws);
+          }
         } else if (msg.type === 'browser_open') {
           const url = String(msg.url || '').trim();
           if (url) await browserManager.run({ action: 'open', url, headless: true });
@@ -3711,6 +3734,8 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
     });
 
     ws.on('close', () => {
+      flushAgentDataFor(ws);
+      agentBatches.delete(ws);
       connectedClients.delete(ws);
       browserMuted.delete(ws);
       activeRepls.delete(repl);

@@ -2086,6 +2086,118 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
     }
   });
 
+  it('coalesces agent_data per opted-in client without changing legacy clients', async () => {
+    const TOKENS = 30;
+    const expected = Array.from({ length: TOKENS }, (_, i) => `tok${i} `).join('');
+    const client = {
+      mock: false,
+      complete: async () => scriptedResult({ content: 'unused' }),
+      stream: async (_messages: unknown, _options: unknown, handlers: any) => {
+        for (let i = 0; i < TOKENS; i += 1) handlers?.onDelta?.(`tok${i} `, true);
+        return scriptedResult({ content: expected });
+      },
+    } as unknown as ProviderClient;
+    const server = await startIdeServer({ engine: scriptedEngine(client), port: 0 });
+    const legacy = new WebSocket(`ws://localhost:${server.port}/ws`);
+    const optIn = new WebSocket(`ws://localhost:${server.port}/ws`);
+    const legacyChunks: string[] = [];
+    const optChunks: string[] = [];
+
+    try {
+      await Promise.all([
+        new Promise<void>((resolve) => legacy.on('open', () => resolve())),
+        new Promise<void>((resolve) => optIn.on('open', () => resolve())),
+      ]);
+      legacy.on('message', (raw) => {
+        const msg = JSON.parse(String(raw));
+        if (msg.type === 'agent_data' && typeof msg.data === 'string') legacyChunks.push(msg.data);
+      });
+      optIn.on('message', (raw) => {
+        const msg = JSON.parse(String(raw));
+        if (msg.type === 'agent_data' && typeof msg.data === 'string') optChunks.push(msg.data);
+      });
+
+      // Deterministic opt-in sync: set_turbo_mode is processed after
+      // stream_coalesce on the same socket and emits a control frame.
+      const ready = waitForMessage(
+        optIn,
+        (m) => m.type === 'agent_data' && String(m.data).includes('Turbo Mode'),
+      );
+      optIn.send(JSON.stringify({ type: 'stream_coalesce', enabled: true }));
+      optIn.send(JSON.stringify({ type: 'set_turbo_mode', enabled: false }));
+      await ready;
+
+      const legacyDone = waitForMessage(legacy, (m) => m.type === 'turn_complete');
+      const optDone = waitForMessage(optIn, (m) => m.type === 'turn_complete');
+      legacy.send(JSON.stringify({ type: 'agent_input', data: 'stream a burst\r' }));
+      await Promise.all([legacyDone, optDone]);
+
+      expect(legacyChunks.join('')).toContain(expected);
+      expect(optChunks.join('')).toContain(expected);
+      const tokenFrames = (chunks: string[]): number =>
+        chunks.filter((chunk) => /tok\d+ /.test(chunk)).length;
+      // Legacy clients keep one agent_data frame per write...
+      expect(tokenFrames(legacyChunks)).toBe(TOKENS);
+      // ...while the opted-in client receives fewer coalesced frames.
+      expect(tokenFrames(optChunks)).toBeGreaterThan(0);
+      expect(tokenFrames(optChunks)).toBeLessThan(TOKENS);
+    } finally {
+      legacy.terminate();
+      optIn.terminate();
+      await server.close();
+    }
+  });
+
+  it('flushes an opted-in buffer before a control chunk and keeps stream order', async () => {
+    const content = 'alpha \n⚡MARKER\nbeta ';
+    const client = {
+      mock: false,
+      complete: async () => scriptedResult({ content: 'unused' }),
+      stream: async (_messages: unknown, _options: unknown, handlers: any) => {
+        handlers?.onDelta?.('alpha ', true);
+        handlers?.onDelta?.('\n⚡MARKER\n', true);
+        handlers?.onDelta?.('beta ', true);
+        return scriptedResult({ content });
+      },
+    } as unknown as ProviderClient;
+    const server = await startIdeServer({ engine: scriptedEngine(client), port: 0 });
+    const ws = new WebSocket(`ws://localhost:${server.port}/ws`);
+    const chunks: string[] = [];
+
+    try {
+      await new Promise<void>((resolve) => ws.on('open', () => resolve()));
+      ws.on('message', (raw) => {
+        const msg = JSON.parse(String(raw));
+        if (msg.type === 'agent_data' && typeof msg.data === 'string') chunks.push(msg.data);
+      });
+      const ready = waitForMessage(
+        ws,
+        (m) => m.type === 'agent_data' && String(m.data).includes('Turbo Mode'),
+      );
+      ws.send(JSON.stringify({ type: 'stream_coalesce', enabled: true }));
+      ws.send(JSON.stringify({ type: 'set_turbo_mode', enabled: false }));
+      await ready;
+
+      const done = waitForMessage(ws, (m) => m.type === 'turn_complete');
+      ws.send(JSON.stringify({ type: 'agent_input', data: 'control flush test\r' }));
+      await done;
+
+      const alphaAt = chunks.findIndex((chunk) => chunk.includes('alpha '));
+      const markerAt = chunks.findIndex((chunk) => chunk.includes('⚡MARKER'));
+      const betaAt = chunks.findIndex((chunk) => chunk.includes('beta '));
+      expect(alphaAt).toBeGreaterThanOrEqual(0);
+      expect(markerAt).toBeGreaterThan(alphaAt);
+      expect(betaAt).toBeGreaterThan(markerAt);
+      // The buffered text was flushed as its own frame before the control frame.
+      expect(chunks[alphaAt]).not.toContain('⚡MARKER');
+      expect(chunks[markerAt]).not.toContain('alpha ');
+      expect(chunks[markerAt]).not.toContain('beta ');
+    } finally {
+      ws.terminate();
+      await server.close();
+    }
+  });
+
   it('sends a trailing status frame when the burst ends inside the interval', async () => {
     // The trailing edge of the limiter. The synchronous burst above is all one
     // tick, so its pending trailing frame is cancelled by turn_complete before
