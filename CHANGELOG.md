@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-29
+
 ### Added
 
 - **Cache-aware prompt layering:** stable system layers (mode instruction, workspace conventions, repo map, skills index, runtime identity) are rendered once and carry provider cache breakpoints — Anthropic `cache_control` markers per layer, OpenAI Chat/Responses `prompt_cache_key` derived from the stable prefix hash. Volatile context (today's date, workspace listing, prompt-triggered skill bodies) is moved out of the system prompt into `<runtime_context>` in the final user message so it never invalidates the cached prefix (`MUGIL_IDE_CACHE_LAYOUT=0` disables).
@@ -906,3 +908,5 @@ a browser-based autonomous AI IDE (there is no TUI / terminal CLI).
 [0.9.0]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.9.0
 
 [0.9.1]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.9.1
+
+[0.11.0]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.0
