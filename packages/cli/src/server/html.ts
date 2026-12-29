@@ -5,7 +5,9 @@ export function getWebUiHtml(): string {
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#0b1220" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
   <title>Mugil IDE v${VERSION} — Two-Paned Autonomous Terminal & IDE</title>
   <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
   <script src="/vendor/xterm/xterm.js"></script>
@@ -1516,32 +1518,42 @@ export function getWebUiHtml(): string {
         font-size: calc(11px * var(--font-scale)) !important;
       }
 
-      /* Mobile Input Area */
+      /* Mobile composer: auto-growing full-width field + touch action bar */
       .quick-input-container {
-        padding: 6px 10px !important;
-        gap: 4px !important;
+        padding: 8px 10px max(8px, env(safe-area-inset-bottom)) !important;
+        gap: 6px !important;
         flex-shrink: 0 !important;
         background: var(--panel-bg) !important;
         border-top: 1px solid var(--border) !important;
       }
-      .quick-input-row {
-        display: flex !important;
-        gap: 6px !important;
-        align-items: flex-end !important;
-      }
       .quick-input {
         min-height: 44px !important;
-        height: 44px !important;
-        max-height: 110px !important;
-        padding: 8px 10px !important;
-        font-size: 15px !important;
-        line-height: 1.35 !important;
-        border-radius: 8px !important;
+        max-height: 35dvh !important;
+        padding: 10px 12px !important;
+        font-size: 16px !important; /* >=16px prevents iOS focus zoom */
+        line-height: 1.4 !important;
+        border-radius: 10px !important;
       }
-      .quick-input-actions {
-        font-size: 10px !important;
-        display: flex !important;
-        justify-content: flex-end !important;
+      .composer-hint {
+        display: none !important;
+      }
+      .composer-bar {
+        gap: 8px !important;
+      }
+      .composer-icon-btn {
+        width: 44px !important;
+        height: 44px !important;
+      }
+      .composer-send-btn {
+        margin-left: auto !important;
+        min-height: 44px !important;
+        min-width: 44px !important;
+        padding: 0 16px !important;
+        font-size: 14px !important;
+      }
+      /* Keep the mobile header on one line: efficiency lives in the Menu. */
+      #efficiency-btn {
+        display: none !important;
       }
       /* Hide Desktop Status Bar on Mobile */
       .status-bar {
@@ -1810,33 +1822,31 @@ export function getWebUiHtml(): string {
       background: var(--panel-bg);
     }
 
-    /* Quick Chat Input Area (5-6 Lines Multi-line) */
+    /* Prompt composer: auto-growing input + single action bar (mobile-safe) */
     .quick-input-container {
       background: var(--panel-bg);
       border-top: 1px solid var(--border);
-      padding: 8px 12px;
+      padding: 8px 12px max(8px, env(safe-area-inset-bottom));
       display: flex;
       flex-direction: column;
       gap: 6px;
-    }
-    .quick-input-row {
-      display: flex;
-      gap: 8px;
-      align-items: flex-end;
+      flex-shrink: 0;
     }
     .quick-input {
-      flex: 1;
+      width: 100%;
+      min-width: 0;
       background: var(--bg);
       border: 1px solid var(--border);
       color: var(--text);
-      padding: 8px 12px;
-      border-radius: 6px;
+      padding: 9px 12px;
+      border-radius: 8px;
       font-size: calc(13px * var(--font-scale));
       font-family: inherit;
       line-height: 1.45;
-      min-height: 92px; /* 5 to 6 lines height */
-      max-height: 220px;
-      resize: vertical;
+      min-height: 44px;
+      max-height: min(220px, 35dvh);
+      resize: none;
+      overflow-y: auto;
       outline: none;
       box-sizing: border-box;
       transition: border-color 0.15s, box-shadow 0.15s;
@@ -1845,12 +1855,68 @@ export function getWebUiHtml(): string {
       border-color: var(--accent);
       box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
     }
-    .quick-input-actions {
+    .composer-bar {
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      font-size: 10.5px;
+      gap: 8px;
+      min-width: 0;
+    }
+    .composer-hint {
+      flex: 1 1 auto;
+      min-width: 0;
+      font-size: 11px;
       color: var(--text-dim);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .composer-icon-btn,
+    .composer-send-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 38px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card-bg);
+      color: var(--text);
+      font-family: inherit;
+      font-size: calc(12px * var(--font-scale));
+      cursor: pointer;
+      flex-shrink: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .composer-icon-btn {
+      width: 40px;
+      height: 40px;
+      padding: 0;
+    }
+    .composer-send-btn {
+      padding: 0 16px;
+      min-height: 40px;
+      font-weight: 600;
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .composer-icon-btn svg,
+    .composer-send-btn svg {
+      width: 18px;
+      height: 18px;
+      display: block;
+    }
+    .composer-stop-btn {
+      background: #3d1418;
+      border-color: #f8514988;
+      color: #ff7b72;
+    }
+    .composer-icon-btn:hover,
+    .composer-send-btn:hover { filter: brightness(1.08); }
+    .composer-icon-btn:focus-visible,
+    .composer-send-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
     }
     .attachment-chips {
       display: flex;
@@ -1907,9 +1973,7 @@ export function getWebUiHtml(): string {
     }
     .attachment-chip-remove:hover { color: #ff7b72; }
     #attach-btn {
-      padding: 8px 12px;
-      font-size: 15px;
-      line-height: 1;
+      padding: 0;
     }
     .quick-input-container.drag-over {
       outline: 2px dashed var(--accent);
@@ -2423,6 +2487,15 @@ export function getWebUiHtml(): string {
       .setup-workflow-grid, .dual-select-row { grid-template-columns: 1fr; }
       #workflow-decision-panel { margin: 0 4px 4px; padding: 10px; }
     }
+    /* Token-efficiency panel cards */
+    @media (max-width: 1280px) {
+      #efficiency-btn .eff-btn-label { display: none; }
+      #efficiency-btn { padding: 4px 8px; }
+    }
+    .eff-card { background: var(--panel-bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+    .eff-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-dim); }
+    .eff-value { font-size: 14px; font-weight: 700; color: var(--text); margin: 2px 0; font-variant-numeric: tabular-nums; }
+    .eff-sub { font-size: 10.5px; color: var(--text-dim); line-height: 1.35; }
   </style>
 </head>
 <body>
@@ -2496,6 +2569,8 @@ export function getWebUiHtml(): string {
           </div>
         </div>
       </div>
+
+      <button class="btn" id="efficiency-btn" onclick="openEfficiencyModal()" title="Token efficiency: prompt cache, read ledger, token memo, compaction checkpoint" aria-label="Open token efficiency panel" style="white-space:nowrap;"><span aria-hidden="true">⚡</span><span class="eff-btn-label"> Efficiency</span></button>
 
       <!-- Unified AI Engine & Topology Controller -->
       <div class="menu-dropdown" id="header-engine-dropdown-wrap">
@@ -2603,6 +2678,9 @@ export function getWebUiHtml(): string {
           </button>
           <button class="menu-item-btn" id="stream-session-btn" onclick="closeMenuDropdown(); openRemoteStreamModal();">
             <span>📱 Stream Session (QR Code)</span>
+          </button>
+          <button class="menu-item-btn" id="menu-efficiency-btn" onclick="closeMenuDropdown(); openEfficiencyModal();">
+            <span>⚡ Token Efficiency &amp; Cache</span>
           </button>
           <button class="menu-item-btn" id="header-btn-manage-gguf" onclick="closeMenuDropdown(); openGgufManagerModal();">
             <span>📦 Local GGUF Models</span>
@@ -2872,21 +2950,22 @@ export function getWebUiHtml(): string {
         <div class="decision-hint">Continuing grants another coder revision and critic review. Accepting finishes without another model call and keeps unresolved objections listed in the transcript.</div>
       </div>
 
-      <!-- Multi-Line Prompt Input (5-6 Lines Height) -->
+      <!-- Prompt composer: auto-growing field + single action bar (mobile-safe) -->
       <div class="quick-input-container" id="quick-input-container">
         <div class="attachment-chips" id="attachment-chips" aria-live="polite"></div>
-        <div class="quick-input-row">
-          <textarea class="quick-input" id="chat-input" rows="5" placeholder="Type prompt or command (/models, /undo, /stats, /help)... Attach images, PDF/DOCX, or text files with 📎" onkeydown="handleQuickInput(event)"></textarea>
-          <div style="display:flex; flex-direction:column; gap:6px; align-self:flex-end;">
-            <button class="btn" id="attach-btn" onclick="document.getElementById('chat-file-input').click()" title="Attach images or text documents">📎</button>
-            <input type="file" id="chat-file-input" multiple accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.docx,.txt,.md,.markdown,.csv,.json,.log,.ndjson" style="display:none" onchange="handleAttachmentFiles(this.files); this.value='';" />
-            <button class="btn btn-stop" id="stop-btn" onclick="stopAgentTurn()" title="Stop the running turn (Esc)" style="display:none; padding:8px 12px;">■ Stop</button>
-            <button class="btn btn-primary" onclick="submitQuickInput()" style="padding:8px 14px; font-weight:600;">Send ↵</button>
-          </div>
-        </div>
-        <div class="quick-input-actions">
-          <span>Tip: <b>Enter</b> to send · <b>Shift+Enter</b> for new line · 📎 PDF/DOCX text extracted server-side · images need vision</span>
-          <span style="font-size:10px; opacity:0.8;">Mugil IDE</span>
+        <textarea class="quick-input" id="chat-input" rows="1" enterkeyhint="send" aria-label="Prompt" placeholder="Ask Mugil…  (/ for commands, @ for files)" onkeydown="handleQuickInput(event)" oninput="autoGrowComposer(this)"></textarea>
+        <div class="composer-bar">
+          <button type="button" class="composer-icon-btn" id="attach-btn" onclick="document.getElementById('chat-file-input').click()" title="Attach images or text documents" aria-label="Attach files">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-8.49 8.49a5.5 5.5 0 0 1-7.78-7.78l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.49a1.5 1.5 0 0 1-2.12-2.12l7.78-7.78"/></svg>
+          </button>
+          <input type="file" id="chat-file-input" multiple accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.docx,.txt,.md,.markdown,.csv,.json,.log,.ndjson" style="display:none" onchange="handleAttachmentFiles(this.files); this.value='';" />
+          <span class="composer-hint">Enter to send · Shift+Enter new line · PDF/DOCX text extracted server-side · images need vision</span>
+          <button type="button" class="composer-send-btn" id="send-btn" onclick="submitQuickInput()" title="Send (Enter)" aria-label="Send prompt">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg><span class="composer-btn-label">Send</span>
+          </button>
+          <button type="button" class="composer-send-btn composer-stop-btn" id="stop-btn" onclick="stopAgentTurn()" title="Stop the running turn (Esc)" style="display:none;" aria-label="Stop the running turn">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span class="composer-btn-label">Stop</span>
+          </button>
         </div>
       </div>
     </div>
@@ -3002,6 +3081,36 @@ export function getWebUiHtml(): string {
         <div style="display:flex; align-items:center; justify-content:space-between; margin-top:14px; padding-top:10px; border-top:1px solid var(--border); font-size:11.5px;">
           <span id="remote-device-status"><span class="dot" style="background:var(--green);"></span> Stream Ready</span>
           <span id="remote-clients-count" style="color:var(--text-dim);">1 client connected</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Token efficiency panel (T3–T5): cache, read ledger, token memo, checkpoint viewer -->
+  <div class="modal-overlay" id="efficiency-modal" role="dialog" aria-modal="true" aria-labelledby="efficiency-title">
+    <div class="modal-dialog" style="max-width:640px;">
+      <div class="modal-title-bar">
+        <span id="efficiency-title">⚡ Token Efficiency &amp; Cache</span>
+        <button class="btn" onclick="closeEfficiencyModal()" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" style="padding:14px; display:flex; flex-direction:column; gap:10px;">
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:8px;">
+          <div class="eff-card"><div class="eff-label">Provider prompt cache (last turn)</div><div class="eff-value" id="eff-cache-hit">—</div><div class="eff-sub" id="eff-cache-write">cache write: 0 tok</div></div>
+          <div class="eff-card"><div class="eff-label">Read ledger — tokens not re-sent</div><div class="eff-value" id="eff-read-avoided">0 tok</div><div class="eff-sub" id="eff-read-counts">stubs 0 · partial 0 · changed 0 · full 0</div></div>
+          <div class="eff-card"><div class="eff-label">Token-count memo</div><div class="eff-value" id="eff-token-memo">0 hits / 0 calls</div><div class="eff-sub">tiktoken encode cache</div></div>
+          <div class="eff-card"><div class="eff-label">Response cache</div><div class="eff-value" id="eff-response-cache">0% hit</div><div class="eff-sub">exact · partial · semantic (Q&amp;A only)</div></div>
+        </div>
+        <div>
+          <div class="eff-label" style="margin-bottom:4px;">Latest compaction checkpoint</div>
+          <div class="eff-sub" id="eff-checkpoint-meta" style="margin-bottom:6px;">No compaction checkpoint yet in this session.</div>
+          <pre id="eff-checkpoint-text" style="margin:0; padding:10px; max-height:220px; overflow:auto; background:var(--bg); border:1px solid var(--border); border-radius:8px; font-size:11px; line-height:1.45; white-space:pre-wrap; word-break:break-word; font-family:ui-monospace, SFMono-Regular, Consolas, monospace;"></pre>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+          <button class="btn" onclick="clearMugilCache('response')">Clear response cache</button>
+          <button class="btn" onclick="clearMugilCache('index')">Clear outline cache</button>
+          <button class="btn" onclick="clearMugilCache('all')">Clear all caches</button>
+          <button class="btn" onclick="refreshEfficiencyPanel()">Refresh</button>
+          <span id="eff-clear-status" style="font-size:11px; color:var(--text-dim);"></span>
         </div>
       </div>
     </div>
@@ -4872,22 +4981,63 @@ export function getWebUiHtml(): string {
         currentActivityText = 'Writing response';
         updateAgentActivity();
       }
-      const stick = isModernNearBottom();
-      const contentEl = currentAssistantBubble.querySelector('.chat-bubble-content');
-      if (contentEl) {
-        currentAssistantBubble._rawMarkdown += text;
-        if (typeof MugilModernView !== 'undefined') {
-          const raw = currentAssistantBubble._rawMarkdown;
-          contentEl.innerHTML = MugilModernView.renderStream
-            ? MugilModernView.renderStream(raw)
-            : MugilModernView.render(raw);
-        } else {
-          // Fail open: plain escaped text when the vendored renderer is absent.
-          contentEl.textContent = currentAssistantBubble._rawMarkdown;
-        }
+      // Accumulate synchronously; render on the next animation frame (throttled
+      // for long answers) so streamed chunks never re-parse the whole message
+      // once per token (T5).
+      currentAssistantBubble._rawMarkdown += text;
+      queueAssistantRender(currentAssistantBubble);
+    }
+
+    let pendingAssistantRender = null;
+    let lastAssistantRenderAt = 0;
+    function renderAssistantBubbleNow(bubble) {
+      if (!bubble || !bubble.isConnected) return;
+      const contentEl = bubble.querySelector('.chat-bubble-content');
+      if (!contentEl) return;
+      const raw = bubble._rawMarkdown || '';
+      if (typeof MugilModernView !== 'undefined') {
+        contentEl.innerHTML = MugilModernView.renderStream
+          ? MugilModernView.renderStream(raw)
+          : MugilModernView.render(raw);
+      } else {
+        // Fail open: plain escaped text when the vendored renderer is absent.
+        contentEl.textContent = raw;
       }
-      if (stick) scrollModernToBottom();
+      lastAssistantRenderAt = Date.now();
+      if (isModernNearBottom()) scrollModernToBottom();
       else updateScrollBottomPill();
+    }
+    function queueAssistantRender(bubble) {
+      if (pendingAssistantRender && pendingAssistantRender.bubble === bubble) return;
+      if (pendingAssistantRender && pendingAssistantRender.timer) clearTimeout(pendingAssistantRender.timer);
+      const rawLen = (bubble._rawMarkdown || '').length;
+      const minInterval = document.hidden ? 250 : rawLen > 12000 ? 110 : rawLen > 4000 ? 55 : 16;
+      const wait = Math.max(0, minInterval - (Date.now() - lastAssistantRenderAt));
+      const entry = { bubble: bubble, timer: null };
+      pendingAssistantRender = entry;
+      const run = function () {
+        if (pendingAssistantRender === entry) pendingAssistantRender = null;
+        renderAssistantBubbleNow(bubble);
+      };
+      if (wait <= 16 && typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(run);
+      } else {
+        entry.timer = setTimeout(run, wait || 16);
+      }
+    }
+    function cancelPendingAssistantRender(bubble) {
+      if (!pendingAssistantRender) return;
+      if (bubble && pendingAssistantRender.bubble !== bubble) return;
+      if (pendingAssistantRender.timer) clearTimeout(pendingAssistantRender.timer);
+      pendingAssistantRender = null;
+    }
+    /** Renders any frame-queued assistant text immediately (tests / final flushes). */
+    function flushAssistantRender() {
+      if (!pendingAssistantRender) return;
+      const entry = pendingAssistantRender;
+      if (entry.timer) clearTimeout(entry.timer);
+      pendingAssistantRender = null;
+      renderAssistantBubbleNow(entry.bubble);
     }
 
     function parseToolCall(text) {
@@ -4970,6 +5120,7 @@ export function getWebUiHtml(): string {
       }
       if (!bubble) return;
 
+      cancelPendingAssistantRender(bubble);
       const stick = isModernNearBottom();
       // The verdict marker drives the workflow state machine; keep it out of the visible answer.
       const displayResponse = String(turn.response).replace(/^\\s*REVIEW_VERDICT\\s*:\\s*(PASS|CHANGES[_ ]REQUIRED)\\s*$/gim, '').trim();
@@ -5233,6 +5384,7 @@ export function getWebUiHtml(): string {
         switchRightTab('diff');
       }
       notifyResize();
+      syncBrowserSubscription();
     }
 
     // Toggle Panes on Desktop/Tablet
@@ -5972,6 +6124,7 @@ export function getWebUiHtml(): string {
         }
         notifyResize();
       }, 40);
+      syncBrowserSubscription();
     }
 
     function switchRightTab(tab) {
@@ -6034,8 +6187,24 @@ export function getWebUiHtml(): string {
       }
     }
 
+    // Auto-grow the prompt textarea: 44px minimum, grows with content, caps at
+    // 35% of the viewport (max 220px), then scrolls internally. Runs on input and
+    // after every clear so a sent prompt resets to one line (no fixed height).
+    function autoGrowComposer(el) {
+      if (!el) return;
+      var maxHeight = Math.max(120, Math.min(220, Math.round(window.innerHeight * 0.35)));
+      el.style.height = 'auto';
+      var next = Math.min(el.scrollHeight, maxHeight);
+      el.style.height = Math.max(44, next) + 'px';
+      el.style.overflowY = el.scrollHeight > maxHeight ? 'auto' : 'hidden';
+    }
+    (function initComposerAutoGrow() {
+      var el = document.getElementById('chat-input');
+      if (el) autoGrowComposer(el);
+    })();
+
     function handleQuickInput(e) {
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         submitQuickInput();
       }
@@ -6058,7 +6227,9 @@ export function getWebUiHtml(): string {
         agentTurnStartedAt = 0;
       }
       const btn = document.getElementById('stop-btn');
+      const sendBtn = document.getElementById('send-btn');
       if (btn) btn.style.display = agentBusy ? '' : 'none';
+      if (sendBtn) sendBtn.style.display = agentBusy ? 'none' : '';
       const busyEl = document.getElementById('status-busy');
       if (busyEl) busyEl.style.display = agentBusy ? '' : 'none';
       const dot = document.getElementById('status-dot');
@@ -6174,6 +6345,7 @@ export function getWebUiHtml(): string {
       if (val === '/models' || val === '/model') {
         openModelModal();
         input.value = '';
+        autoGrowComposer(input);
         return;
       }
       const isSlash = val.startsWith('/');
@@ -6196,6 +6368,7 @@ export function getWebUiHtml(): string {
         }),
       );
       input.value = '';
+      autoGrowComposer(input);
       clearPendingAttachments();
       if (!isSlash) {
         setAgentBusy(true);
@@ -6203,6 +6376,103 @@ export function getWebUiHtml(): string {
       }
       switchLeftTab('agent');
     }
+
+    // --- Token efficiency panel (T3–T5) ---
+    let lastEfficiency = null;
+    function renderEfficiencyPanel(eff) {
+      if (eff) lastEfficiency = eff;
+      const data = lastEfficiency;
+      if (!data) return;
+      const setText = function (id, text) {
+        const el = document.getElementById(id);
+        if (el) el.textContent = text;
+      };
+      const usage = data.usage || {};
+      const ledgerStats = data.readLedger || {};
+      const tokenCache = data.tokenCache || {};
+      const responseCache = data.responseCache || {};
+      setText('eff-cache-hit', usage.promptTokens
+        ? (usage.cacheHitRatio || 0) + '% (' + (usage.cachedTokens || 0).toLocaleString() + ' / ' + (usage.promptTokens || 0).toLocaleString() + ' tok)'
+        : '—');
+      setText('eff-cache-write', 'cache write: ' + (usage.cacheWriteTokens || 0).toLocaleString() + ' tok');
+      setText('eff-read-avoided', (ledgerStats.tokensAvoided || 0).toLocaleString() + ' tok');
+      setText('eff-read-counts', 'stubs ' + (ledgerStats.stubs || 0) + ' · partial ' + (ledgerStats.partialReads || 0) + ' · changed ' + (ledgerStats.changedReads || 0) + ' · full ' + (ledgerStats.fullReads || 0));
+      setText('eff-token-memo', (tokenCache.hits || 0).toLocaleString() + ' hits / ' + (tokenCache.calls || 0).toLocaleString() + ' calls (' + (tokenCache.hitRatePct || 0) + '%)');
+      setText('eff-response-cache', (responseCache.hitRatePct || 0) + '% hit');
+      const rcEl = document.getElementById('eff-response-cache');
+      if (rcEl) rcEl.title = (responseCache.hits || 0) + ' hits · ' + (responseCache.lookups || 0) + ' lookups · ' + (responseCache.stores || 0) + ' stored · ' + (responseCache.misses || 0) + ' misses';
+      const cp = data.lastCheckpoint;
+      setText('eff-checkpoint-meta', cp
+        ? ('Compacted ' + cp.removedCount + ' older item(s), saved ' + cp.savedTokens + ' tok · ' + new Date(cp.at).toLocaleTimeString())
+        : 'No compaction checkpoint yet in this session.');
+      const cpText = document.getElementById('eff-checkpoint-text');
+      if (cpText) cpText.textContent = cp && cp.text ? cp.text : 'Checkpoints appear here when context compaction runs (anchored summary with task, decisions, file manifest and evidence).';
+    }
+    async function refreshEfficiencyPanel() {
+      try {
+        const res = await fetch('/api/efficiency');
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.efficiency) renderEfficiencyPanel(data.efficiency);
+        }
+      } catch (err) { /* ignore */ }
+    }
+    function openEfficiencyModal() {
+      const modal = document.getElementById('efficiency-modal');
+      if (modal) modal.classList.add('open');
+      renderEfficiencyPanel();
+      void refreshEfficiencyPanel();
+    }
+    function closeEfficiencyModal() {
+      const modal = document.getElementById('efficiency-modal');
+      if (modal) modal.classList.remove('open');
+    }
+    async function clearMugilCache(scope) {
+      const label = scope === 'all' ? 'all caches' : (scope === 'index' ? 'the outline cache' : 'the response cache');
+      if (!confirm('Clear ' + label + '?')) return;
+      const statusEl = document.getElementById('eff-clear-status');
+      try {
+        const res = await fetch('/api/cache/clear', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scope: scope }),
+        });
+        const data = await res.json().catch(function () { return {}; });
+        if (data && data.efficiency) renderEfficiencyPanel(data.efficiency);
+        if (statusEl) statusEl.textContent = res.ok ? ('Cleared ' + label + '.') : (data.error || 'Clear failed.');
+      } catch (err) {
+        if (statusEl) statusEl.textContent = 'Clear failed: ' + (err && err.message ? err.message : String(err));
+      }
+    }
+
+    // --- Static-asset service worker (repeat-load cache only) ---
+    // Deliberately NO install prompt / install button: an installed PWA would
+    // still need the local Mugil server running, so distribution stays with the
+    // Bun-compiled binaries published on the official GitHub releases page.
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('/sw.js').catch(function () {});
+      });
+    }
+
+    // --- Browser pane frame subscription (T5: frames only while visible) ---
+    let browserSubscribed = false;
+    function isBrowserViewVisible() {
+      if (activeLeftTab !== 'browser') return false;
+      if (document.hidden) return false;
+      const chatPane = document.getElementById('chat-pane');
+      if (chatPane && chatPane.classList.contains('mobile-hidden')) return false;
+      return true;
+    }
+    function syncBrowserSubscription(force) {
+      const visible = isBrowserViewVisible();
+      if (!force && visible === browserSubscribed) return;
+      browserSubscribed = visible;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'browser_subscribe', visible: visible }));
+      }
+    }
+    document.addEventListener('visibilitychange', function () { syncBrowserSubscription(); });
 
     function connectWs() {
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -6217,15 +6487,20 @@ export function getWebUiHtml(): string {
         notifyResize();
         const savedTopo = localStorage.getItem('mugil_topology') || 'auto';
         ws.send(JSON.stringify({ type: 'set_topology', topology: savedTopo }));
+        // Opt into batched plain-text streaming (T5); control chunks still go out immediately.
+        ws.send(JSON.stringify({ type: 'stream_coalesce', enabled: true }));
         try {
           const savedWorkflow = JSON.parse(localStorage.getItem('mugil_workflow_config') || 'null');
           if (savedWorkflow && savedWorkflow.enabled) sendWorkflowConfig(savedWorkflow);
         } catch (e) { /* ignore malformed preference */ }
+        browserSubscribed = false;
+        syncBrowserSubscription(true);
         updateAgentActivity();
       };
 
       ws.onclose = () => {
         wsConnected = false;
+        browserSubscribed = false;
         document.getElementById('status-dot').style.background = 'var(--red)';
         if (serverShutdown) {
           setAgentBusy(false);
@@ -6381,6 +6656,7 @@ export function getWebUiHtml(): string {
           } else if (msg.type === 'approval') {
             showApproval(msg);
           } else if (msg.type === 'status') {
+            if (msg.efficiency) renderEfficiencyPanel(msg.efficiency);
             if (msg.busy !== undefined) setAgentBusy(msg.busy);
             if (msg.topology) {
               updateTopologyUi(msg.topology);

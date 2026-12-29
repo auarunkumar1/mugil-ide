@@ -382,7 +382,8 @@ async function runScenario() {
       '',
       '<script>window.__mvPwned = 1</script>',
     ].join('\n');
-    await cdp.evaluate(`renderModernStreamChunk(${JSON.stringify(payload)}); true`);
+    // Assistant text is frame-batched now; flush before reading the DOM synchronously.
+    await cdp.evaluate(`renderModernStreamChunk(${JSON.stringify(payload)}); if (typeof flushAssistantRender === 'function') flushAssistantRender(); true`);
 
     const dom = await cdp.evaluate(`(() => {
       const view = document.getElementById('modern-chat-stream');
@@ -820,6 +821,7 @@ async function runScenario() {
       const before = v.scrollTop;
       currentAssistantBubble = null;
       appendAssistantText('\\n\\nsticky ' + 'line '.repeat(40));
+      if (typeof flushAssistantRender === 'function') flushAssistantRender();
       return { before, after: v.scrollTop, pill: pill.style.display };
     })()`);
     assertTrue(sticky.after === sticky.before, 'sticky scroll keeps a scrolled-up viewport in place', sticky);
