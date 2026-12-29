@@ -61,6 +61,73 @@ class EstimatorTokenizer implements Tokenizer {
 
 const estimator = new EstimatorTokenizer();
 
+/**
+ * Content-keyed LRU around token counting.
+ *
+ * Token counting sits on hot paths: history budgeting, the compaction check
+ * every tool-loop iteration, savings accounting, tool-result sizing. tiktoken
+ * encodes the whole string on every call, so repeated identical text (system
+ * blocks, tool schemas, unchanged messages, cached results) is pure waste.
+ * Keys are the exact text (so the count can never be wrong); the cache is
+ * bounded by entry count and skips very large strings to keep memory flat.
+ */
+const TOKEN_CACHE_MAX_ENTRIES = 4096;
+const TOKEN_CACHE_MAX_TEXT_CHARS = 200_000;
+const tokenCache = new Map<string, number>();
+const tokenCacheStats = { calls: 0, hits: 0, misses: 0 };
+
+function memoizedCount(text: string, compute: (text: string) => number): number {
+  tokenCacheStats.calls += 1;
+  if (text.length === 0) return 0;
+  if (text.length > TOKEN_CACHE_MAX_TEXT_CHARS) {
+    tokenCacheStats.misses += 1;
+    return compute(text);
+  }
+  const hit = tokenCache.get(text);
+  if (hit !== undefined) {
+    tokenCacheStats.hits += 1;
+    // Refresh recency (Map preserves insertion order).
+    tokenCache.delete(text);
+    tokenCache.set(text, hit);
+    return hit;
+  }
+  tokenCacheStats.misses += 1;
+  const value = compute(text);
+  tokenCache.set(text, value);
+  if (tokenCache.size > TOKEN_CACHE_MAX_ENTRIES) {
+    const oldest = tokenCache.keys().next().value;
+    if (oldest !== undefined) tokenCache.delete(oldest);
+  }
+  return value;
+}
+
+export interface TokenCacheStats {
+  calls: number;
+  hits: number;
+  misses: number;
+  size: number;
+  hitRatePct: number;
+}
+
+export function getTokenCacheStats(): TokenCacheStats {
+  const { calls, hits, misses } = tokenCacheStats;
+  return {
+    calls,
+    hits,
+    misses,
+    size: tokenCache.size,
+    hitRatePct: calls > 0 ? Math.round((hits / calls) * 100) : 0,
+  };
+}
+
+/** Test/diagnostic helper: clears the memo cache and zeroes its counters. */
+export function resetTokenCache(): void {
+  tokenCache.clear();
+  tokenCacheStats.calls = 0;
+  tokenCacheStats.hits = 0;
+  tokenCacheStats.misses = 0;
+}
+
 class TiktokenTokenizer implements Tokenizer {
   readonly name = `tiktoken:${DEFAULT_ENCODING}`;
   private enc: Tiktoken | undefined;
@@ -85,9 +152,11 @@ class TiktokenTokenizer implements Tokenizer {
   }
 
   count(text: string): number {
-    const enc = this.init();
-    if (!enc) return estimator.count(text);
-    return enc.encode(text, 'all').length;
+    return memoizedCount(text, (value) => {
+      const enc = this.init();
+      if (!enc) return estimator.count(value);
+      return enc.encode(value, 'all').length;
+    });
   }
 
   encode(text: string): number[] {

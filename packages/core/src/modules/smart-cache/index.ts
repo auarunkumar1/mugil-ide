@@ -116,6 +116,14 @@ export class SmartCache {
   private readonly partialMinChars: number;
   private readonly prefixTrie = new PrefixTrie<string>();
   private readonly maxTrieEntries: number;
+  /**
+   * In-memory vector index for semantic lookups, built lazily from the backend
+   * once and kept in sync with stores. Without it every semantic lookup called
+   * `get` on every backend key (O(N) store I/O per request).
+   */
+  private semanticIndex: Map<string, CacheEntry> | null = null;
+  /** In-memory prompt list for partial-prefix lookups (avoids O(N) backend gets). */
+  private promptIndex: Array<{ key: string; prompt: string }> | null = null;
   /** Prompts currently represented in the trie (insertion order). */
   private readonly triePrompts = new Set<string>();
   private lookups = 0;
@@ -150,6 +158,8 @@ export class SmartCache {
       // them, but clearing keeps the fast path honest and bounded.
       this.prefixTrie.clear();
       this.triePrompts.clear();
+      this.semanticIndex = null;
+      this.promptIndex = null;
     }
     return resolved;
   }
@@ -258,6 +268,10 @@ export class SmartCache {
     };
     await this.backend.set(entry);
     this.insertTrie(normalized, entry.key);
+    if (this.semanticIndex && entry.embedding && !entry.partial) {
+      this.semanticIndex.set(entry.key, entry);
+    }
+    if (this.promptIndex) this.promptIndex.push({ key: entry.key, prompt: normalized });
   }
 
   /**
@@ -280,13 +294,43 @@ export class SmartCache {
     this.prefixTrie.clear();
     this.triePrompts.clear();
     this.lastNamespace = undefined;
+    this.semanticIndex = null;
+    this.promptIndex = null;
     await this.backend.clear();
   }
 
   async close(): Promise<void> {
     this.prefixTrie.clear();
     this.triePrompts.clear();
+    this.semanticIndex = null;
+    this.promptIndex = null;
     await this.backend.close();
+  }
+
+  /** Lazily reads backend keys into an in-memory prompt index (shared by partial lookups). */
+  private async getPromptIndex(): Promise<Array<{ key: string; prompt: string }>> {
+    if (this.promptIndex) return this.promptIndex;
+    const items: Array<{ key: string; prompt: string }> = [];
+    for (const key of await this.backend.keys()) {
+      const entry = await this.backend.get(key);
+      if (entry && typeof entry.prompt === 'string' && !entry.partial) {
+        items.push({ key, prompt: entry.prompt });
+      }
+    }
+    this.promptIndex = items;
+    return items;
+  }
+
+  /** Builds the semantic vector index once from the backend (cached in memory). */
+  private async getSemanticIndex(): Promise<Map<string, CacheEntry>> {
+    if (this.semanticIndex) return this.semanticIndex;
+    const index = new Map<string, CacheEntry>();
+    for (const key of await this.backend.keys()) {
+      const entry = await this.backend.get(key);
+      if (entry?.embedding && !entry.partial) index.set(key, entry);
+    }
+    this.semanticIndex = index;
+    return index;
   }
 
   private async semanticLookup(
@@ -295,20 +339,23 @@ export class SmartCache {
     namespace: string | undefined,
   ): Promise<{ entry: CacheEntry } | undefined> {
     const query = await this.embedding.embed(normalized);
-    let best: CacheEntry | undefined;
-    let bestScore = this.threshold;
-    for (const key of await this.backend.keys()) {
-      const entry = await this.backend.get(key);
-      if (!entry?.embedding) continue;
-      if (entry.partial) continue;
+    const index = await this.getSemanticIndex();
+    const candidates: Array<{ key: string; score: number }> = [];
+    for (const [key, entry] of index) {
+      if (!entry.embedding || entry.partial) continue;
       if (!matchesScope(entry, model, namespace)) continue;
       const score = cosineSimilarity(query, entry.embedding);
-      if (score > bestScore) {
-        best = entry;
-        bestScore = score;
-      }
+      if (score > this.threshold) candidates.push({ key, score });
     }
-    return best ? { entry: best } : undefined;
+    candidates.sort((a, b) => b.score - a.score);
+    // Confirm the best candidate still exists in the backend (LRU/TTL eviction);
+    // drop stale index entries and fall through to the next candidate.
+    for (const candidate of candidates) {
+      const fresh = await this.backend.get(candidate.key);
+      if (fresh) return { entry: fresh };
+      index.delete(candidate.key);
+    }
+    return undefined;
   }
 
   /**
@@ -344,30 +391,35 @@ export class SmartCache {
       }
     }
 
-    // 2. Scan backend keys for persistent or pre-populated backends
-    let best: CacheEntry | undefined;
+    // 2. Scan the in-memory prompt index (persistent or pre-populated backends)
+    //    instead of calling backend.get for every key.
     const normLen = normalized.length;
-    for (const key of await this.backend.keys()) {
-      const entry = await this.backend.get(key);
-      if (!entry || typeof entry.prompt !== 'string') continue;
-      // Fast length pruning: candidate prefix must be strictly shorter than query
-      // and longer than the current best candidate
-      const promptLen = entry.prompt.length;
-      if (promptLen >= normLen || (best && promptLen <= best.prompt.length)) {
-        continue;
+    const candidates: Array<{ key: string; prompt: string }> = [];
+    for (const item of await this.getPromptIndex()) {
+      const promptLen = item.prompt.length;
+      if (promptLen >= normLen) continue;
+      if (promptLen < this.partialMinChars) continue;
+      if (!normalized.startsWith(item.prompt)) continue;
+      // Key equality is the scope check (namespace + model + scope version).
+      if (item.key !== cacheKeyFor(item.prompt, model, namespace)) continue;
+      candidates.push(item);
+    }
+    candidates.sort((a, b) => b.prompt.length - a.prompt.length);
+    for (const candidate of candidates) {
+      const entry = await this.backend.get(candidate.key);
+      if (entry && !entry.partial && this.isContinuation(entry.prompt, normalized)) {
+        return {
+          entry,
+          kind: 'partial',
+          delta: normalized.slice(entry.prompt.length).trim(),
+        };
       }
-      if (!matchesScope(entry, model, namespace)) continue;
-      if (entry.partial) continue;
-      if (this.isContinuation(entry.prompt, normalized)) {
-        best = entry;
+      // Stale index entry (backend evicted): drop it so later lookups skip it.
+      if (this.promptIndex) {
+        this.promptIndex = this.promptIndex.filter((item) => item.key !== candidate.key);
       }
     }
-    if (!best) return undefined;
-    return {
-      entry: best,
-      kind: 'partial',
-      delta: normalized.slice(best.prompt.length).trim(),
-    };
+    return undefined;
   }
 }
 

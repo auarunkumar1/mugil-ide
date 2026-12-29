@@ -87,6 +87,11 @@ export class ResponsesAdapter implements ProtocolAdapter {
       }));
     }
 
+    // Session-stable prompt-cache affinity (Responses API).
+    if (options.promptCacheKey) {
+      body.prompt_cache_key = options.promptCacheKey;
+    }
+
     return body;
   }
 

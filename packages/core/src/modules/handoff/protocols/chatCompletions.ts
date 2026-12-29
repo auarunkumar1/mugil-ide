@@ -37,6 +37,11 @@ export class ChatCompletionsAdapter implements ProtocolAdapter {
       body.reasoning_effort = options.thinkingLevel;
     }
 
+    // Session-stable prompt-cache affinity (OpenAI automatic prefix caching).
+    if (options.promptCacheKey) {
+      body.prompt_cache_key = options.promptCacheKey;
+    }
+
     return body;
   }
 

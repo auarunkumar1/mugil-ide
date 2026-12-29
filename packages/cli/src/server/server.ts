@@ -2,6 +2,8 @@ import * as http from 'node:http';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
+import * as zlib from 'node:zlib';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -20,12 +22,17 @@ import {
   createPqSessionAuthority,
   generatePqId,
   BrowserSessionManager,
+  hashFileContent,
+  getTokenCacheStats,
+  resetTokenCache,
+  clearOutlineIndexCache,
   type BrowserDriverFactory,
   type BrowserFrame,
   type BrowserState,
   type ImageAttachment,
 } from '@mugil-ide/core';
 import { getWebUiHtml } from './html.js';
+import { getServiceWorkerJs, getPwaIconBuffer } from './pwa.js';
 import { EMBEDDED_VENDOR_ASSETS } from './embeddedVendor.js';
 import { AgentRepl } from '../terminal/agentRepl.js';
 import { createPtySession, type PtyInstance } from './ptyManager.js';
@@ -77,6 +84,85 @@ function webVendorAssetPath(name: string): string | null {
 const MAX_DIFF_LINES = 1000;
 const MAX_DIFF_CHARS = 512 * 1024;
 const MAX_PREVIEW_CHARS = 8 * 1024;
+
+// --- T5: response delivery helpers (ETag / 304 / gzip, static + diff caches) ---
+
+const compressedBodyCache = new Map<string, { etag: string; gzip: Buffer }>();
+const MAX_COMPRESSED_CACHE_ENTRIES = 64;
+const diffPatchCache = new Map<string, string>();
+const MAX_DIFF_PATCH_CACHE_ENTRIES = 200;
+
+function etagFor(body: Buffer | string): string {
+  return `"${createHash('sha1').update(body).digest('base64url').slice(0, 20)}"`;
+}
+
+/**
+ * Sends a text body with ETag revalidation and gzip (cached per ETag so the
+ * HTML and vendored bundles are compressed once, not per request). Callers set
+ * `Content-Type`/`Cache-Control`/extra headers through this helper.
+ */
+function sendTextResponse(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  body: string | Buffer,
+  contentType: string,
+  cacheControl = 'no-cache, must-revalidate',
+  extraHeaders: Record<string, string> = {},
+): void {
+  const buf = typeof body === 'string' ? Buffer.from(body, 'utf-8') : body;
+  const etag = etagFor(buf);
+  const headers: Record<string, string | number> = {
+    'Content-Type': contentType,
+    'Cache-Control': cacheControl,
+    ETag: etag,
+    Vary: 'Accept-Encoding',
+    ...extraHeaders,
+  };
+  if (req.headers['if-none-match'] === etag) {
+    res.writeHead(304, headers);
+    res.end();
+    return;
+  }
+  const acceptsGzip = String(req.headers['accept-encoding'] || '').includes('gzip');
+  const compressible =
+    buf.length > 512 && !contentType.startsWith('font/') && !contentType.startsWith('image/');
+  if (acceptsGzip && compressible) {
+    let cached = compressedBodyCache.get(etag);
+    if (!cached) {
+      cached = { etag, gzip: zlib.gzipSync(buf, { level: 6 }) };
+      compressedBodyCache.set(etag, cached);
+      if (compressedBodyCache.size > MAX_COMPRESSED_CACHE_ENTRIES) {
+        const oldest = compressedBodyCache.keys().next().value;
+        if (oldest !== undefined) compressedBodyCache.delete(oldest);
+      }
+    }
+    headers['Content-Encoding'] = 'gzip';
+    headers['Content-Length'] = cached.gzip.length;
+    res.writeHead(200, headers);
+    res.end(cached.gzip);
+    return;
+  }
+  headers['Content-Length'] = buf.length;
+  res.writeHead(200, headers);
+  res.end(buf);
+}
+
+/** LRU cache for /api/diffs patches keyed by rel path + before/after content hashes. */
+async function cachedDiffPatch(key: string, compute: () => Promise<string>): Promise<string> {
+  const hit = diffPatchCache.get(key);
+  if (hit !== undefined) {
+    diffPatchCache.delete(key);
+    diffPatchCache.set(key, hit);
+    return hit;
+  }
+  const patch = await compute();
+  diffPatchCache.set(key, patch);
+  if (diffPatchCache.size > MAX_DIFF_PATCH_CACHE_ENTRIES) {
+    const oldest = diffPatchCache.keys().next().value;
+    if (oldest !== undefined) diffPatchCache.delete(oldest);
+  }
+  return patch;
+}
 
 // Phase A attachments: images and plain-text documents. Files are stored under
 // the workspace so the agent can read them with normal workspace tools.
@@ -500,6 +586,12 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
 
   // Multi-device session streaming hub
   const connectedClients = new Set<WebSocket>();
+  /**
+   * Clients that explicitly muted browser frames via `browser_subscribe
+   * {visible:false}` (frame gating, T5). Clients that never send the message
+   * (older UI, tests) keep the historical behaviour of receiving frames.
+   */
+  const browserMuted = new Set<WebSocket>();
   let replayBuffer = '';
   const MAX_REPLAY_BYTES = 256 * 1024;
   const appendToReplay = (chunk: string): void => {
@@ -508,7 +600,42 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       replayBuffer = replayBuffer.slice(replayBuffer.length - MAX_REPLAY_BYTES);
     }
   };
+
+  // T5 streaming coalescing: plain assistant text chunks are batched into
+  // ~40ms / 8KB frames. Control chunks (tool cards, thinking markers, prompt
+  // echo) flush the batch first and travel on their own so the client's
+  // line-oriented stream parser stays exact.
+  const AGENT_BATCH_INTERVAL_MS = 40;
+  const AGENT_BATCH_MAX_CHARS = 8 * 1024;
+  let pendingAgentData = '';
+  let agentBatchTimer: NodeJS.Timeout | null = null;
+  const looksLikeControlChunk = (chunk: string): boolean =>
+    /(^|\n)(?:⚡|✓|✗|👤|> |Turn #)/.test(chunk) ||
+    chunk.includes(' thinking') ||
+    chunk.includes(' response') ||
+    chunk.includes('[Auto') ||
+    chunk.includes('[Context checkpoint');
+  const flushAgentDataBatch = (): void => {
+    if (agentBatchTimer) {
+      clearTimeout(agentBatchTimer);
+      agentBatchTimer = null;
+    }
+    if (!pendingAgentData) return;
+    const payload = JSON.stringify({ type: 'agent_data', data: pendingAgentData });
+    pendingAgentData = '';
+    for (const client of connectedClients) {
+      if (client.readyState === WebSocket.OPEN) {
+        try {
+          client.send(payload);
+        } catch {
+          // ignore broken socket
+        }
+      }
+    }
+  };
   const broadcastPayload = (payload: string): void => {
+    // Preserve stream order: flush buffered assistant text before any other frame.
+    flushAgentDataBatch();
     for (const client of connectedClients) {
       if (client.readyState === WebSocket.OPEN) {
         try {
@@ -522,16 +649,29 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
 
   // One long-lived automation browser for the IDE. The agent tools and the
   // Browser pane share it, so frames survive turns and the pane mirrors exactly
-  // what the agent is testing.
+  // what the agent is testing. Frames are only sent to clients that show the
+  // Browser pane (`browser_subscribe`), never to every connected device.
   let lastBrowserFrame: BrowserFrame | null = null;
   let lastBrowserState: BrowserState | null = null;
+  const sendBrowserFrameToSubscribers = (frame: BrowserFrame): void => {
+    const payload = JSON.stringify({ type: 'browser_frame', frame });
+    for (const client of connectedClients) {
+      if (client.readyState !== WebSocket.OPEN) continue;
+      if (browserMuted.has(client)) continue;
+      try {
+        client.send(payload);
+      } catch {
+        // ignore broken socket
+      }
+    }
+  };
   const browserManager = new BrowserSessionManager(
     process.cwd(),
     options.browserDriverFactory,
     {
       onFrame: (frame) => {
         lastBrowserFrame = frame;
-        broadcastPayload(JSON.stringify({ type: 'browser_frame', frame }));
+        sendBrowserFrameToSubscribers(frame);
       },
       onState: (state) => {
         lastBrowserState = state;
@@ -585,6 +725,18 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
   let probedModelsCache: Array<any> = [];
   let activeRepl: AgentRepl | null = null;
   const activeRepls = new Set<AgentRepl>();
+  /** Efficiency snapshot for /api/status, /api/efficiency and WS status frames. */
+  const efficiencyForRepl = (repl: AgentRepl | null) => ({
+    ...(repl
+      ? repl.getEfficiencySnapshot()
+      : {
+          readLedger: { fullReads: 0, partialReads: 0, stubs: 0, changedReads: 0, tokensAvoided: 0 },
+          lastCheckpoint: null,
+          usage: null,
+        }),
+    tokenCache: getTokenCacheStats(),
+    responseCache: engine.cache.getMetrics(),
+  });
   const updateActiveModel = async (newModel: string, newProvider?: string) => {
     activeModel = newModel;
     let providerToSet = newProvider;
@@ -703,6 +855,34 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       return;
     }
 
+    // Static public assets (no secrets): service-worker repeat-load cache + icons.
+    // No web-app manifest is served (installability is intentionally disabled).
+    if (url.pathname === '/sw.js') {
+      sendTextResponse(
+        req,
+        res,
+        getServiceWorkerJs(VERSION),
+        'application/javascript; charset=utf-8',
+        'no-cache, must-revalidate',
+        { 'Service-Worker-Allowed': '/' },
+      );
+      return;
+    }
+    if (
+      url.pathname === '/icons/icon-192.png' ||
+      url.pathname === '/icons/icon-512.png' ||
+      url.pathname === '/icons/icon-maskable-512.png'
+    ) {
+      const key =
+        url.pathname === '/icons/icon-192.png'
+          ? '192'
+          : url.pathname === '/icons/icon-512.png'
+            ? '512'
+            : 'maskable-512';
+      sendTextResponse(req, res, getPwaIconBuffer(key), 'image/png', 'public, max-age=86400');
+      return;
+    }
+
     // Auth check for /api/* requests
     if (url.pathname.startsWith('/api/') && !isAuthorized(req, url)) {
       res.writeHead(401, { 'Content-Type': 'application/json' });
@@ -731,19 +911,22 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       }
 
       const tokenQuery = url.searchParams.get('token');
-      const setCookie =
-        tokenQuery && tokenQuery === sessionToken
-          ? { 'Set-Cookie': `mugil_session=${sessionToken}; HttpOnly; SameSite=Lax; Path=/` }
-          : {};
-
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-cache, must-revalidate',
+      const extraHeaders: Record<string, string> = {
         'Content-Security-Policy':
           "default-src 'self' 'unsafe-inline'; connect-src 'self' ws: http:; img-src 'self' data: https:;",
-        ...setCookie,
-      });
-      res.end(getWebUiHtml());
+      };
+      if (tokenQuery && tokenQuery === sessionToken) {
+        extraHeaders['Set-Cookie'] = `mugil_session=${sessionToken}; HttpOnly; SameSite=Lax; Path=/`;
+      }
+
+      sendTextResponse(
+        req,
+        res,
+        getWebUiHtml(),
+        'text/html; charset=utf-8',
+        'no-cache, must-revalidate',
+        extraHeaders,
+      );
       return;
     }
 
@@ -759,17 +942,18 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       const type = name.endsWith('.css')
         ? 'text/css; charset=utf-8'
         : 'application/javascript; charset=utf-8';
-      res.writeHead(200, {
-        'Content-Type': type,
-        'Cache-Control': 'no-cache, must-revalidate',
-      });
       if (EMBEDDED_VENDOR_ASSETS[name]) {
-        res.end(EMBEDDED_VENDOR_ASSETS[name]);
+        sendTextResponse(req, res, EMBEDDED_VENDOR_ASSETS[name], type);
         return;
       }
       const file = vendorAssetPath(name);
       if (file && fs.existsSync(file)) {
-        fs.createReadStream(file).pipe(res);
+        try {
+          sendTextResponse(req, res, fs.readFileSync(file, 'utf-8'), type);
+        } catch {
+          res.writeHead(500);
+          res.end('read error');
+        }
         return;
       }
       res.writeHead(404);
@@ -803,19 +987,30 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           : name.endsWith('.LICENSE')
             ? 'text/plain; charset=utf-8'
             : 'application/javascript; charset=utf-8';
-      res.writeHead(200, {
-        'Content-Type': type,
-        'Cache-Control': 'no-cache, must-revalidate',
-      });
       const embedded = EMBEDDED_VENDOR_ASSETS[name];
       if (embedded !== undefined) {
         // Fonts are embedded as base64; everything else is UTF-8 text.
-        res.end(isFont ? Buffer.from(embedded, 'base64') : embedded);
+        sendTextResponse(
+          req,
+          res,
+          isFont ? Buffer.from(embedded, 'base64') : embedded,
+          type,
+        );
         return;
       }
       const file = webVendorAssetPath(name);
       if (file && fs.existsSync(file)) {
-        fs.createReadStream(file).pipe(res);
+        try {
+          sendTextResponse(
+            req,
+            res,
+            isFont ? fs.readFileSync(file) : fs.readFileSync(file, 'utf-8'),
+            type,
+          );
+        } catch {
+          res.writeHead(500);
+          res.end('read error');
+        }
         return;
       }
       res.writeHead(404);
@@ -1179,8 +1374,48 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           provider: engine.config.provider,
           activeModel,
           pqSecurity: { algorithm: pqAuthority.algorithm, nativePq: pqAuthority.nativePq },
+          efficiency: efficiencyForRepl(activeRepl),
         }),
       );
+      return;
+    }
+
+    if (url.pathname === '/api/efficiency' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, efficiency: efficiencyForRepl(activeRepl) }));
+      return;
+    }
+
+    if (url.pathname === '/api/cache/clear' && req.method === 'POST') {
+      try {
+        const json = await readJsonBody(req);
+        const scope = typeof json?.scope === 'string' ? json.scope : 'all';
+        if (!['response', 'index', 'all'].includes(scope)) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'scope must be response, index or all' }));
+          return;
+        }
+        const cleared = { response: false, index: false, tokenCache: false };
+        if (scope === 'response' || scope === 'all') {
+          await engine.cache.clear();
+          cleared.response = true;
+        }
+        if (scope === 'index' || scope === 'all') {
+          clearOutlineIndexCache();
+          cleared.index = true;
+        }
+        if (scope === 'all') {
+          resetTokenCache();
+          cleared.tokenCache = true;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({ ok: true, cleared, efficiency: efficiencyForRepl(activeRepl) }),
+        );
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      }
       return;
     }
     if (url.pathname === '/api/session/remote-stream' && req.method === 'GET') {
@@ -1707,14 +1942,18 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
             // In-cap patches run on a worker thread (see diffRunner.ts).
             const patch = tooLarge
               ? ''
-              : await diffRunner.computePatch({
-                  file1: `a/${e.rel}`,
-                  file2: `b/${e.rel}`,
-                  before: beforeText,
-                  after: afterText,
-                  header1: e.before.existed ? 'original' : 'created',
-                  header2: e.after.existed ? 'modified' : 'deleted',
-                });
+              : await cachedDiffPatch(
+                  `${e.rel}\u0000${hashFileContent(beforeText)}\u0000${hashFileContent(afterText)}\u0000${e.before.existed ? 1 : 0}${e.after.existed ? 1 : 0}`,
+                  () =>
+                    diffRunner.computePatch({
+                      file1: `a/${e.rel}`,
+                      file2: `b/${e.rel}`,
+                      before: beforeText,
+                      after: afterText,
+                      header1: e.before.existed ? 'original' : 'created',
+                      header2: e.after.existed ? 'modified' : 'deleted',
+                    }),
+                );
             return {
               path: e.path,
               rel: e.rel,
@@ -2919,7 +3158,9 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       }
     }
     // Late-joining clients (refresh, second device) get the current Browser
-    // pane state and frame without waiting for the agent's next action.
+    // pane state and frame without waiting for the agent's next action. The
+    // browser UI mutes frames with `browser_subscribe {visible:false}` while the
+    // Browser pane is hidden.
     try {
       if (lastBrowserState) {
         ws.send(JSON.stringify({ type: 'browser_state', state: lastBrowserState }));
@@ -2990,6 +3231,8 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
     let ptyPaused = false;
     let drainTimer: NodeJS.Timeout | null = null;
     let agentThrottleNoticed = false;
+    /** Opt-in via `{type:'stream_coalesce', enabled:true}` (new browser UI). */
+    let coalesceAgentStream = false;
     const safeSend = (payload: string): void => {
       if (ws.readyState !== WebSocket.OPEN) return;
       try {
@@ -3036,7 +3279,28 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
         scheduleDrainCheck();
         return;
       }
-      broadcastPayload(JSON.stringify({ type: 'agent_data', data }));
+      if (
+        !coalesceAgentStream ||
+        process.env.MUGIL_IDE_WS_COALESCE === '0' ||
+        looksLikeControlChunk(data)
+      ) {
+        // Control chunks and the kill switch go out immediately, after flushing
+        // any buffered plain text so the stream stays ordered.
+        broadcastPayload(JSON.stringify({ type: 'agent_data', data }));
+        return;
+      }
+      pendingAgentData += data;
+      if (pendingAgentData.length >= AGENT_BATCH_MAX_CHARS) {
+        flushAgentDataBatch();
+        return;
+      }
+      if (!agentBatchTimer) {
+        agentBatchTimer = setTimeout(() => {
+          agentBatchTimer = null;
+          flushAgentDataBatch();
+        }, AGENT_BATCH_INTERVAL_MS);
+        agentBatchTimer.unref?.();
+      }
     };
 
     const sendPtyData = (data: string) => {
@@ -3072,6 +3336,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           stepDebuggerEnabled: globalStepDebugger.isEnabled(),
           busy: repl.isBusy,
           lastUsage: repl.getLastUsage(),
+          efficiency: efficiencyForRepl(repl),
           stats: {
             ...repl.stats,
             filesModified: Array.from(repl.stats.filesModified),
@@ -3409,11 +3674,31 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           if (msg.cols) {
             repl?.setColumns(Number(msg.cols));
           }
+        } else if (msg.type === 'stream_coalesce') {
+          // Opt-in (new browser UI): coalesce plain agent_data chunks into
+          // ~40ms / 8KB frames. Clients that never ask keep one frame per write.
+          coalesceAgentStream = Boolean(msg.enabled);
         } else if (msg.type === 'browser_open') {
           const url = String(msg.url || '').trim();
           if (url) await browserManager.run({ action: 'open', url, headless: true });
         } else if (msg.type === 'browser_refresh') {
           await browserManager.refresh();
+        } else if (msg.type === 'browser_subscribe') {
+          // Frame gating (T5): the browser UI mutes frames while the Browser
+          // pane is hidden and replays the latest frame on resume. Clients that
+          // never send this message keep receiving frames as before.
+          if (msg.visible) {
+            browserMuted.delete(ws);
+            if (lastBrowserFrame) {
+              try {
+                ws.send(JSON.stringify({ type: 'browser_frame', frame: lastBrowserFrame }));
+              } catch {
+                // ignore broken socket
+              }
+            }
+          } else {
+            browserMuted.add(ws);
+          }
         } else if (msg.type === 'browser_close') {
           await browserManager.close();
         }
@@ -3424,6 +3709,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
 
     ws.on('close', () => {
       connectedClients.delete(ws);
+      browserMuted.delete(ws);
       activeRepls.delete(repl);
       if (activeRepl === repl) {
         activeRepl = activeRepls.values().next().value ?? null;

@@ -68,6 +68,35 @@ describe('SmartCache', () => {
     expect(entry?.response).toBe('Use .sort()');
   });
 
+  it('semantic and partial lookups use in-memory indexes, not a backend read per key', async () => {
+    const backend = new MemoryBackend();
+    const cache = new SmartCache({
+      backend,
+      ttlSeconds: 3600,
+      embedding: new LexicalEmbedding(),
+      semanticThreshold: 0.3,
+    });
+    const target = 'How do I sort an array of numbers quickly and reliably?';
+    await cache.store(target, 'Use .sort()', 'm');
+    for (let i = 0; i < 25; i += 1) {
+      await cache.store(`Unrelated prompt ${i} about cooking recipes and vegetables`, `answer ${i}`, 'm');
+    }
+    // Warm both indexes with one lookup each.
+    await cache.lookup('What is the best way to sort a list of numbers?');
+    await cache.lookup(`${target} Please explain briefly.`);
+
+    const getSpy = jest.spyOn(backend, 'get');
+    const semantic = await cache.lookup('What is the best way to sort a list of numbers?');
+    expect(semantic.kind).toBe('semantic');
+    // Warm lookups: 1 get for the exact-key probe + at most 1 verification get.
+    expect(getSpy.mock.calls.length).toBeLessThanOrEqual(3);
+
+    getSpy.mockClear();
+    const partial = await cache.lookup(`${target} Now in TypeScript.`);
+    expect(partial.kind).toBe('partial');
+    expect(getSpy.mock.calls.length).toBeLessThanOrEqual(3);
+  });
+
   it('misses semantically distinct prompts', async () => {
     const cache = makeCache(0.95);
     await cache.store('How do I sort an array?', 'x', 'm');

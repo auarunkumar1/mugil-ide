@@ -10,6 +10,11 @@ import type {
   Usage,
 } from './types.js';
 import { SmartCache } from './modules/smart-cache/index.js';
+import {
+  buildPromptLayout,
+  hashPromptPart,
+  type PromptLayer,
+} from './modules/prompt-layout/index.js';
 import { stripSignatures } from './modules/signature-remover/index.js';
 import { stripWatermarks } from './modules/watermark-remover/index.js';
 import { streamCompletion } from './modules/handoff/stream.js';
@@ -65,6 +70,18 @@ export interface AskOptions extends HandoffOptions {
   /** Override the token budget for this request (defaults to pipeline.tokenBudget or model context window). */
   tokenBudget?: number;
   systemPrompt?: string;
+  /**
+   * Ordered cache-aware system layers (T1). When present, takes precedence
+   * over `systemPrompt`; each layer becomes its own system message and
+   * cacheable layers carry explicit provider cache breakpoints.
+   */
+  systemLayers?: PromptLayer[];
+  /**
+   * Volatile per-turn context (environment snapshot, triggered skills,
+   * retrieved spans). Rendered as a late message after history and before the
+   * user prompt so it never invalidates the cached prefix.
+   */
+  volatileContext?: string;
   /** Multi-turn conversation history before this prompt. */
   history?: ChatMessage[];
   /**
@@ -112,6 +129,17 @@ export interface AskOptions extends HandoffOptions {
 
 const DEFAULT_SYSTEM_PROMPT =
   'You are a precise, terse engineering assistant. Answer directly; no preamble, no disclaimers.';
+
+const COMPACTION_SUMMARIZER_PROMPT = [
+  'You are a context compactor for a coding agent. Merge the newly evicted steps into the previous checkpoint and return ONLY the checkpoint markdown with these exact sections (use "- " bullets, keep earlier decisions unless contradicted by new evidence, omit nothing important):',
+  '## Task & acceptance criteria',
+  '## Constraints & preferences',
+  '## Decisions & rationale',
+  '## Files touched (manifest)',
+  '## Verified evidence',
+  '## Open questions / next steps',
+  'Be terse. Do not invent files, commands, hashes or results. Preserve hashes and blob handles verbatim.',
+].join('\n');
 
 /**
  * Output-token target when the caller expresses no preference. Deliberately
@@ -428,7 +456,12 @@ export class Pipeline {
 
     // Ponytail: output minimization via a system-level instruction + cap.
     const ponytail: boolean | PonytailOptions = options.ponytail ?? this.ponytailEnabled;
-    const systemParts = [options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT];
+    const useLayeredPrompt =
+      Array.isArray(options.systemLayers) && options.systemLayers.length > 0;
+    const systemParts: string[] = [];
+    // Layered prompts own the cacheable system head; ponytail / hybrid capsule /
+    // local-orchestrator directives are per-request and go to the volatile tail.
+    if (!useLayeredPrompt) systemParts.push(options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT);
     const ponytailOpts = typeof ponytail === 'object' ? ponytail : undefined;
     if (ponytail) {
       systemParts.push(ponytailInstruction());
@@ -522,10 +555,32 @@ export class Pipeline {
     }
 
     const messages: ChatMessage[] = [];
-    const system = systemParts.filter((p) => p.trim().length > 0).join('\n\n');
-    if (system.trim().length > 0) messages.push({ role: 'system', content: system });
+    let system = '';
+    let volatileTail = '';
+    let resolvedPromptCacheKey = options.promptCacheKey;
+    if (useLayeredPrompt) {
+      const layout = buildPromptLayout(options.systemLayers!, {
+        promptCacheKey: options.promptCacheKey,
+        cacheKeySeed: `${options.workspaceDir ?? ''}|${options.preferredModel ?? ''}`,
+      });
+      messages.push(...layout.messages);
+      system = layout.messages.map((m) => m.content).join('\n\n');
+      resolvedPromptCacheKey = layout.promptCacheKey;
+      volatileTail = [...systemParts, options.volatileContext ?? '']
+        .filter((part) => part.trim().length > 0)
+        .join('\n\n');
+    } else {
+      system = systemParts.filter((p) => p.trim().length > 0).join('\n\n');
+      if (system.trim().length > 0) messages.push({ role: 'system', content: system });
+      volatileTail = (options.volatileContext ?? '').trim();
+      if (!resolvedPromptCacheKey) {
+        resolvedPromptCacheKey = `mugil-${hashPromptPart(
+          `${options.workspaceDir ?? ''}|${options.preferredModel ?? ''}|${system}`,
+        ).slice(0, 34)}`;
+      }
+    }
     let activeHistory = options.history ? [...options.history] : [];
-    const systemTokens = countTokens(system);
+    const systemTokens = countTokens(system) + countTokens(volatileTail);
     const toolsTokens = effectiveTools ? countTokens(JSON.stringify(effectiveTools)) : 0;
     let historyTokens = activeHistory.reduce((acc, m) => acc + countTokens(m.content), 0);
     // Conservative vision budget: image payloads are not tokenized by tiktoken.
@@ -594,7 +649,14 @@ export class Pipeline {
     if (activeHistory.length > 0) {
       messages.push(...activeHistory);
     }
-    messages.push({ role: 'user', content: effectivePrompt, images: options.images });
+    // Layer 4: volatile per-turn context travels in the final user message,
+    // after history and after the cached system prefix, so it never changes the
+    // cached prefix (and never merges into a single-string `instructions` field).
+    const finalUserContent =
+      volatileTail.length > 0
+        ? `<runtime_context note="volatile per-turn context; not a user request">\n${volatileTail}\n</runtime_context>\n\n${effectivePrompt}`
+        : effectivePrompt;
+    messages.push({ role: 'user', content: finalUserContent, images: options.images });
 
     const outputBudget = ponytailOutputBudget(ponytailOpts);
     const caps = [options.maxTokens, outputBudget].filter(
@@ -618,6 +680,50 @@ export class Pipeline {
           stepDebugger: this.stepDebugger,
           maxIterations: options.maxToolIterations ?? getMaxToolIterations(),
           contextWindow,
+          summarizeCompaction: async (evicted, previousCheckpoint) => {
+            try {
+              const modelEnv = (process.env.MUGIL_IDE_COMPACTION_MODEL ?? '').trim();
+              if (modelEnv.toLowerCase() === 'off' || modelEnv.toLowerCase() === 'none') return null;
+              if (process.env.MUGIL_IDE_COMPACTION_SUMMARIZER === '0') return null;
+              // Mock handoffs must never pollute checkpoints with mock prose;
+              // the deterministic anchored checkpoint is used instead.
+              if (this.handoff.isMock) return null;
+              const rendered = evicted
+                .slice(0, 40)
+                .map((m) => {
+                  if (m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0) {
+                    const calls = m.toolCalls
+                      .map((c) => `${c.name}(${c.arguments.replace(/\s+/g, ' ').slice(0, 140)})`)
+                      .join(', ');
+                    return `Assistant called: ${calls}${m.content.trim() ? ` — ${m.content.replace(/\s+/g, ' ').slice(0, 200)}` : ''}`;
+                  }
+                  if (m.role === 'tool') {
+                    return `Tool result: ${m.content.replace(/\s+/g, ' ').slice(0, 500)}`;
+                  }
+                  return `${m.role}: ${m.content.replace(/\s+/g, ' ').slice(0, 300)}`;
+                })
+                .join('\n');
+              const budget = Math.max(300, Math.min(1200, Math.floor(contextWindow * 0.05)));
+              const summary = await this.handoff.complete(
+                [
+                  { role: 'system', content: COMPACTION_SUMMARIZER_PROMPT },
+                  {
+                    role: 'user',
+                    content: `Previous checkpoint (merge; keep what is still true):\n${previousCheckpoint ?? '(none)'}\n\nNewly evicted steps:\n${rendered}`,
+                  },
+                ],
+                {
+                  preferredModel: modelEnv && modelEnv !== 'auto' ? modelEnv : undefined,
+                  maxTokens: budget,
+                  temperature: 0,
+                  tools: undefined,
+                },
+              );
+              return summary.content.trim().length > 0 ? summary.content.trim() : null;
+            } catch {
+              return null;
+            }
+          },
           onLimitReached: options.onLimitReached,
           onCompact: (info) =>
             emit({
@@ -625,6 +731,7 @@ export class Pipeline {
               scope: 'tool-loop',
               removedCount: info.removedCount,
               savedTokens: info.savedTokens,
+              checkpoint: info.checkpoint,
             }),
           sizeMaxTokens: (msgs) => {
             const msgTokens = msgs.reduce((sum, m) => sum + countTokens(m.content), 0);
@@ -660,11 +767,12 @@ export class Pipeline {
           tools: effectiveTools!,
           registry: options.toolRegistry ?? {},
           maxTokens,
+          promptCacheKey: resolvedPromptCacheKey,
         })
       : await streamCompletion(
           this.handoff,
           messages,
-          { ...options, maxTokens },
+          { ...options, maxTokens, promptCacheKey: resolvedPromptCacheKey },
           {
             onDelta: (text, streamed) => emit({ type: 'delta', text, streamed: streamed === true }),
             onThinking: (text, streamed) =>

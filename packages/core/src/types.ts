@@ -53,6 +53,13 @@ export interface ChatMessage {
   reasoning?: string;
   /** Provider-specific reasoning details or signature blocks. */
   reasoningDetails?: Record<string, unknown>;
+  /**
+   * System messages only: explicit cache-breakpoint hint for providers that
+   * support prompt caching markers (Anthropic `cache_control`). When any system
+   * message carries this flag, adapters honour the flags instead of caching the
+   * last system block. Ignored by providers without explicit markers.
+   */
+  cacheBreakpoint?: boolean;
 }
 
 export type ModelTier = 'cheap' | 'standard' | 'smart';
@@ -155,6 +162,12 @@ export interface HandoffOptions {
    * the request-scoped choice down to the provider request.
    */
   stream?: boolean;
+  /**
+   * Stable per-session key for providers with explicit prompt-cache affinity
+   * (OpenAI `prompt_cache_key`). Derived from the stable prompt prefix when
+   * absent.
+   */
+  promptCacheKey?: string;
 }
 
 export interface StrategyResult {
@@ -269,7 +282,14 @@ export type PipelineEvent =
   | { type: 'handoff'; attempts: string[]; model: string; mock?: boolean }
   | { type: 'tool'; name: string; args?: string; index?: number }
   | { type: 'tool-result'; name: string; index?: number; ok: boolean; result: string }
-  | { type: 'compacted'; scope: 'history' | 'tool-loop'; removedCount: number; savedTokens: number }
+  | {
+      type: 'compacted';
+      scope: 'history' | 'tool-loop';
+      removedCount: number;
+      savedTokens: number;
+      /** Rendered checkpoint text (compaction v2), when available. */
+      checkpoint?: string;
+    }
   | { type: 'truncated'; finishReason: string; maxTokens: number }
   | { type: 'done'; usage: Usage }
   /**

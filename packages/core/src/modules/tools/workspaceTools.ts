@@ -48,6 +48,7 @@ import { generateImage } from './mediaTools.js';
 import { resolveInsideWorkspace } from './paths.js';
 import { findSymbolInContent } from './symbolReader.js';
 import { globalSecretVault } from '../security/secretVault.js';
+import { ReadLedger, type RecordedRange } from '../workspace-context/readLedger.js';
 import {
   BrowserSessionManager,
   type BrowserActionArgs,
@@ -58,7 +59,7 @@ export const WORKSPACE_TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'read_file',
     description:
-      'Read a file from the workspace with optional 1-indexed line ranges. Paths may be relative to the workspace root; files must stay inside the workspace. Files >300 lines are auto-tiered to a structural skeleton with symbol anchors to save tokens (pass raw: true or line ranges to read full code). Binary files are rejected. Lines longer than 2000 characters are truncated with "…". Batch independent reads in a single response.',
+      'Read a file from the workspace with optional 1-indexed line ranges. Paths may be relative to the workspace root; files must stay inside the workspace. Files >300 lines are auto-tiered to a structural skeleton with symbol anchors to save tokens (pass raw: true or line ranges to read full code). Binary files are rejected. Lines longer than 2000 characters are truncated with "…". Repeated reads of unchanged ranges return a short unchanged-stub instead of the text (pass force: true to re-read). Batch independent reads in a single response.',
     parameters: {
       type: 'object',
       properties: {
@@ -77,7 +78,12 @@ export const WORKSPACE_TOOL_DEFINITIONS: ToolDefinition[] = [
         raw: {
           type: 'boolean',
           description:
-            'When true, forces full text reading even if the file exceeds 300 lines (disables auto-tiering).',
+            'When true, forces full text reading even if the file exceeds 300 lines (disables auto-tiering) and bypasses the read ledger.',
+        },
+        force: {
+          type: 'boolean',
+          description:
+            'When true, ignores the read ledger and returns the requested lines again (use when previously read content was evicted by compaction or you need to re-read unchanged lines).',
         },
       },
       required: ['path'],
@@ -699,6 +705,12 @@ const todoStore = new Map<string, TodoItem[]>();
 export interface WorkspaceToolsOptions {
   /** Run `tsc --noEmit` after writes/edits and feed errors back (default false). */
   diagnostics?: boolean;
+  /**
+   * Shared per-session read ledger (T3). When provided, repeated reads of
+   * unchanged content return a compact stub and the ledger tracks what the
+   * model already has; pass the same instance across turns.
+   */
+  readLedger?: ReadLedger;
   /** Injectable diagnostics runner (tests). Defaults to `runDiagnostics`. */
   runDiagnostics?: (root: string) => DiagnosticsResult;
   /** Handoff used by the `task` tool to run subagents (required for task). */
@@ -943,6 +955,12 @@ export function createWorkspaceTools(
     invalidateCodeGraphCache();
   }
 
+  const ledgerForTool = options.readLedger;
+  function invalidateLedgerFor(target: string): void {
+    if (!ledgerForTool) return;
+    ledgerForTool.invalidate(path.relative(root, target).replace(/\\/g, '/'));
+  }
+
   /** Appends post-edit typecheck diagnostics to a successful tool result, skipping documentation and log files. */
   function withDiagnostics(base: string, targetPath?: string): string {
     if (!diagnosticsEnabled) return base;
@@ -983,6 +1001,7 @@ export function createWorkspaceTools(
         endLine?: number;
         skeleton?: boolean;
         raw?: boolean;
+        force?: boolean;
       };
       if (!args.path) return 'Error: path parameter is required.';
       const { target, error } = resolveInWorkspace(args.path);
@@ -1010,9 +1029,14 @@ export function createWorkspaceTools(
         return compressed;
       }
       const cacheKey = `read_file:${target}:${args.startLine ?? 1}:${args.endLine ?? 'all'}:${args.raw ? 'raw' : 'norm'}`;
-      const cached = toolCache.get(cacheKey);
-      if (cached && cached.mtimeMs === stat.mtimeMs) {
-        return cached.result;
+      // The read ledger must see every read (to serve stubs / missing ranges /
+      // changed-file summaries), so the mtime cache is only a fast path when no
+      // ledger is attached.
+      if (!ledgerForTool) {
+        const cached = toolCache.get(cacheKey);
+        if (cached && cached.mtimeMs === stat.mtimeMs) {
+          return cached.result;
+        }
       }
       const content = fs.readFileSync(target, 'utf-8');
       const lines = content.split(/\r?\n/);
@@ -1044,15 +1068,50 @@ export function createWorkspaceTools(
 
       const start = Math.max(1, args.startLine ?? 1);
       const end = Math.min(lines.length, args.endLine ?? lines.length);
-      const slice = lines.slice(start - 1, end);
-      const rendered = slice.map((line, idx) => {
-        const num = start + idx;
-        const text =
-          line.length > MAX_LINE_LENGTH ? `${line.substring(0, MAX_LINE_LENGTH)}…` : line;
-        return `${num}: ${text}`;
+      const renderSlice = (from: number, to: number): string => {
+        const slice = lines.slice(from - 1, to);
+        return slice
+          .map((line, idx) => {
+            const num = from + idx;
+            const text =
+              line.length > MAX_LINE_LENGTH ? `${line.substring(0, MAX_LINE_LENGTH)}…` : line;
+            return `${num}: ${text}`;
+          })
+          .join('\n');
+      };
+      if (!ledgerForTool) {
+        const out = renderSlice(start, end);
+        toolCache.set(cacheKey, { result: out, mtimeMs: stat.mtimeMs, rev: workspaceRev });
+        return out;
+      }
+      const rel = path.relative(root, target).replace(/\\/g, '/');
+      const plan = ledgerForTool.plan(rel, content, start, end, {
+        force: args.force === true || args.raw === true,
       });
-      const out = rendered.join('\n');
-      toolCache.set(cacheKey, { result: out, mtimeMs: stat.mtimeMs, rev: workspaceRev });
+      if (plan.action === 'stub' || plan.action === 'changed') {
+        return plan.message ?? '';
+      }
+      if (plan.action === 'partial') {
+        const parts: string[] = [];
+        const recorded: RecordedRange[] = [];
+        for (const r of plan.missingRanges) {
+          const text = renderSlice(r.start, r.end);
+          parts.push(text);
+          recorded.push({ start: r.start, end: r.end, tokens: countTokens(text) });
+        }
+        const out = [plan.message ?? '', ...parts].filter((p) => p.length > 0).join('\n');
+        ledgerForTool.record(
+          rel,
+          content,
+          start,
+          end,
+          recorded.reduce((sum, r) => sum + r.tokens, 0),
+          recorded,
+        );
+        return out;
+      }
+      const out = renderSlice(start, end);
+      ledgerForTool.record(rel, content, start, end, countTokens(out));
       return out;
     },
 
@@ -1261,6 +1320,7 @@ export function createWorkspaceTools(
         fs.writeFileSync(target, args.content, 'utf-8');
       }
       invalidateCache();
+      invalidateLedgerFor(target);
       const afterContent =
         args.append && fs.existsSync(target) ? fs.readFileSync(target, 'utf-8') : args.content;
       const undoNote = pushEdit(root, {
@@ -1303,6 +1363,7 @@ export function createWorkspaceTools(
       const updated = content.replace(args.target, args.replacement);
       fs.writeFileSync(target, updated, 'utf-8');
       invalidateCache();
+      invalidateLedgerFor(target);
       const undoNote = pushEdit(root, {
         path: target,
         before,
@@ -1323,6 +1384,7 @@ export function createWorkspaceTools(
         return 'Error: empty patch — no *** directives (Add File / Update File / Delete File / Move to) found.';
       }
       invalidateCache();
+      ledgerForTool?.invalidateAll();
       const results: string[] = [];
       for (const d of directives) {
         if (d.kind === 'add') {

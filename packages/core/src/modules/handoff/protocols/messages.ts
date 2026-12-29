@@ -96,18 +96,35 @@ export class MessagesAdapter implements ProtocolAdapter {
       temperature = undefined;
     }
 
-    const systemBlocks: Array<{
+    type SystemBlock = {
       type: 'text';
       text: string;
       cache_control?: { type: 'ephemeral' };
-    }> = [];
-    if (system.trim().length > 0) {
-      systemBlocks.push({
-        type: 'text',
-        text: system,
-        cache_control: { type: 'ephemeral' },
-      });
-    }
+    };
+    const systemMessages = messages.filter(
+      (m) => m.role === 'system' && m.content.trim().length > 0,
+    );
+    // Explicit breakpoints (prompt-layout layers): honour the per-layer flags.
+    // Legacy callers (one system message without flags) keep the old behaviour:
+    // cache the trailing system block. Anthropic accepts at most 4 cache
+    // breakpoints per request; one is reserved for the last tool definition, so
+    // at most the latest 3 system blocks carry a marker (a later breakpoint
+    // covers the whole prefix up to that point anyway).
+    const explicitBreakpoints = systemMessages.some((m) => m.cacheBreakpoint !== undefined);
+    const marked = systemMessages
+      .map((m, idx) => ({
+        idx,
+        cache: explicitBreakpoints
+          ? m.cacheBreakpoint === true
+          : idx === systemMessages.length - 1,
+      }))
+      .filter((entry) => entry.cache);
+    const allowed = new Set(marked.slice(-3).map((entry) => entry.idx));
+    const systemBlocks: SystemBlock[] = systemMessages.map((m, idx) => {
+      const block: SystemBlock = { type: 'text', text: m.content };
+      if (allowed.has(idx)) block.cache_control = { type: 'ephemeral' };
+      return block;
+    });
 
     const body: Record<string, unknown> = {
       model: options.model,

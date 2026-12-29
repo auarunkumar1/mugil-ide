@@ -29,8 +29,14 @@ export interface ProjectContextFile {
   content: string;
 }
 
-/** Builds the environment context block for the system prompt. */
-export function buildEnvironmentContext(cwd: string = process.cwd()): string {
+/**
+ * Volatile environment snapshot: working directory, platform, today's date,
+ * top-level listing and root todo/plan file names. These change between turns
+ * (midnight, new root files, switching workspaces) and must NOT live inside the
+ * provider's cached prompt prefix — the pipeline renders this as a late
+ * "runtime context" message instead.
+ */
+export function buildVolatileEnvironmentContext(cwd: string = process.cwd()): string {
   const resolved = path.resolve(cwd);
   const parts: string[] = [
     `Working directory: ${resolved}`,
@@ -69,10 +75,30 @@ export function buildEnvironmentContext(cwd: string = process.cwd()): string {
     /* ignore read errors on virtual or inaccessible roots */
   }
 
+  return parts.join('\n');
+}
+
+/**
+ * Stable per-workspace context: AGENTS.md / CLAUDE.md project conventions.
+ * Safe to keep in the cached system prefix (changes only when the files do).
+ */
+export function buildStableEnvironmentContext(cwd: string = process.cwd()): string {
+  const parts: string[] = [];
   for (const { file, content } of findProjectContextFiles(cwd)) {
     parts.push(`Project context file (${path.basename(file)}):\n${content}`);
   }
   return parts.join('\n');
+}
+
+/**
+ * Legacy single-string environment context (volatile snapshot + stable project
+ * files). Kept for callers and tests that want one block; the agent runtime
+ * uses the split builders for cache-aware prompt layering.
+ */
+export function buildEnvironmentContext(cwd: string = process.cwd()): string {
+  return [buildVolatileEnvironmentContext(cwd), buildStableEnvironmentContext(cwd)]
+    .filter((part) => part.length > 0)
+    .join('\n');
 }
 
 /**

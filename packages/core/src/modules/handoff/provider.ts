@@ -42,6 +42,11 @@ export interface ProviderCompleteOptions {
    * Defaults to streaming when a client implements `stream()`.
    */
   stream?: boolean;
+  /**
+   * Stable per-session key for prompt-cache affinity (OpenAI `prompt_cache_key`).
+   * Ignored by providers/protocols without that concept.
+   */
+  promptCacheKey?: string;
 }
 
 /**

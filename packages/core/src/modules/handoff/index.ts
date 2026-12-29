@@ -299,6 +299,7 @@ export class HandoffManager {
       signal: options.signal,
       timeoutMs: options.timeoutMs,
       stream: options.stream,
+      promptCacheKey: options.promptCacheKey,
     };
   }
 

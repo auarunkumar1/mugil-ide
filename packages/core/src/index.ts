@@ -190,6 +190,48 @@ export {
   PROJECT_CONTEXT_FILES,
 } from './modules/tools/context.js';
 export type { ProjectContextFile } from './modules/tools/context.js';
+export {
+  buildStableEnvironmentContext,
+  buildVolatileEnvironmentContext,
+} from './modules/tools/context.js';
+
+// Token-efficiency T1/T3: cache-aware prompt layout, read ledger, repo map, outline index
+export {
+  buildPromptLayout,
+  hashPromptPart,
+} from './modules/prompt-layout/index.js';
+export type { PromptLayer, PromptLayout, PromptLayoutLayerInfo } from './modules/prompt-layout/index.js';
+export {
+  ReadLedger,
+  hashFileContent,
+  summarizeChangedRegions,
+} from './modules/workspace-context/readLedger.js';
+export type {
+  ReadLedgerStats,
+  LedgerEntry,
+  DeliveredRange,
+  RecordedRange,
+  ReadPlan,
+} from './modules/workspace-context/readLedger.js';
+export { buildRepoMap } from './modules/workspace-context/repoMap.js';
+export type { RepoMapOptions, RepoMapResult } from './modules/workspace-context/repoMap.js';
+export {
+  OutlineIndex,
+  getOutlineIndex,
+  resetOutlineIndex,
+  clearOutlineIndexCache,
+  defaultCacheDir,
+} from './modules/workspace-context/outlineIndex.js';
+export {
+  getTokenCacheStats,
+  resetTokenCache,
+} from './token/tokenizer.js';
+export type { TokenCacheStats } from './token/tokenizer.js';
+export type {
+  OutlineIndexOptions,
+  OutlineRecord,
+  OutlineIndexStats,
+} from './modules/workspace-context/outlineIndex.js';
 
 // Skills harness (Claude Code style SKILL.md discovery + lazy loading)
 export {
@@ -274,12 +316,24 @@ export type { ConversationTurn, HistoryBudgetOptions, HistoryBudgetResult } from
 export {
   autoCompactHistory,
   compactToolLoopMessages,
+  compactToolLoopMessagesV2,
   computeCompactionThreshold,
   DEFAULT_COMPACTION_RATIO,
   DEFAULT_CONTEXT_RESERVE_TOKENS,
   type AutoCompactHistoryOptions,
   type ToolLoopCompactResult,
+  type ToolLoopCompactV2Options,
 } from './modules/compaction/compactor.js';
+export {
+  CHECKPOINT_MARKER,
+  emptyCheckpoint,
+  renderCheckpoint,
+  parseCheckpoint,
+  mergeCheckpoints,
+  fillEmptySections,
+  deriveCheckpointFromSteps,
+} from './modules/compaction/checkpoint.js';
+export type { AnchorCheckpoint, AnchorFile, BlobSink } from './modules/compaction/checkpoint.js';
 
 // TUI session persistence (save / restore / clear / named sessions)
 export {

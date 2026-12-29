@@ -30,7 +30,10 @@ import { globalBlobStore } from '../tools/blobStore.js';
 import { globalSecretVault } from '../security/secretVault.js';
 import { defaultSavingsBreakdown } from '../../savings.js';
 import { countTokens } from '../../token/tokenizer.js';
-import { compactToolLoopMessages } from '../compaction/compactor.js';
+import {
+  compactToolLoopMessages,
+  compactToolLoopMessagesV2,
+} from '../compaction/compactor.js';
 import {
   StepDebugger,
   globalStepDebugger,
@@ -54,7 +57,19 @@ export interface ToolLoopOptions {
   /** Model context window in tokens; triggers automatic mid-loop compaction when approached. */
   contextWindow?: number;
   /** Called when mid-loop auto-compaction summarizes older tool steps. */
-  onCompact?: (info: { removedCount: number; savedTokens: number }) => void;
+  onCompact?: (info: {
+    removedCount: number;
+    savedTokens: number;
+    checkpoint?: string;
+  }) => void;
+  /**
+   * Optional LLM summariser for compaction v2 anchored checkpoints. Same
+   * contract as ToolLoopCompactV2Options.summarizer; absent = deterministic.
+   */
+  summarizeCompaction?: (
+    evicted: ChatMessage[],
+    previousCheckpoint: string | null,
+  ) => Promise<string | null>;
   /** Called with each executed tool call (for live progress events). */
   onTool?: (call: ToolCall, index: number) => void;
   /**
@@ -129,6 +144,28 @@ export class ToolError extends Error {
 const MAX_ITERATION_PROMPT =
   'You have reached the maximum number of tool calls for this turn. Stop using tools now and provide a final response: summarize the work completed so far and list the remaining steps that still need doing.';
 
+/**
+ * Tools that never mutate the workspace and never prompt the user. Consecutive
+ * calls to these inside one assistant message may run concurrently (bounded by
+ * MAX_PARALLEL_TOOL_CALLS); mutating / approval-gated / debugging tools always
+ * stay serial and in order.
+ */
+const READ_ONLY_PARALLEL_TOOLS = new Set([
+  'read_file',
+  'read_skeleton',
+  'read_symbol',
+  'read_blob',
+  'list_files',
+  'search_code',
+  'codegraph',
+  'webfetch',
+  'websearch',
+  'todoread',
+  'lsp',
+  'skill',
+]);
+const MAX_PARALLEL_TOOL_CALLS = 6;
+
 /** JSON.parse(call.arguments); returns null on invalid JSON instead of crashing the turn. */
 export function tryParseToolArguments(call: ToolCall): unknown | null {
   try {
@@ -160,7 +197,15 @@ export class ToolLoop {
   ) => void;
   private readonly sizeMaxTokens?: (messages: ChatMessage[]) => number | undefined;
   private readonly onDelta?: (text: string, streamed?: boolean) => void;
-  private readonly onCompact?: (info: { removedCount: number; savedTokens: number }) => void;
+  private readonly onCompact?: (info: {
+    removedCount: number;
+    savedTokens: number;
+    checkpoint?: string;
+  }) => void;
+  private readonly summarizeCompaction?: (
+    evicted: ChatMessage[],
+    previousCheckpoint: string | null,
+  ) => Promise<string | null>;
   private readonly onLimitReached?: (info: {
     currentIterations: number;
     toolCalls: number;
@@ -185,6 +230,7 @@ export class ToolLoop {
     this.sizeMaxTokens = options.sizeMaxTokens;
     this.onDelta = options.onDelta;
     this.onCompact = options.onCompact;
+    this.summarizeCompaction = options.summarizeCompaction;
     this.onLimitReached = options.onLimitReached;
     this.handlers = { onDelta: this.onDelta, onThinking: options.onThinking };
   }
@@ -215,9 +261,13 @@ export class ToolLoop {
     for (let i = 0; i < maxIters; i += 1) {
       if (options.signal?.aborted) throw options.signal.reason ?? new Error('aborted');
       if (this.contextWindow && Number.isFinite(this.contextWindow)) {
-        const compacted = compactToolLoopMessages(msgs, this.contextWindow, {
-          tools: options.tools,
-        });
+        const compacted =
+          process.env.MUGIL_IDE_COMPACTION_V2 === '0'
+            ? compactToolLoopMessages(msgs, this.contextWindow, { tools: options.tools })
+            : await compactToolLoopMessagesV2(msgs, this.contextWindow, {
+                tools: options.tools,
+                summarizer: this.summarizeCompaction,
+              });
         if (compacted.compacted) {
           msgs = compacted.messages;
           savings.savedTokens += compacted.savedTokens;
@@ -229,6 +279,7 @@ export class ToolLoop {
           this.onCompact?.({
             removedCount: compacted.removedCount,
             savedTokens: compacted.savedTokens,
+            checkpoint: compacted.checkpoint,
           });
         }
       }
@@ -268,42 +319,79 @@ export class ToolLoop {
         reasoningDetails: completion.reasoningDetails,
       });
 
-      for (const call of completion.toolCalls) {
-        toolCalls += 1;
-        this.onTool?.(call, toolCalls);
-        const outcome = await this.execute(call, options.registry, options.permission);
-        savings.savedTokens += outcome.savedTokens;
-        savings.keptTokens += outcome.keptTokens;
-        if (savings.breakdown) {
-          savings.breakdown.yagni += outcome.yagniSaved;
-          savings.breakdown.mcp += outcome.mcpSaved;
+      // Run contiguous runs of read-only calls concurrently (T5): fewer
+      // round-trips for multi-tool turns. Mutating, approval-gated and
+      // step-debugged calls stay strictly serial, and results are always
+      // appended in the model's original call order.
+      const canParallelize =
+        process.env.MUGIL_IDE_PARALLEL_TOOLS !== '0' &&
+        !(this.stepDebugger && this.stepDebugger.isEnabled());
+      let callCursor = 0;
+      while (callCursor < completion.toolCalls.length) {
+        const firstCall = completion.toolCalls[callCursor]!;
+        const batch: ToolCall[] = [firstCall];
+        if (canParallelize && READ_ONLY_PARALLEL_TOOLS.has(firstCall.name)) {
+          let next = callCursor + 1;
+          while (
+            next < completion.toolCalls.length &&
+            batch.length < MAX_PARALLEL_TOOL_CALLS &&
+            READ_ONLY_PARALLEL_TOOLS.has(completion.toolCalls[next]!.name)
+          ) {
+            batch.push(completion.toolCalls[next]!);
+            next += 1;
+          }
         }
-        savings.optimisticSavedTokens = savings.savedTokens + (savings.breakdown?.yagni ?? 0);
-        this.onToolResult?.(call, outcome, toolCalls);
-        const signature = `${call.name}:${call.arguments}`;
-        const times = (denials.get(signature) ?? 0) + (outcome.ok ? 0 : 1);
-        denials.set(signature, times);
-        if (
-          !outcome.ok &&
-          times > REPEAT_DENIAL_LIMIT &&
-          outcome.content.startsWith('Permission denied')
-        ) {
-          // Same call, same refusal — escalate the instruction in the tool result
-          // instead of pushing an invalid duplicate assistant turn.
+        callCursor += batch.length;
+
+        // Reserve call indices / notify in call order before starting the batch.
+        const batchStartIndex = toolCalls;
+        for (const callInBatch of batch) {
+          toolCalls += 1;
+          this.onTool?.(callInBatch, toolCalls);
+        }
+        const outcomes =
+          batch.length === 1
+            ? [await this.execute(batch[0]!, options.registry, options.permission)]
+            : await Promise.all(
+                batch.map((c) => this.execute(c, options.registry, options.permission)),
+              );
+
+        for (let b = 0; b < batch.length; b += 1) {
+          const call = batch[b]!;
+          const outcome = outcomes[b]!;
+          savings.savedTokens += outcome.savedTokens;
+          savings.keptTokens += outcome.keptTokens;
+          if (savings.breakdown) {
+            savings.breakdown.yagni += outcome.yagniSaved;
+            savings.breakdown.mcp += outcome.mcpSaved;
+          }
+          savings.optimisticSavedTokens = savings.savedTokens + (savings.breakdown?.yagni ?? 0);
+          this.onToolResult?.(call, outcome, batchStartIndex + b + 1);
+          const signature = `${call.name}:${call.arguments}`;
+          const times = (denials.get(signature) ?? 0) + (outcome.ok ? 0 : 1);
+          denials.set(signature, times);
+          if (
+            !outcome.ok &&
+            times > REPEAT_DENIAL_LIMIT &&
+            outcome.content.startsWith('Permission denied')
+          ) {
+            // Same call, same refusal — escalate the instruction in the tool result
+            // instead of pushing an invalid duplicate assistant turn.
+            msgs.push({
+              role: 'tool',
+              toolCallId: call.id,
+              content:
+                `Permission denied again for "${call.name}" (${times} attempts). The permission policy will not change during this turn. ` +
+                'Do not retry this call. Either choose tools the policy allows, or finish your turn and tell the user exactly which call needs their approval.',
+            });
+            continue;
+          }
           msgs.push({
             role: 'tool',
             toolCallId: call.id,
-            content:
-              `Permission denied again for "${call.name}" (${times} attempts). The permission policy will not change during this turn. ` +
-              'Do not retry this call. Either choose tools the policy allows, or finish your turn and tell the user exactly which call needs their approval.',
+            content: outcome.content,
           });
-          continue;
         }
-        msgs.push({
-          role: 'tool',
-          toolCallId: call.id,
-          content: outcome.content,
-        });
       }
     }
 

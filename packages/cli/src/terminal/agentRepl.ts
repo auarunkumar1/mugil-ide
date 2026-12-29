@@ -26,6 +26,9 @@ import {
   buildCodeGraph,
   queryCodeGraph,
   createWorkspaceTools,
+  ReadLedger,
+  buildRepoMap,
+  getOutlineIndex,
   BrowserSessionManager,
   autoCompactHistory,
   computeCompactionThreshold,
@@ -37,7 +40,8 @@ import {
   defaultSavingsBreakdown,
   optimisticSavingsPercent,
   type SavingsBreakdown,
-  buildEnvironmentContext,
+  buildStableEnvironmentContext,
+  buildVolatileEnvironmentContext,
   createPermissionCheck,
   defaultPolicyForMode,
   applyPermissionOverrides,
@@ -279,6 +283,15 @@ export class AgentRepl {
   private lastUsage?: Usage;
   private backgroundDigest: { turnCount: number; summary: string; workspace: string } | null = null;
   private backgroundCompacting = false;
+  /** Per-session read ledger: repeat reads of unchanged lines become stubs (T3). */
+  private readonly readLedger = new ReadLedger();
+  /** Latest compaction v2 checkpoint, shown in the efficiency panel. */
+  private lastCheckpointInfo: {
+    text: string;
+    removedCount: number;
+    savedTokens: number;
+    at: number;
+  } | null = null;
   private browserManager?: BrowserSessionManager;
   private ownsBrowserManager = false;
 
@@ -403,6 +416,39 @@ export class AgentRepl {
     return process.cwd();
   }
 
+  /** Efficiency counters for the status frame / efficiency panel (T3–T5). */
+  public getEfficiencySnapshot(): {
+    readLedger: { fullReads: number; partialReads: number; stubs: number; changedReads: number; tokensAvoided: number };
+    lastCheckpoint: { text: string; removedCount: number; savedTokens: number; at: number } | null;
+    usage: {
+      promptTokens: number;
+      completionTokens: number;
+      totalTokens: number;
+      cachedTokens: number;
+      cacheWriteTokens: number;
+      cacheHitRatio: number;
+    } | null;
+  } {
+    const usage = this.lastUsage;
+    return {
+      readLedger: this.readLedger.stats(),
+      lastCheckpoint: this.lastCheckpointInfo,
+      usage: usage
+        ? {
+            promptTokens: usage.promptTokens ?? 0,
+            completionTokens: usage.completionTokens ?? 0,
+            totalTokens: usage.totalTokens ?? 0,
+            cachedTokens: usage.cachedTokens ?? 0,
+            cacheWriteTokens: usage.cacheWriteTokens ?? 0,
+            cacheHitRatio:
+              (usage.promptTokens ?? 0) > 0
+                ? Math.round(((usage.cachedTokens ?? 0) / (usage.promptTokens ?? 1)) * 100)
+                : 0,
+          }
+        : null,
+    };
+  }
+
   public switchWorkspace(newWorkspace: string, previousWorkspace = process.cwd()): void {
     const resolved = path.resolve(newWorkspace);
     const previous = path.resolve(previousWorkspace);
@@ -430,6 +476,7 @@ export class AgentRepl {
     // Reset message history & stats for clean workspace boundary
     this.messageHistory = [];
     this.turns = [];
+    this.readLedger.setRoot(resolved);
     this.stats = AgentRepl.defaultStats();
     this.backgroundDigest = null;
     this.lastUsage = undefined;
@@ -1589,6 +1636,7 @@ export class AgentRepl {
       case 'reset':
         this.messageHistory = [];
         this.turns = [];
+        this.readLedger.invalidateAll();
         this.stats = AgentRepl.defaultStats();
         // Also clear the auto-saved session file so a later launch doesn't
         // resurrect the reset conversation (or its stats).
@@ -2568,8 +2616,12 @@ export class AgentRepl {
       // handoff powers the `task` subagent tool; onQuestion powers the `question` tool;
       // subagents share the same permission gate as the main loop.
       const permission = this.buildPermissionCheck();
+      const ledgerEnabled = process.env.MUGIL_IDE_READ_LEDGER !== '0';
+      this.readLedger.setRoot(process.cwd());
+      this.readLedger.beginTurn();
       const workspace = createWorkspaceTools(process.cwd(), {
         handoff: this.engine.handoff,
+        readLedger: ledgerEnabled ? this.readLedger : undefined,
         browserManager: this.ensureBrowserManager(),
         onQuestion: this.options.onQuestion,
         subagentPermission: permission,
@@ -2639,25 +2691,45 @@ export class AgentRepl {
       }
 
       const agentInstruction = this.mode === 'plan' ? PLAN_MODE_INSTRUCTION : ACT_MODE_INSTRUCTION;
-      const contextBlocks = [
-        agentInstruction,
-        buildEnvironmentContext(process.cwd()),
-        skillsContextBlock(process.cwd()),
+      const identityBlock = buildRuntimeIdentityPrompt({
+        modelId: activeMod,
+        provider: this.engine.config.provider,
+        developer: this.resolveModelMeta(activeMod)?.developer ?? inferModelDeveloper(activeMod),
+        role: this.activeRole ?? 'assistant',
+      });
+      // Cache-aware prompt layering (T1): stable blocks stay byte-identical in
+      // the provider's cached prefix; volatile data (date, top-level listing,
+      // prompt-triggered skill bodies) travels as a late runtime-context message.
+      const workspaceStableBlock = buildStableEnvironmentContext(process.cwd());
+      const skillsStableBlock = skillsContextBlock(process.cwd());
+      // Repo map (T3): compact ranked outline, cached with the stable prefix.
+      // Built from the in-memory code graph + stat-gated outline index.
+      let repoMapBlock = '';
+      if (process.env.MUGIL_IDE_REPO_MAP !== '0') {
+        try {
+          repoMapBlock = buildRepoMap(process.cwd(), { index: getOutlineIndex() ?? undefined }).text;
+        } catch {
+          repoMapBlock = '';
+        }
+      }
+      const volatileBlocks = [
+        buildVolatileEnvironmentContext(process.cwd()),
         // A prompt that matches a skill's declared triggers gets that skill's
         // instructions up front, so the obviously-relevant case costs no tool
         // call. Everything else still loads lazily through the skill tool.
         triggeredSkillsBlock(process.cwd(), prompt),
-        // Identity facts come last so a role/skill persona ("Act as…") cannot
-        // make the model claim another company's model identity.
-        buildRuntimeIdentityPrompt({
-          modelId: activeMod,
-          provider: this.engine.config.provider,
-          developer: this.resolveModelMeta(activeMod)?.developer ?? inferModelDeveloper(activeMod),
-          role: this.activeRole ?? 'assistant',
-        }),
-      ]
-        .filter((b) => b.trim().length > 0)
-        .join('\n\n');
+      ].filter((b) => b.trim().length > 0);
+      const systemLayers = [
+        { id: 'mode-instruction', text: agentInstruction, cache: true },
+        { id: 'workspace-context', text: workspaceStableBlock, cache: true },
+        { id: 'repo-map', text: repoMapBlock, cache: true },
+        { id: 'skills-index', text: skillsStableBlock, cache: true },
+        { id: 'runtime-identity', text: identityBlock, cache: true },
+      ].filter((layer) => layer.text.trim().length > 0);
+      // Legacy joined string kept for callers/tests that inspect systemPrompt.
+      const contextBlocks = [...systemLayers.map((l) => l.text), ...volatileBlocks].join('\n\n');
+      const volatileContext = volatileBlocks.join('\n\n');
+      const cacheLayoutEnabled = process.env.MUGIL_IDE_CACHE_LAYOUT !== '0';
 
       // If dispatching with llamacpp or a .gguf local model, ensure llama-server is running
       if (isLlama) {
@@ -2699,6 +2771,7 @@ export class AgentRepl {
         images,
         history: budgetedHistory,
         systemPrompt: contextBlocks,
+        ...(cacheLayoutEnabled ? { systemLayers, volatileContext } : {}),
         tools: allTools,
         toolRegistry: allRegistry,
         topology: this.topology,
@@ -2728,6 +2801,16 @@ export class AgentRepl {
               }
             }
           } else if (event.type === 'compacted') {
+            // Evicted content is no longer in the model's window: allow re-reads.
+            this.readLedger.markAllEvicted();
+            if (event.checkpoint) {
+              this.lastCheckpointInfo = {
+                text: event.checkpoint,
+                removedCount: event.removedCount,
+                savedTokens: event.savedTokens,
+                at: Date.now(),
+              };
+            }
             this.io.write(
               `  ${cyan('⚡ Auto-compacted')} ${dim(`${event.scope} (${event.removedCount} older item(s), -${event.savedTokens} tok)`)}\r\n`,
             );
