@@ -9,6 +9,7 @@ export default tseslint.config(
       '**/coverage/**',
       '**/vendor/**',
       '**/.agents/**/fixtures/**',
+      'artwork/**',
     ],
   },
   js.configs.recommended,
