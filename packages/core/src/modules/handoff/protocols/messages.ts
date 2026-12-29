@@ -108,8 +108,10 @@ export class MessagesAdapter implements ProtocolAdapter {
     // Legacy callers (one system message without flags) keep the old behaviour:
     // cache the trailing system block. Anthropic accepts at most 4 cache
     // breakpoints per request; one is reserved for the last tool definition, so
-    // at most the latest 3 system blocks carry a marker (a later breakpoint
-    // covers the whole prefix up to that point anyway).
+    // at most the latest 3 system blocks carry a marker. The runtime emits at
+    // most 3 cacheable system layers (mode / workspace-stable / identity); the
+    // cap here is a defensive backstop for callers that emit more (a later
+    // breakpoint still covers the whole prefix up to that point).
     const explicitBreakpoints = systemMessages.some((m) => m.cacheBreakpoint !== undefined);
     const marked = systemMessages
       .map((m, idx) => ({

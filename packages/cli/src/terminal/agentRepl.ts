@@ -27,8 +27,7 @@ import {
   queryCodeGraph,
   createWorkspaceTools,
   ReadLedger,
-  buildRepoMap,
-  getOutlineIndex,
+  RepoMapSession,
   BrowserSessionManager,
   autoCompactHistory,
   computeCompactionThreshold,
@@ -285,6 +284,12 @@ export class AgentRepl {
   private backgroundCompacting = false;
   /** Per-session read ledger: repeat reads of unchanged lines become stubs (T3). */
   private readonly readLedger = new ReadLedger();
+  /**
+   * Session-pinned repo map: built once per workspace/session, refreshed only
+   * when the code-graph revision changes, keeping the cached Layer 1 prefix
+   * byte-identical across edits (updates travel in Layer 4).
+   */
+  private readonly repoMapSession = new RepoMapSession();
   /** Latest compaction v2 checkpoint, shown in the efficiency panel. */
   private lastCheckpointInfo: {
     text: string;
@@ -477,6 +482,7 @@ export class AgentRepl {
     this.messageHistory = [];
     this.turns = [];
     this.readLedger.setRoot(resolved);
+    this.repoMapSession.reset();
     this.stats = AgentRepl.defaultStats();
     this.backgroundDigest = null;
     this.lastUsage = undefined;
@@ -1633,10 +1639,18 @@ export class AgentRepl {
         }
         break;
 
+      case 'reindex':
+        this.repoMapSession.reset();
+        this.io.write(
+          `\r\n  ${green('✓')} Repo map will be rebuilt and repinned on the next turn.\r\n\r\n`,
+        );
+        break;
+
       case 'reset':
         this.messageHistory = [];
         this.turns = [];
         this.readLedger.invalidateAll();
+        this.repoMapSession.reset();
         this.stats = AgentRepl.defaultStats();
         // Also clear the auto-saved session file so a later launch doesn't
         // resurrect the reset conversation (or its stats).
@@ -1690,6 +1704,7 @@ export class AgentRepl {
       `  ${cyan('/workspace [dir]')}       ${dim('Show or change active workspace directory')}`,
       `  ${cyan('/history')}              ${dim('View prompt history in current session')}`,
       `  ${cyan('/reset')}                ${dim('Clear conversation context history')}`,
+      `  ${cyan('/reindex')}              ${dim('Rebuild and repin the cached repo map for this workspace')}`,
       `  ${cyan('/clear')}                ${dim('Clear terminal screen')}`,
       `  ${cyan('/exit')}                 ${dim('Exit Mugil IDE')}`,
       '',
@@ -2702,14 +2717,20 @@ export class AgentRepl {
       // prompt-triggered skill bodies) travels as a late runtime-context message.
       const workspaceStableBlock = buildStableEnvironmentContext(process.cwd());
       const skillsStableBlock = skillsContextBlock(process.cwd());
-      // Repo map (T3): compact ranked outline, cached with the stable prefix.
-      // Built from the in-memory code graph + stat-gated outline index.
+      // Repo map (T3): pinned per session/workspace so the cached prefix stays
+      // byte-identical across turns and edits; only the code-graph revision is
+      // checked each turn (no filesystem scan). Edits produce a compact update
+      // note in the volatile runtime context instead of rewriting Layer 1.
       let repoMapBlock = '';
+      let repoMapRefreshNote = '';
       if (process.env.MUGIL_IDE_REPO_MAP !== '0') {
         try {
-          repoMapBlock = buildRepoMap(process.cwd(), { index: getOutlineIndex() ?? undefined }).text;
+          const root = process.cwd();
+          repoMapBlock = this.repoMapSession.getLayerText(root);
+          repoMapRefreshNote = this.repoMapSession.refreshIfStale(root);
         } catch {
           repoMapBlock = '';
+          repoMapRefreshNote = '';
         }
       }
       const volatileBlocks = [
@@ -2718,12 +2739,18 @@ export class AgentRepl {
         // instructions up front, so the obviously-relevant case costs no tool
         // call. Everything else still loads lazily through the skill tool.
         triggeredSkillsBlock(process.cwd(), prompt),
+        repoMapRefreshNote,
       ].filter((b) => b.trim().length > 0);
+      // Anthropic accepts at most 4 cache breakpoints: the last tool plus at
+      // most 3 cacheable system blocks. Emit exactly 3 stable blocks (mode,
+      // workspace-stable bundle, runtime identity last so a persona cannot
+      // override the identity facts) so no layer loses its marker.
+      const workspaceStableCombined = [workspaceStableBlock, repoMapBlock, skillsStableBlock]
+        .filter((b) => b.trim().length > 0)
+        .join('\n\n');
       const systemLayers = [
         { id: 'mode-instruction', text: agentInstruction, cache: true },
-        { id: 'workspace-context', text: workspaceStableBlock, cache: true },
-        { id: 'repo-map', text: repoMapBlock, cache: true },
-        { id: 'skills-index', text: skillsStableBlock, cache: true },
+        { id: 'workspace-stable', text: workspaceStableCombined, cache: true },
         { id: 'runtime-identity', text: identityBlock, cache: true },
       ].filter((layer) => layer.text.trim().length > 0);
       // Legacy joined string kept for callers/tests that inspect systemPrompt.

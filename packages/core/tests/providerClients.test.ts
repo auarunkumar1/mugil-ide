@@ -790,6 +790,26 @@ describe('OpenCodeClient', () => {
   });
 });
 
+describe('semantic cache opt-in in createEngine', () => {
+  const previous = process.env.MUGIL_IDE_SEMANTIC_CACHE;
+  afterEach(() => {
+    if (previous === undefined) delete process.env.MUGIL_IDE_SEMANTIC_CACHE;
+    else process.env.MUGIL_IDE_SEMANTIC_CACHE = previous;
+  });
+
+  it('leaves semantic lookup off by default', () => {
+    delete process.env.MUGIL_IDE_SEMANTIC_CACHE;
+    const engine = createEngine(loadConfig({ NODE_ENV: 'test', OPENAI_API_KEY: 'sk-x' }));
+    expect(engine.cache.semanticEnabled).toBe(false);
+  });
+
+  it('enables semantic lookup only with MUGIL_IDE_SEMANTIC_CACHE=1', () => {
+    process.env.MUGIL_IDE_SEMANTIC_CACHE = '1';
+    const engine = createEngine(loadConfig({ NODE_ENV: 'test', OPENAI_API_KEY: 'sk-x' }));
+    expect(engine.cache.semanticEnabled).toBe(true);
+  });
+});
+
 describe('provider selection in createEngine', () => {
   it('picks OpenAI when only OPENAI_API_KEY is set', () => {
     const engine = createEngine(loadConfig({ NODE_ENV: 'test', OPENAI_API_KEY: 'sk-x' }));

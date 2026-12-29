@@ -98,6 +98,45 @@ describe('prompt layout (T1 cache-aware layering)', () => {
       expect(tools[tools.length - 1]!.cache_control).toEqual({ type: 'ephemeral' });
     });
 
+    it('marks all 3 runtime layers plus the last tool (exactly the 4-breakpoint budget)', () => {
+      const runtimeLayers = [
+        { id: 'mode-instruction', text: 'MODE INSTRUCTION' },
+        { id: 'workspace-stable', text: 'WORKSPACE STABLE' },
+        { id: 'runtime-identity', text: 'RUNTIME IDENTITY' },
+      ];
+      const layout = buildPromptLayout(runtimeLayers);
+      const tools: NonNullable<ProviderCompleteOptions['tools']> = [
+        { name: 'alpha', description: 'a', parameters: { type: 'object' } },
+        { name: 'zeta', description: 'z', parameters: { type: 'object' } },
+      ];
+      const body = adapter.buildRequestBody(
+        [...layout.messages, { role: 'user', content: 'hello' }],
+        { ...opts, tools },
+      );
+      const system = body.system as Array<Record<string, any>>;
+      expect(system).toHaveLength(3);
+      expect(system.every((block) => block.cache_control?.type === 'ephemeral')).toBe(true);
+      const bodyTools = body.tools as Array<Record<string, any>>;
+      expect(bodyTools[0]!.cache_control).toBeUndefined();
+      expect(bodyTools[1]!.cache_control).toEqual({ type: 'ephemeral' });
+
+      // A change to the workspace-stable block leaves the earlier mode block
+      // independently marked (unlike the old 5-layer layout).
+      const changed = buildPromptLayout([
+        runtimeLayers[0]!,
+        { id: 'workspace-stable', text: 'WORKSPACE STABLE v2' },
+        runtimeLayers[2]!,
+      ]);
+      const changedBody = adapter.buildRequestBody(
+        [...changed.messages, { role: 'user', content: 'hello' }],
+        { ...opts, tools },
+      );
+      const changedSystem = changedBody.system as Array<Record<string, any>>;
+      expect(changedSystem[0]!.cache_control).toEqual({ type: 'ephemeral' });
+      expect(changedSystem[0]!.text).toBe(system[0]!.text);
+      expect(changedSystem[1]!.text).not.toBe(system[1]!.text);
+    });
+
     it('honours cache:false layers without adding a marker', () => {
       const layout = buildPromptLayout([
         { id: 'stable', text: 'STABLE' },

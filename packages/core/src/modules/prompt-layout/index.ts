@@ -8,12 +8,16 @@
  * cached prefix did not change between turns.
  *
  * Layer order is change frequency, cheapest first:
- *   0  immutable per (model, mode)  — mode instruction + sorted tool schemas + identity
+ *   0  immutable per (model, mode)  — mode instruction
  *   1  workspace-stable             — AGENTS.md / conventions / skills index / repo map
+ *   0  runtime identity (kept last) — model/provider/developer/role facts
  *   2  session anchors              — task brief / acceptance criteria / decisions
  *   3  (handled by pipeline)        — rolling history
- *   4  volatile context             — env snapshot / triggered skills / retrieved spans
+ *   4  volatile context             — env snapshot / triggered skills / retrieved spans / repo-map refresh notes
  *
+ * The agent runtime emits three cacheable system layers (mode-instruction,
+ * workspace-stable bundle, runtime-identity) so Anthropic's 4-breakpoint budget
+ * (3 system blocks + last tool) covers every layer without dropping a marker.
  * Volatile content must never be placed in a cacheable layer; the pipeline puts
  * it in a late message so the cached prefix stays byte-identical across turns.
  */

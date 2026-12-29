@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { buildRepoMap } from '../src/modules/workspace-context/repoMap.js';
+import { RepoMapSession } from '../src/modules/workspace-context/repoMapSession.js';
 import { OutlineIndex } from '../src/modules/workspace-context/outlineIndex.js';
 import { createWorkspaceTools } from '../src/modules/tools/workspaceTools.js';
 import { ReadLedger } from '../src/modules/workspace-context/readLedger.js';
@@ -75,6 +76,86 @@ describe('repo map (T3)', () => {
       expect(map.files).toBe(0);
     } finally {
       fs.rmSync(empty, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('session-pinned repo map', () => {
+  it('builds once per workspace and refreshes only when the graph revision changes', () => {
+    let builds = 0;
+    let revision = 1;
+    const session = new RepoMapSession({
+      build: () => {
+        builds += 1;
+        return {
+          text:
+            builds === 1
+              ? 'Repo map — 1 files, 1 symbols\nsrc/a.ts — 1 symbol'
+              : 'Repo map — 2 files, 2 symbols\nsrc/a.ts — 1 symbol\nsrc/b.ts — 1 symbol',
+          sha: `sha-${builds}`,
+          files: builds,
+          listedFiles: builds,
+          symbols: builds,
+          truncated: false,
+        };
+      },
+      getRevision: () => revision,
+    });
+
+    const first = session.getLayerText('/workspace/one');
+    expect(builds).toBe(1);
+    expect(session.getLayerText('/workspace/one')).toBe(first);
+    expect(session.refreshIfStale('/workspace/one')).toBe('');
+    expect(builds).toBe(1);
+
+    revision = 2;
+    const note = session.refreshIfStale('/workspace/one');
+    expect(builds).toBe(2);
+    expect(note).toContain('Repo map refreshed');
+    expect(note).toContain('Added: src/b.ts');
+    // The cached layer stays byte-identical; the update rides in Layer 4.
+    expect(session.getLayerText('/workspace/one')).toBe(first);
+    // Same revision: note is reused without another build/scan.
+    expect(session.refreshIfStale('/workspace/one')).toBe(note);
+    expect(builds).toBe(2);
+
+    // Switching workspace rebuilds and clears the old note.
+    const other = session.getLayerText('/workspace/two');
+    expect(builds).toBe(3);
+    expect(other).not.toBe(first);
+    expect(session.refreshIfStale('/workspace/two')).toBe('');
+    expect(session.pinnedState?.root).toBe(path.resolve('/workspace/two'));
+
+    // Explicit reindex repins immediately.
+    revision = 3;
+    const repinned = session.reindex('/workspace/two');
+    expect(builds).toBe(4);
+    expect(session.pinnedState?.text).toBe(repinned);
+    expect(session.refreshIfStale('/workspace/two')).toBe('');
+  });
+
+  it('keeps the pinned map stable across real workspace edits until repinned', () => {
+    invalidateCodeGraphCache();
+    const root = makeTempDir('mugil-repomap-session-');
+    try {
+      writeFixture(root);
+      const session = new RepoMapSession();
+      const pinned = session.getLayerText(root);
+      expect(pinned).toContain('src/extra.ts');
+      expect(session.refreshIfStale(root)).toBe('');
+
+      fs.appendFileSync(
+        path.join(root, 'src', 'extra.ts'),
+        'export function extraTwo() { return 2; }\n',
+        'utf-8',
+      );
+      invalidateCodeGraphCache();
+      const note = session.refreshIfStale(root);
+      expect(note).toContain('Repo map refreshed');
+      expect(note).toContain('src/extra.ts');
+      expect(session.getLayerText(root)).toBe(pinned);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });

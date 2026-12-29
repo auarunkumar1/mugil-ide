@@ -56,6 +56,7 @@ export {
   queryCodeGraph,
   languageFor,
   invalidateCodeGraphCache,
+  getCodeGraphRevision,
 } from './modules/codegraph/index.js';
 export type {
   CodeGraph,
@@ -215,6 +216,11 @@ export type {
 } from './modules/workspace-context/readLedger.js';
 export { buildRepoMap } from './modules/workspace-context/repoMap.js';
 export type { RepoMapOptions, RepoMapResult } from './modules/workspace-context/repoMap.js';
+export { RepoMapSession } from './modules/workspace-context/repoMapSession.js';
+export type {
+  RepoMapSessionOptions,
+  RepoMapSessionState,
+} from './modules/workspace-context/repoMapSession.js';
 export {
   OutlineIndex,
   getOutlineIndex,
@@ -602,6 +608,10 @@ export function createEngine(config: AppConfig) {
     backend: cacheBackend,
     ttlSeconds: currentConfig.cacheTtlSeconds,
     embedding,
+    // Semantic (embedding similarity) hits are opt-in: embedding on every
+    // lookup/store has a cost, so the engine enables the layer only when the
+    // operator asks for it (the spec documents the default as off).
+    semanticEnabled: process.env.MUGIL_IDE_SEMANTIC_CACHE === '1',
     // Scope cached answers to the workspace directory so the same question in
     // two different projects never serves the other project's answer. Resolve
     // the directory per operation: workspace switching calls process.chdir().

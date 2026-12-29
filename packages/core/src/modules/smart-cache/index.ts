@@ -9,6 +9,13 @@ export interface SmartCacheOptions {
   /** Minimum cosine similarity for a semantic hit. */
   semanticThreshold?: number;
   /**
+   * Enables the semantic (embedding-similarity) lookup layer. Defaults to true
+   * for direct construction; the engine wires it to
+   * `MUGIL_IDE_SEMANTIC_CACHE=1` (off by default) because embedding calls have
+   * a cost on every lookup/store.
+   */
+  semanticEnabled?: boolean;
+  /**
    * Scopes every cache key to a namespace (e.g. the workspace directory), so
    * one project's cached answers are never served for another project that
    * happens to ask the same question. A function is re-evaluated for every
@@ -110,6 +117,8 @@ export class SmartCache {
   private readonly ttlSeconds: number;
   private readonly embedding: EmbeddingProvider;
   private readonly threshold: number;
+  /** Whether semantic lookup/storage (embedding calls) is enabled. */
+  public readonly semanticEnabled: boolean;
   private readonly namespace: string | (() => string) | undefined;
   private lastNamespace: string | undefined;
   private readonly partialMinRatio: number;
@@ -138,6 +147,7 @@ export class SmartCache {
     this.ttlSeconds = options.ttlSeconds;
     this.embedding = options.embedding ?? new LexicalEmbedding();
     this.threshold = options.semanticThreshold ?? 0.85;
+    this.semanticEnabled = options.semanticEnabled !== false;
     this.namespace = options.namespace;
     this.partialMinRatio = resolveRatio(options.partialMinRatio);
     this.partialMinChars = options.partialMinChars ?? 40;
@@ -219,10 +229,12 @@ export class SmartCache {
     }
 
     // 3. Semantic
-    const semantic = await this.semanticLookup(normalized, model, namespace);
-    if (semantic) {
-      this.semanticHits += 1;
-      return { entry: semantic.entry, kind: 'semantic' };
+    if (this.semanticEnabled) {
+      const semantic = await this.semanticLookup(normalized, model, namespace);
+      if (semantic) {
+        this.semanticHits += 1;
+        return { entry: semantic.entry, kind: 'semantic' };
+      }
     }
 
     this.misses += 1;
@@ -262,7 +274,7 @@ export class SmartCache {
       createdAt: now,
       expiresAt: now + this.ttlSeconds * 1000,
       usage,
-      embedding: await this.embedding.embed(normalized),
+      embedding: this.semanticEnabled ? await this.embedding.embed(normalized) : undefined,
       mock,
       partial,
     };

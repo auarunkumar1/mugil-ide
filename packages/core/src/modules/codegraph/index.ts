@@ -334,8 +334,20 @@ export function collectSourceFiles(root: string, options: BuildCodeGraphOptions 
  * reloaded (`currentRevision`).
  */
 let graphCache: { key: string; graph: CodeGraph } | null = null;
+let graphRevision = 0;
+
+/**
+ * Monotonic revision incremented whenever the code-graph cache is invalidated
+ * (workspace writes/edits/moves/deletes). Session-pinned consumers such as the
+ * repo map refresh only when this changes, instead of scanning the workspace
+ * on every turn.
+ */
+export function getCodeGraphRevision(): number {
+  return graphRevision;
+}
 
 export function invalidateCodeGraphCache(): void {
+  graphRevision += 1;
   graphCache = null;
 }
 

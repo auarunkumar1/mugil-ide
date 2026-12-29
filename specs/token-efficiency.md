@@ -1,29 +1,31 @@
-# Token-efficiency specification (v0.11.0)
+# Token-efficiency specification (v0.11.1)
 
 This document is the contract shared by the test-suite, the benchmark and any
 future client. Implementation lives in `packages/core/src/modules/`.
 
 ## 1. Cache-aware prompt layers (`modules/prompt-layout`)
 
-Rendered order, change frequency first:
+Rendered order, change frequency first. The agent runtime emits three cacheable
+system blocks:
 
-| Layer | Content | Cacheable |
+| System block | Content | Cacheable |
 | --- | --- | --- |
 | L0 `mode-instruction` | Act/Plan/Critic/Coder instruction | yes |
-| L0 `runtime-identity` (kept last in L1 ordering) | model/provider/developer/role identity facts | yes |
-| L1 `workspace-context` | `AGENTS.md`/`CLAUDE.md` conventions (`buildStableEnvironmentContext`) | yes |
-| L1 `repo-map` | compact ranked repository outline (`buildRepoMap`) | yes |
-| L1 `skills-index` | skill names/descriptions (`skillsContextBlock`) | yes |
+| L1 `workspace-stable` | `AGENTS.md`/`CLAUDE.md` conventions (`buildStableEnvironmentContext`), session-pinned repo map (`buildRepoMap` via `RepoMapSession`), skills index (`skillsContextBlock`) | yes |
+| L0 `runtime-identity` (kept last) | model/provider/developer/role identity facts | yes |
 | L3 history | kept turns + compaction checkpoints | provider decides |
-| L4 volatile tail | env snapshot (date/platform/listing/todo names), prompt-triggered skill bodies | **never** — appended to the final user message inside `<runtime_context …>` |
+| L4 volatile tail | env snapshot (date/platform/listing/todo names), prompt-triggered skill bodies, repo-map refresh notes | **never** — appended to the final user message inside `<runtime_context …>` |
 
 Rules:
 
 - Each layer becomes its own `system` message with `cacheBreakpoint: true|false`.
 - Anthropic (`messages` protocol): a `cache_control: {type:'ephemeral'}` marker is
-  placed on each `cacheBreakpoint: true` system block, capped at the latest 3
-  system blocks plus the last tool definition (4 total). Legacy single-system
-  callers without flags keep the old behaviour (last system block is cached).
+  placed on each `cacheBreakpoint: true` system block, capped defensively at the
+  latest 3 system blocks plus the last tool definition (4 total). With the three
+  runtime blocks every layer keeps its marker. Legacy single-system callers
+  without flags keep the old behaviour (last system block is cached). Adding a
+  history-tail breakpoint later requires dropping one system marker to stay
+  within the 4-breakpoint budget.
 - Chat Completions and Responses protocols send `prompt_cache_key` derived from
   the stable prefix hash (`mugil-<hash>`), stable across turns for the same
   workspace/model/layers.
@@ -100,6 +102,13 @@ disables the LLM call only. Summariser budget is clamped to `max(300, min(1200, 
   `Repo map — N files, M symbols …`, gives up to 6 first-source-line signatures
   with `:line`, and ends with a truncation note when files are omitted. Returns
   `{text, sha, files, listedFiles, symbols, truncated}`. Env: `MUGIL_IDE_REPO_MAP=0`.
+- Session pinning (`RepoMapSession`): the map is built once per session/workspace
+  and kept byte-identical in `workspace-stable`; no filesystem scan runs on
+  later turns. When the code-graph revision changes (agent write/edit/patch),
+  the map is rebuilt only far enough to produce a compact update note (added /
+  changed / removed paths, file/symbol counts, sha256) that rides in Layer 4
+  `<runtime_context>`. Workspace switch, `/reset`, and explicit `/reindex` clear
+  or repin the layer; edits never rewrite it mid-session.
 
 ## 5. Response cache (`modules/smart-cache`)
 
@@ -108,7 +117,9 @@ disables the LLM call only. Summariser budget is clamped to `max(300, min(1200, 
   backend once; only the winning candidate is verified against the backend.
   Stale entries are dropped from the index.
 - Pipeline stores responses only for turns without tools/images and not
-  truncated; semantic layer is opt-in via `MUGIL_IDE_SEMANTIC_CACHE=1`.
+  truncated. The semantic layer is opt-in via `MUGIL_IDE_SEMANTIC_CACHE=1`
+  (default off): when disabled, semantic lookup is skipped and no embeddings are
+  computed or stored; exact and partial hits are unaffected.
 - `POST /api/cache/clear {scope: 'response'|'index'|'all'}` clears engine
   `SmartCache` (`response`), the outline index file (`index`), and the token
   memo (`all`).
@@ -127,13 +138,16 @@ LRU keyed by exact text; 4096 entries, strings >200,000 chars bypass caching.
   `skill`) run as contiguous batches of at most 6; mutating/approval-gated
   tools and any step-debugged call run serially. Outcomes always append in the
   model's original call order.
-- `agent_data` coalescing is opt-in per client: the browser UI sends
+- `agent_data` coalescing is opt-in per WebSocket client: the browser UI sends
   `{type:'stream_coalesce', enabled:true}` on connect. Plain assistant chunks
-  are then batched for 40 ms / 8 KB. Chunks that look like control frames (`⚡`,
-  `✓`, `✗`, `👤`, `> `, `Turn #`, ` thinking`, ` response`, `[Auto`,
-  `[Context checkpoint`) flush the batch and go out immediately; every other
-  broadcast flushes pending text first. Clients that never send the opt-in keep
-  one `agent_data` frame per write. Kill switch: `MUGIL_IDE_WS_COALESCE=0`.
+  are then batched for that client for 40 ms / 8 KB, with its own timer and
+  buffer; other clients are unaffected. Chunks that look like control frames
+  (`⚡`, `✓`, `✗`, `👤`, `> `, `Turn #`, ` thinking`, ` response`, `[Auto`,
+  `[Context checkpoint`) flush every client's buffer and go out immediately;
+  every other broadcast flushes pending text first. Clients that never send the
+  opt-in — or opt out with `enabled:false` — keep one `agent_data` frame per
+  write. Closing a socket clears its timer and buffer. Kill switch:
+  `MUGIL_IDE_WS_COALESCE=0`.
 - `browser_frame` messages go to every connected client except those that sent
   `{type:'browser_subscribe', visible:false}`. The browser UI mutes frames while
   the Browser pane is hidden and un-mutes (replaying the latest frame) when it

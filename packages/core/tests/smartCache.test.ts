@@ -68,6 +68,40 @@ describe('SmartCache', () => {
     expect(entry?.response).toBe('Use .sort()');
   });
 
+  it('semantic layer can be disabled without calling the embedding provider', async () => {
+    const base = new LexicalEmbedding();
+    const embed = jest.fn((text: string) => base.embed(text));
+    const cache = new SmartCache({
+      backend: new MemoryBackend(),
+      ttlSeconds: 3600,
+      embedding: { name: 'counting', embed },
+      semanticThreshold: 0.3,
+      semanticEnabled: false,
+    });
+    expect(cache.semanticEnabled).toBe(false);
+    await cache.store(
+      'How do I sort an array of numbers quickly and reliably?',
+      'Use .sort()',
+      'm',
+    );
+    expect(embed).not.toHaveBeenCalled();
+
+    // Exact hits and prefix/partial hits still work...
+    const exact = await cache.lookup('How do I sort an array of numbers quickly and reliably?');
+    expect(exact.kind).toBe('exact');
+    const partial = await cache.lookup(
+      'How do I sort an array of numbers quickly and reliably? Explain.',
+    );
+    expect(partial.kind).toBe('partial');
+
+    // ...but a reworded prompt gets no semantic hit and no embedding call.
+    const reworded = await cache.lookup('What is the best way to sort a list of numbers?');
+    expect(reworded.entry).toBeUndefined();
+    expect(reworded.kind).toBeUndefined();
+    expect(embed).not.toHaveBeenCalled();
+    expect(cache.getMetrics().semanticHits).toBe(0);
+  });
+
   it('semantic and partial lookups use in-memory indexes, not a backend read per key', async () => {
     const backend = new MemoryBackend();
     const cache = new SmartCache({
