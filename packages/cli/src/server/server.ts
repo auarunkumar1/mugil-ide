@@ -3416,8 +3416,11 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           ws.close();
         },
         onTurnComplete: (turn) => {
-          broadcastPayload(JSON.stringify({ type: 'turn_complete', turn }));
+          // Send the final status snapshot BEFORE turn_complete so any client
+          // that reads the latest stats when turn_complete arrives always sees
+          // the completed turn's usage/cost (frame order is deterministic).
           sendStatusNow();
+          broadcastPayload(JSON.stringify({ type: 'turn_complete', turn }));
         },
         onModelChange: (m, prov) => {
           updateActiveModel(m, prov);
