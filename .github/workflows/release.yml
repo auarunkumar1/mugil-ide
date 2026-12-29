@@ -45,17 +45,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p releases
+          BIN="mugil-ide-${GITHUB_REF_NAME}"
           build() { # build <target> <outfile>
             echo "▸ $1 → $2"
             bun build packages/cli/src/index.ts --compile --target="$1" --outfile="$2"
           }
-          build bun-windows-x64 releases/mugil-ide-windows-x64.exe
-          build bun-linux-x64   releases/mugil-ide-linux-x64
-          build bun-linux-arm64 releases/mugil-ide-linux-arm64
-          build bun-darwin-arm64 releases/mugil-ide-darwin-arm64
-          build bun-darwin-x64  releases/mugil-ide-darwin-x64
-          chmod +x releases/mugil-ide-linux-x64 releases/mugil-ide-linux-arm64 \
-                   releases/mugil-ide-darwin-arm64 releases/mugil-ide-darwin-x64
+          build bun-windows-x64 "releases/${BIN}-windows-x64.exe"
+          build bun-linux-x64   "releases/${BIN}-linux-x64"
+          build bun-linux-arm64 "releases/${BIN}-linux-arm64"
+          build bun-darwin-arm64 "releases/${BIN}-darwin-arm64"
+          build bun-darwin-x64  "releases/${BIN}-darwin-x64"
+          chmod +x "releases/${BIN}-linux-x64" "releases/${BIN}-linux-arm64" \
+                   "releases/${BIN}-darwin-arm64" "releases/${BIN}-darwin-x64"
 
       - name: Verify Binaries (arch, non-empty, runnable on this runner)
         timeout-minutes: 5
@@ -74,15 +75,25 @@ jobs:
             file "$f" | grep -qi "$want" || { echo "✗ $f is not $want: $(file "$f")"; exit 1; }
             echo "✓ $(basename "$f") ($(numfmt --to=iec "$size")) — $want"
           }
-          check releases/mugil-ide-windows-x64.exe 'PE32+'
-          check releases/mugil-ide-linux-x64      'x86-64'
-          check releases/mugil-ide-linux-arm64    'aarch64'
-          check releases/mugil-ide-darwin-arm64   'arm64'
-          check releases/mugil-ide-darwin-x64     'x86_64'
+          BIN="mugil-ide-${GITHUB_REF_NAME}"
+          check "releases/${BIN}-windows-x64.exe" 'PE32+'
+          check "releases/${BIN}-linux-x64"      'x86-64'
+          check "releases/${BIN}-linux-arm64"    'aarch64'
+          check "releases/${BIN}-darwin-arm64"   'arm64'
+          check "releases/${BIN}-darwin-x64"     'x86_64'
+          # Every compiled artifact filename must carry the release tag.
+          for f in "releases/${BIN}-windows-x64.exe" "releases/${BIN}-linux-x64" \
+                   "releases/${BIN}-linux-arm64" "releases/${BIN}-darwin-arm64" \
+                   "releases/${BIN}-darwin-x64"; do
+            case "$(basename "$f")" in
+              *"${GITHUB_REF_NAME}"*) ;;
+              *) echo "✗ artifact name is not versioned: $f"; exit 1 ;;
+            esac
+          done
           # Only the native build can actually execute here; prove it starts and
           # reports the tag's version.
           want="${GITHUB_REF_NAME#v}"
-          got=$(./releases/mugil-ide-linux-x64 --version)
+          got=$(./releases/${BIN}-linux-x64 --version)
           echo "▸ linux-x64 --version → $got (expected $want)"
           test "$got" = "$want" || { echo "✗ version mismatch: binary says $got, tag says $want"; exit 1; }
 
@@ -90,12 +101,14 @@ jobs:
         timeout-minutes: 5
         run: |
           set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          BIN="mugil-ide-${TAG}"
           cp LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md releases/
           cd releases
-          tar -czvf mugil-ide-linux-x64.tar.gz mugil-ide-linux-x64 LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md
-          tar -czvf mugil-ide-linux-arm64.tar.gz mugil-ide-linux-arm64 LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md
-          tar -czvf mugil-ide-darwin-arm64.tar.gz mugil-ide-darwin-arm64 LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md
-          tar -czvf mugil-ide-darwin-x64.tar.gz mugil-ide-darwin-x64 LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md
+          tar -czvf "mugil-ide-${TAG}-linux-x64.tar.gz" "${BIN}-linux-x64" LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md
+          tar -czvf "mugil-ide-${TAG}-linux-arm64.tar.gz" "${BIN}-linux-arm64" LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md
+          tar -czvf "mugil-ide-${TAG}-darwin-arm64.tar.gz" "${BIN}-darwin-arm64" LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md
+          tar -czvf "mugil-ide-${TAG}-darwin-x64.tar.gz" "${BIN}-darwin-x64" LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md
           cd ..
 
       - name: Install nFPM
@@ -109,7 +122,9 @@ jobs:
         timeout-minutes: 5
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          BIN="mugil-ide-${TAG}"
           export VERSION
           cat <<EOF > nfpm.yaml
           name: "mugil-ide"
@@ -123,7 +138,7 @@ jobs:
           homepage: "https://github.com/${{ github.repository }}"
           license: "MIT"
           contents:
-            - src: ./releases/mugil-ide-linux-x64
+            - src: ./releases/${BIN}-linux-x64
               dst: /usr/local/bin/mugil-ide
               file_info:
                 mode: 0755
@@ -140,16 +155,17 @@ jobs:
               file_info:
                 mode: 0644
           EOF
-          nfpm package --packager deb --target releases/mugil-ide-linux-amd64.deb
+          nfpm package --packager deb --target "releases/mugil-ide-${TAG}-linux-amd64.deb"
 
       - name: Generate checksums
         timeout-minutes: 2
         run: |
           set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
           cd releases
-          sha256sum mugil-ide-windows-x64.exe mugil-ide-linux-x64.tar.gz \
-            mugil-ide-linux-arm64.tar.gz mugil-ide-linux-amd64.deb \
-            mugil-ide-darwin-arm64.tar.gz mugil-ide-darwin-x64.tar.gz \
+          sha256sum "mugil-ide-${TAG}-windows-x64.exe" "mugil-ide-${TAG}-linux-x64.tar.gz" \
+            "mugil-ide-${TAG}-linux-arm64.tar.gz" "mugil-ide-${TAG}-linux-amd64.deb" \
+            "mugil-ide-${TAG}-darwin-arm64.tar.gz" "mugil-ide-${TAG}-darwin-x64.tar.gz" \
             > SHA256SUMS.txt
           cat SHA256SUMS.txt
           cd ..
@@ -174,12 +190,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            releases/mugil-ide-windows-x64.exe
-            releases/mugil-ide-linux-x64.tar.gz
-            releases/mugil-ide-linux-arm64.tar.gz
-            releases/mugil-ide-linux-amd64.deb
-            releases/mugil-ide-darwin-arm64.tar.gz
-            releases/mugil-ide-darwin-x64.tar.gz
+            releases/mugil-ide-${{ github.ref_name }}-windows-x64.exe
+            releases/mugil-ide-${{ github.ref_name }}-linux-x64.tar.gz
+            releases/mugil-ide-${{ github.ref_name }}-linux-arm64.tar.gz
+            releases/mugil-ide-${{ github.ref_name }}-linux-amd64.deb
+            releases/mugil-ide-${{ github.ref_name }}-darwin-arm64.tar.gz
+            releases/mugil-ide-${{ github.ref_name }}-darwin-x64.tar.gz
             releases/SHA256SUMS.txt
             releases/LICENSE
             releases/ATTRIBUTIONS.md

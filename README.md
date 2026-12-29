@@ -6,7 +6,7 @@
 
 [![GitHub Release](https://img.shields.io/github/v/release/auarunkumar1/mugil-ide?label=release&color=1f6feb&style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
 [![CI](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml/badge.svg)](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml)
-[![Tests: 922 Passing](https://img.shields.io/badge/tests-922%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
+[![Tests: 932 Passing](https://img.shields.io/badge/tests-932%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
 [![Coder + Critic Orchestrator](https://img.shields.io/badge/new-Coder%20%2B%20Critic%20orchestrator-2dd4bf.svg?style=flat-square)](#coder--critic-orchestrator)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platforms: Windows · macOS · Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
@@ -50,6 +50,7 @@ Mugil is built for **cloud-model capability without cloud-only assumptions**. Ru
 - [Compatibility](#compatibility)
 - [Configuration](#configuration)
 - [CLI and MCP](#cli-and-mcp)
+- [What is new in v0.11.1](#what-is-new-in-v0111)
 - [What is new in v0.11.0](#what-is-new-in-v0110)
 - [FAQ](#faq)
 - [Contributing](#contributing)
@@ -125,19 +126,19 @@ The UI is served by a local Node server with vendored assets. It works on deskto
 Download the latest executable for your OS from **[GitHub Releases](https://github.com/auarunkumar1/mugil-ide/releases)**.
 
 ```bash
-# Linux (x64)
-chmod +x mugil-ide-linux-x64
-./mugil-ide-linux-x64
+# Linux (x64) — release artifact names include the version tag (v0.11.1 here)
+tar -xzf mugil-ide-v0.11.1-linux-x64.tar.gz
+./mugil-ide-v0.11.1-linux-x64 --version   # prints 0.11.1
 
 # macOS (Apple Silicon)
-chmod +x mugil-ide-darwin-arm64
-./mugil-ide-darwin-arm64
+tar -xzf mugil-ide-v0.11.1-darwin-arm64.tar.gz
+./mugil-ide-v0.11.1-darwin-arm64 --version
 
 # Windows (PowerShell)
-.\mugil-ide-windows-x64.exe
+.\mugil-ide-v0.11.1-windows-x64.exe --version
 ```
 
-Available artifacts are portable Bun-compiled executables for Windows x64, Linux x64, Linux arm64, macOS arm64, and macOS x64, plus a Debian package and `SHA256SUMS.txt`. No Node.js runtime is required for these binaries. On Windows, Stream Session can request an app-scoped Windows Firewall rule after UAC approval (TCP for the portable exe, Private profile and LocalSubnet only); Linux and macOS packages include CLI guidance for the equivalent host firewall allowance.
+Available artifacts are portable Bun-compiled executables for Windows x64, Linux x64, Linux arm64, macOS arm64, and macOS x64, plus a Debian package and `SHA256SUMS.txt`. Artifact file names include the release version tag (`mugil-ide-v<version>-<platform>`); `--version` prints the numeric version without the leading `v`. No Node.js runtime is required for these binaries. On Windows, Stream Session can request an app-scoped Windows Firewall rule after UAC approval (TCP for the portable exe, Private profile and LocalSubnet only); Linux and macOS packages include CLI guidance for the equivalent host firewall allowance.
 
 ### Option 2 — Run from source
 
@@ -330,14 +331,16 @@ The result is not “free tokens.” It is **less waste per turn**, with a visib
 
 ### Operating systems and binaries
 
-| Platform | Artifact |
+Artifact names include the release tag (`<tag>` is e.g. `v0.11.1`); archives contain a binary with the same versioned name.
+
+| Platform | Artifact (v0.11.1) |
 | --- | --- |
-| Windows x64 | `mugil-ide-windows-x64.exe` |
-| Linux x64 | `mugil-ide-linux-x64.tar.gz` |
-| Linux arm64 | `mugil-ide-linux-arm64.tar.gz` |
-| Debian/Ubuntu x64 | `mugil-ide-linux-amd64.deb` |
-| macOS Apple Silicon | `mugil-ide-darwin-arm64.tar.gz` |
-| macOS Intel | `mugil-ide-darwin-x64.tar.gz` |
+| Windows x64 | `mugil-ide-v0.11.1-windows-x64.exe` |
+| Linux x64 | `mugil-ide-v0.11.1-linux-x64.tar.gz` (contains `mugil-ide-v0.11.1-linux-x64`) |
+| Linux arm64 | `mugil-ide-v0.11.1-linux-arm64.tar.gz` (contains `mugil-ide-v0.11.1-linux-arm64`) |
+| Debian/Ubuntu x64 | `mugil-ide-v0.11.1-linux-amd64.deb` (installs `/usr/local/bin/mugil-ide`) |
+| macOS Apple Silicon | `mugil-ide-v0.11.1-darwin-arm64.tar.gz` (contains `mugil-ide-v0.11.1-darwin-arm64`) |
+| macOS Intel | `mugil-ide-v0.11.1-darwin-x64.tar.gz` (contains `mugil-ide-v0.11.1-darwin-x64`) |
 
 ### Development and CI
 
@@ -382,15 +385,16 @@ Settings can be changed in the Web UI or in `~/.config/mugil-ide/.env`.
 | `MUGIL_IDE_LOCAL_ENDPOINTS` | `loopback` | `loopback` or `private-lan` |
 | `MUGIL_IDE_SKILLS_DIR` | `~/.config/mugil-ide/skills` | Global skills directory |
 | `MUGIL_IDE_IMAGE_MODEL` | `bfl/flux-2-klein-4b` | Default image model for Vercel AI Gateway |
-| `MUGIL_IDE_CACHE_LAYOUT` | `1` | Cache-aware prompt layers: stable system layers carry provider cache breakpoints; volatile env/triggered skills ride in the final user message (`0` disables) |
+| `MUGIL_IDE_CACHE_LAYOUT` | `1` | Cache-aware prompt layers: three stable system layers (mode, workspace-stable bundle, runtime identity) carry provider cache breakpoints; volatile env/triggered skills/repo-map refresh notes ride in the final user message (`0` disables) |
+| `MUGIL_IDE_SEMANTIC_CACHE` | `0` | `1` enables embedding-similarity (semantic) response-cache hits for non-tool, non-image Q&A turns; off by default so no embeddings are computed or queried |
 | `MUGIL_IDE_COMPACTION_V2` | `1` | Anchored checkpoint compaction for the tool loop (`0` restores the legacy step digest) |
 | `MUGIL_IDE_COMPACTION_MODEL` | auto | Summariser model for compaction v2 checkpoints; `off`/`none` keeps the deterministic checkpoint only |
 | `MUGIL_IDE_COMPACTION_SUMMARIZER` | `1` | `0` disables the summariser LLM call while keeping compaction v2 |
-| `MUGIL_IDE_REPO_MAP` | `1` | Inject the compact ranked repo map into the cached prompt prefix (`0` disables) |
+| `MUGIL_IDE_REPO_MAP` | `1` | Inject the compact ranked repo map into the cached prompt prefix, pinned per session/workspace; edits send a compact runtime-context refresh note and `/reindex` repins (`0` disables) |
 | `MUGIL_IDE_READ_LEDGER` | `1` | Per-session read ledger: repeated reads of unchanged ranges return short stubs (`0` disables) |
 | `MUGIL_IDE_OUTLINE_INDEX` | `1` | Persistent content-hash outline index under the cache directory (`0` disables) |
 | `MUGIL_IDE_PARALLEL_TOOLS` | `1` | Run contiguous read-only tool calls concurrently (batch ≤ 6); mutating/approval tools stay serial (`0` disables) |
-| `MUGIL_IDE_WS_COALESCE` | `1` | Batch plain `agent_data` chunks into ~40 ms / 8 KB WebSocket frames (`0` sends every chunk immediately) |
+| `MUGIL_IDE_WS_COALESCE` | `1` | Per-client batch of plain `agent_data` chunks into ~40 ms / 8 KB WebSocket frames for clients that opt in with `stream_coalesce`; legacy clients keep one frame per write (`0` sends every chunk immediately) |
 | `MUGIL_IDE_CACHE_DIR` | `~/.cache/mugil-ide` | Cache directory (outline index, file cache backend) |
 
 See the Web UI setup dialog and [CONTRIBUTING.md](CONTRIBUTING.md) for the complete development configuration.
@@ -426,6 +430,21 @@ mugil-ide-mcp
 ```
 
 ---
+
+## What is new in v0.11.1
+
+**v0.11.1 is a cache and streaming correctness release.** Standalone binaries built from this tag report `0.11.1`, and release artifact file names now include the version tag (for example `mugil-ide-v0.11.1-linux-x64.tar.gz`).
+
+### Fixes
+
+- **Semantic response cache is truly opt-in:** `MUGIL_IDE_SEMANTIC_CACHE=1` enables embedding-similarity hits; with the default (`0`) the semantic layer is skipped and no embeddings are computed or queried. Exact and partial prefix hits are unchanged.
+- **Session-pinned repo map:** the repo map is built once per session/workspace and kept byte-identical in the cached prompt prefix — no per-turn filesystem scan and no prefix invalidation after edits. When the code graph changes, a compact refresh note travels in the volatile runtime context; `/reindex` repins the layer on demand.
+- **Anthropic four-breakpoint budget:** the runtime system prompt is emitted as three cacheable layers (mode instruction, workspace-stable bundle of conventions/repo map/skills index, runtime identity last), so all three plus the last tool definition carry `cache_control` without dropping a marker.
+- **Per-client stream coalescing:** `stream_coalesce` is applied per WebSocket — opted-in clients receive coalesced `agent_data` frames while legacy clients keep one frame per write; control chunks flush buffered text first and order is preserved. The v0.11.0 follow-up that sends the final `status` before `turn_complete` is included in this release.
+
+**Quality gate:** 932 tests pass (core 769, CLI 144, docs 10, MCP 9), alongside `build`, `typecheck`, `lint`, the secret guard, `notices:check`, `bench:tokens`, and the composer/Modern View browser smokes.
+
+See [CHANGELOG.md](CHANGELOG.md) and the [v0.11.1 release](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.1) for details.
 
 ## What is new in v0.11.0
 

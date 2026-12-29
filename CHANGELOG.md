@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Semantic cache opt-in:** `MUGIL_IDE_SEMANTIC_CACHE=1` now actually gates the semantic response-cache layer in `createEngine` (off by default; when off, semantic lookup is skipped and no embeddings are computed/stored). Documented in README; exact and prefix/partial hits are unchanged.
+- **Repo map pinned per session:** the repo map is built once per session/workspace and reused byte-identically in the cached prompt prefix instead of running a filesystem scan every turn and invalidating the prefix after edits. Code-graph revisions trigger a compact update note in the volatile `<runtime_context>` Layer 4; `/reindex` (and workspace switch/reset) repins the layer.
+- **Per-client `stream_coalesce`:** coalescing buffers/timers are now per WebSocket. Opted-in clients receive ~40 ms / 8 KB coalesced `agent_data` frames while legacy clients keep one frame per write; control chunks flush all buffers first and preserve ordering. Kill switch `MUGIL_IDE_WS_COALESCE=0` still forces immediate frames.
+- **Anthropic cache-breakpoint budget:** the runtime emits three cacheable system layers (`mode-instruction`, `workspace-stable` bundling conventions/repo map/skills index, `runtime-identity` last) so all three plus the last tool definition fit Anthropic's 4-breakpoint limit; no layer loses its marker after a workspace-stable change.
+- **Deterministic turn completion:** the final `status` frame is sent before `turn_complete` (carried over from the v0.11.0 tag follow-up).
+
+### Changed
+
+- **Versioned release artifacts:** compiled binaries, archives, and the Debian package now include the release tag in their file names (`mugil-ide-v<version>-<platform>-<arch>`); installed Debian command remains `/usr/local/bin/mugil-ide` and `SHA256SUMS.txt` lists the versioned files.
+
 ## [0.11.0] - 2026-12-29
 
 ### Added
