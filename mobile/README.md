@@ -68,7 +68,7 @@ npm --prefix mobile run build:debug
 # or: npm run android:apk
 
 # 4. Install on a connected device (USB debugging enabled)
-adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r mobile/android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 adb shell monkey -p dev.mugil.app -c android.intent.category.LAUNCHER 1
 ```
 
@@ -119,7 +119,7 @@ npm run smoke:mobile
 
 ### Known limitations
 
-- Debug APK includes three ABIs and is large (~360 MB). Release AAB/APK splits are not configured yet.
+- Release APK splits (`arm64-v8a`: ~52.5 MB, `armeabi-v7a`: ~51.3 MB) use `useLegacyPackaging = true` for smaller direct downloads from GitHub Releases; Play Store `.aab` packaging is not configured yet.
 - No foreground service yet: very long turns with the screen off may be affected by Android background limits (the Node thread stays warm while the process lives).
 - No Git sync yet (planned).
 - Step debugger, shell, browser automation, MCP stdio and on-device llama.cpp are desktop-only and hidden on mobile.
