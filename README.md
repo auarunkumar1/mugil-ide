@@ -9,8 +9,8 @@
 [![Tests: 932 Passing](https://img.shields.io/badge/tests-932%20passing-3fb950.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide)
 [![Coder + Critic Orchestrator](https://img.shields.io/badge/new-Coder%20%2B%20Critic%20orchestrator-2dd4bf.svg?style=flat-square)](#coder--critic-orchestrator)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
-[![Platforms: Windows · macOS · Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
-[![Node: 20 | 22](https://img.shields.io/badge/node-20%20%7C%2022-339933.svg?style=flat-square)](https://nodejs.org/)
+[![Platforms: Windows · macOS · Linux · Android](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-brightgreen.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases)
+[![Node: 20 | 22 | 24](https://img.shields.io/badge/node-20%20%7C%2022%20%7C%2024-339933.svg?style=flat-square)](https://nodejs.org/)
 [![Local AI](https://img.shields.io/badge/local%20AI-llama.cpp%20%7C%20Ollama%20%7C%20LM%20Studio-8957e5.svg?style=flat-square)](#local-ai-and-hybrid-routing)
 [![MCP](https://img.shields.io/badge/MCP-client%20%26%20server-blueviolet.svg?style=flat-square)](#model-context-protocol-mcp)
 [![Telemetry: none](https://img.shields.io/badge/telemetry-none-2ea043.svg?style=flat-square)](#security-and-privacy)
@@ -18,21 +18,40 @@
 <br />
 <br />
 
-<img src="docs/assets/mugil-ide-hero-ui.png" alt="Mugil IDE v0.11.0: one shared transcript with role-coloured User, Coder and Critic blocks, a rebuilt mobile prompt composer, and a Token Efficiency panel with compaction checkpoints and cache controls" width="100%" />
+<img src="docs/assets/mugil-ide-hero-ui.png" alt="Mugil IDE for Desktop and Android: unified Concept B logo, Mugil Teal theme, single chronological Coder + Critic transcript, high-contrast controls, and local-first token efficiency" width="100%" />
 
 <br />
 
-<img src="docs/assets/mugil-ide-hero-features.png" alt="Mugil IDE v0.11.0 key features: Coder + Critic orchestrator, cache-aware prompt layering, anchored compaction v2, read ledger and repo map, parallel tool calls, four CRT colourways, and private portable binaries for Windows, Linux and macOS" width="100%" />
+<img src="docs/assets/mugil-ide-hero-features.png" alt="Mugil IDE key features: standalone Mugil for Android (~52 MB split APK with embedded Node 24), Coder + Critic orchestrator, cache-aware prompt layering, anchored compaction v2, read ledger and repo map, any OpenAI-compatible provider, and portable binaries for Windows, Linux, macOS and Android" width="100%" />
+
+<br />
+
+### Mugil for Android — Standalone App (~52 MB Split APK)
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="docs/assets/android-launch.png" alt="Mugil for Android launch screen" width="210" /><br /><sub><b>Launch screen</b> — Concept B mark</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/android-chat.png" alt="Mugil for Android chat and tool card" width="210" /><br /><sub><b>Chat &amp; tools</b> — streaming &amp; code copy</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/android-files.png" alt="Mugil for Android Files pane" width="210" /><br /><sub><b>Files pane</b> — browse, edit &amp; import</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="33%"><img src="docs/assets/android-changes.png" alt="Mugil for Android Changes diff pane" width="210" /><br /><sub><b>Changes pane</b> — diffs, revert &amp; undo</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/android-tokens.png" alt="Mugil for Android Token usage sheet" width="210" /><br /><sub><b>Token ring</b> — cache hits &amp; savings</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/android-providers.png" alt="Mugil for Android API keys and Custom provider" width="210" /><br /><sub><b>Providers</b> — Custom Base URL first</sub></td>
+  </tr>
+</table>
+
+<sub><a href="docs/android-release-v0.11.2.md">Read the Mugil for Android v0.11.2 write-up →</a> &nbsp;·&nbsp; <a href="https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.2">Download APK (arm64-v8a, 52.5 MB) →</a></sub>
 
 </div>
 
 **Mugil IDE** is an open-source AI coding agent, local-first browser IDE, and complete agent harness. It reads, edits, tests, and debugs real repositories through a tool-driven loop — while a token-efficiency pipeline trims prompts, compresses noisy tool output, caches repeated work, and keeps an honest per-turn ledger of what you spend.
 
-**New in v0.11.0 — a cheaper, faster agent loop:** cache-aware prompt layering, anchored compaction v2, a read ledger that stops repeated code reads, a persistent repo map and outline index, parallel read-only tool calls, memoised token counting, a rebuilt mobile prompt composer and a Token Efficiency panel. **Coder + Critic** (from v0.9.0) remains included: pick two models and get a second opinion without a second UI, with the Critic planning and reviewing read-only while the Coder implements and tests in one theme-coloured transcript with bounded review cycles.
+**New in v0.11.2 — Mugil for Android, unified brand & Mugil Teal UI:** standalone Capacitor 9 Android app with an embedded Node 24 runtime (`mugil-ide-v0.11.2-android-arm64-v8a.apk`, **52.51 MB**, down from 381.9 MB), unified Concept B logo across desktop (`mugil.ico` + `/favicon.ico`), Linux `.deb`, web/PWA, and Android adaptive/monochrome icons, **Mugil Teal** as the default desktop theme matching Android, improved Send button contrast, and Custom OpenAI-compatible Base URL support on both platforms. **v0.11.x** also brings cache-aware prompt layering, anchored compaction v2, a read ledger that stops repeated code reads, a persistent repo map and outline index, parallel read-only tool calls, memoised token counting, a rebuilt mobile prompt composer, and a Token Efficiency panel. **Coder + Critic** (from v0.9.0) remains included.
 
 Mugil is built for **cloud-model capability without cloud-only assumptions**. Run fully offline with built-in `llama.cpp`, connect Ollama or LM Studio, or route to OpenCode Go/Zen, OpenRouter, OpenAI, Anthropic, Vercel AI Gateway, Cloudflare, or Together — only providers with configured keys appear in model lists. The same browser IDE, tools, permissions, diffs, MCP client/server, and fail-closed secret protection apply in every mode. Portable Windows, Linux, and macOS binaries are compiled with Bun and published with checksums.
 
-> **New in this release:** cache-aware prompt layering · anchored compaction v2 · read ledger & repo map · token memo & parallel read-only tools · rebuilt mobile composer · Token Efficiency panel · static cache assets (no install prompt) · [full changelog](CHANGELOG.md)
+> **New in v0.11.2:** standalone Android APKs (~52 MB) · unified Concept B logo (`mugil.ico` + Android adaptive icons + dark splash) · **Mugil Teal** default desktop theme &amp; teal accents · Custom OpenAI-compatible Base URL · [Android write-up](docs/android-release-v0.11.2.md) · [full changelog](CHANGELOG.md)
 
 ---
 
@@ -79,8 +98,8 @@ In short: **a practical AI coding agent for people who care about cost, privacy,
 | --- | --- |
 | **License** | MIT |
 | **Workflow** | Single-model chat or **Coder + Critic** in one shared transcript |
-| **Interface** | Browser-based IDE + CLI + standalone portable Bun binaries + MCP |
-| **Platforms** | Windows x64, Linux x64/arm64, macOS arm64/x64 |
+| **Interface** | Browser-based IDE + CLI + standalone portable Bun binaries + Android APK + MCP |
+| **Platforms** | Windows x64, Linux x64/arm64, macOS arm64/x64, Android (`arm64-v8a`, `armeabi-v7a`) |
 | **Guardrails** | Up to five review cycles before pausing; Critic is read-only; only keyed providers listed |
 | **Local models** | Built-in `llama.cpp`; Ollama; LM Studio |
 | **Cloud providers** | OpenCode Go/Zen, OpenRouter, OpenAI, Anthropic, Vercel AI Gateway, Cloudflare Workers AI, Together AI |
@@ -187,14 +206,16 @@ The `mobile/` project packages the same agent core, token pipeline and server wi
 - Multiple projects with a clearly displayed **working directory**. Choose **Limited access** (system file picker, private app storage — no permissions) or **All files access** (optional; projects live directly in `Documents/Mugil` on shared storage).
 - Standalone with your own provider key; Git sync to a PC is planned for a follow-up. Source, releases and issues: <https://github.com/auarunkumar1/mugil-ide>.
 
+Download **`mugil-ide-v0.11.2-android-arm64-v8a.apk`** (**52.51 MB**, or `armeabi-v7a` **51.26 MB** for 32-bit devices) directly from the [`v0.11.2` GitHub Release](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.2), or build locally from source:
+
 ```bash
 npm install && npm install --prefix mobile
 npm run android:sync
 npm --prefix mobile run build:debug
-adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r mobile/android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 ```
 
-See [`mobile/README.md`](mobile/README.md) for architecture, permission details and device test notes.
+See [`docs/android-release-v0.11.2.md`](docs/android-release-v0.11.2.md) for screenshots and release notes, and [`mobile/README.md`](mobile/README.md) for architecture, permission details and device test notes.
 
 ---
 
@@ -506,7 +527,7 @@ See [CHANGELOG.md](CHANGELOG.md) and the [v0.11.1 release](https://github.com/au
 - New real-browser `npm run smoke:composer` covers composer geometry at 320/360/412 px, static-cache assets, the efficiency panel, cache clearing and ETag revalidation; `npm run smoke:modern-view` still passes every Modern View path; `npm run bench:tokens` prints the deterministic token-efficiency baseline (spec in `specs/token-efficiency.md`).
 - `npm run build`, `npm run typecheck`, `npm run lint`, the secret guard and `npm run notices:check` all pass.
 
-See [CHANGELOG.md](CHANGELOG.md) and the [v0.11.0 release](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.0) for the complete list.
+See [CHANGELOG.md](CHANGELOG.md) and the [v0.11.2 release](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.2) for the complete list.
 
 ### Earlier release highlights (v0.9.x)
 
