@@ -1,0 +1,19 @@
+{
+  "appId": "dev.mugil.app",
+  "appName": "Mugil",
+  "webDir": "www",
+  "backgroundColor": "#0a0e14",
+  "server": {
+    "allowNavigation": ["127.0.0.1", "localhost"]
+  },
+  "plugins": {
+    "Nodejs": {
+      "nodeDir": "nodejs",
+      "startMode": "manual"
+    }
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0a0e14"
+  }
+}

@@ -32,9 +32,10 @@ import {
   type ImageAttachment,
 } from '@mugil-ide/core';
 import { getWebUiHtml } from './html.js';
-import { getServiceWorkerJs, getPwaIconBuffer } from './pwa.js';
+import { getServiceWorkerJs, getPwaIconBuffer, getFaviconIcoBuffer } from './pwa.js';
 import { EMBEDDED_VENDOR_ASSETS } from './embeddedVendor.js';
-import { AgentRepl } from '../terminal/agentRepl.js';
+import { AgentRepl, isMobileProfile, type AgentLiveEvent } from '../terminal/agentRepl.js';
+import { MOBILE_UI } from './mobileUi.generated.js';
 import { createPtySession, type PtyInstance } from './ptyManager.js';
 import { createDiffRunner } from './diffRunner.js';
 import { isLocalOrLanHost, getRemoteStreamDetails, type RemoteStreamDetails } from './network.js';
@@ -418,15 +419,6 @@ async function preparePromptAttachments(
   };
 }
 
-function isLoopbackHost(hostname: string): boolean {
-  return (
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1' ||
-    hostname === '::1' ||
-    hostname === '[::1]'
-  );
-}
-
 /**
  * Parses a request URL without trusting the `Host` header. The header is
  * client-controlled and `new URL` throws `ERR_INVALID_URL` on values like
@@ -465,17 +457,40 @@ async function getPackageUpdate(): Promise<{
   return result;
 }
 
+function isLoopbackHost(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '::1' ||
+    hostname === '[::1]'
+  );
+}
+
+/**
+ * Validates a user-supplied provider Base URL.
+ *  - CUSTOM_BASE_URL and local providers (Ollama / LM Studio / llama.cpp) may
+ *    point anywhere: they use their own optional key, so redirecting them
+ *    cannot leak a built-in provider's credential.
+ *  - Built-in cloud providers keep an official-domain + loopback allowlist so a
+ *    prompt injection cannot redirect e.g. OPENAI_API_KEY to an attacker host.
+ *    Arbitrary third-party endpoints belong on the Custom provider.
+ */
 function isValidProviderBaseUrl(baseVar: string, urlStr: string): boolean {
   try {
-    const parsed = new URL(urlStr);
+    const parsed = new URL(String(urlStr || '').trim());
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    if (!parsed.hostname) return false;
+    if (parsed.username || parsed.password) return false;
     const host = parsed.hostname.toLowerCase();
-    if (isLoopbackHost(host)) return true;
-
-    if (baseVar === 'OLLAMA_BASE_URL' || baseVar === 'LMSTUDIO_BASE_URL') {
-      return false;
+    if (
+      baseVar === 'CUSTOM_BASE_URL' ||
+      baseVar === 'OLLAMA_BASE_URL' ||
+      baseVar === 'LMSTUDIO_BASE_URL' ||
+      baseVar === 'LLAMACPP_BASE_URL'
+    ) {
+      return true;
     }
-
+    if (isLoopbackHost(host)) return true;
     const DOMAIN_MAP: Record<string, string[]> = {
       OPENAI_BASE_URL: ['api.openai.com', 'openai.com'],
       ANTHROPIC_BASE_URL: ['api.anthropic.com', 'anthropic.com'],
@@ -485,7 +500,6 @@ function isValidProviderBaseUrl(baseVar: string, urlStr: string): boolean {
       TOGETHER_BASE_URL: ['together.xyz', 'together.ai'],
       OPENCODE_BASE_URL: ['opencode.ai'],
     };
-
     const allowedDomains = DOMAIN_MAP[baseVar];
     if (!allowedDomains) return false;
     return allowedDomains.some((d) => host === d || host.endsWith('.' + d));
@@ -550,6 +564,128 @@ function listWorkspaceFiles(
   return results;
 }
 
+/** Sandbox home for mobile state markers (the Android entry sets it to app data/home). */
+function mobileHomeDir(): string {
+  const configured = process.env.MUGIL_IDE_MOBILE_HOME;
+  return configured ? path.resolve(configured) : os.homedir();
+}
+
+/** Remembers the open project across app launches on Android. */
+function rememberMobileWorkspace(root: string): void {
+  if (!isMobileProfile()) return;
+  try {
+    fs.writeFileSync(path.join(mobileHomeDir(), 'last-workspace.txt'), path.resolve(root), 'utf-8');
+  } catch {
+    // best-effort persistence
+  }
+}
+
+function mobilePrivateProjectsDir(): string {
+  return path.join(mobileHomeDir(), 'projects');
+}
+
+/** Shared-storage base (Documents/Mugil on Android), supplied by the native shell. */
+function mobileSharedProjectsDir(): string {
+  const configured = process.env.MUGIL_IDE_SHARED_PROJECTS_DIR;
+  return configured ? path.resolve(configured) : '';
+}
+
+/** Root directory holding on-device projects in the mobile profile. */
+function mobileProjectsDir(): string {
+  if (process.env.MUGIL_IDE_PROJECTS_DIR) return path.resolve(process.env.MUGIL_IDE_PROJECTS_DIR);
+  return mobilePrivateProjectsDir();
+}
+
+function mobileStorageMode(): 'shared' | 'private' {
+  const shared = mobileSharedProjectsDir();
+  return shared && mobileProjectsDir() === shared ? 'shared' : 'private';
+}
+
+function writeMobileStorageMode(mode: 'shared' | 'private'): void {
+  try {
+    fs.writeFileSync(path.join(mobileHomeDir(), 'storage-mode.txt'), mode, 'utf-8');
+  } catch {
+    // best-effort persistence
+  }
+}
+
+const WORKSPACE_NAME_MAX = 48;
+const MAX_FILE_IMPORT_BYTES = 48 * 1024 * 1024;
+const MAX_FILE_IMPORT_COUNT = 50;
+
+function sanitizeWorkspaceName(raw: string): string {
+  return String(raw || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9._ -]+/g, '-')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^[-.\s]+|[-.\s]+$/g, '')
+    .slice(0, WORKSPACE_NAME_MAX);
+}
+
+/** True when a workspace-relative path addresses internal state instead of user files. */
+function isInternalWorkspacePath(relPath: string): boolean {
+  const first = relPath.replace(/\\/g, '/').split('/')[0]?.toLowerCase();
+  return first === '.mugil' || first === '.git';
+}
+
+function listMobileWorkspaces(currentRoot: string): Array<{
+  name: string;
+  path: string;
+  current: boolean;
+  files: number;
+  updatedAt: number;
+}> {
+  const base = mobileProjectsDir();
+  const out: Array<{ name: string; path: string; current: boolean; files: number; updatedAt: number }> =
+    [];
+  try {
+    for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      const full = path.join(base, entry.name);
+      let files = 0;
+      let updatedAt = 0;
+      try {
+        // Shallow count keeps the switcher fast even for large workspaces.
+        const stack = [full];
+        let guard = 0;
+        while (stack.length > 0 && files < 500 && guard < 4000) {
+          guard += 1;
+          const dir = stack.pop()!;
+          for (const child of fs.readdirSync(dir, { withFileTypes: true })) {
+            if (child.name.startsWith('.') || child.name === 'node_modules') continue;
+            const childFull = path.join(dir, child.name);
+            if (child.isDirectory()) stack.push(childFull);
+            else {
+              files += 1;
+              try {
+                const st = fs.statSync(childFull);
+                if (st.mtimeMs > updatedAt) updatedAt = st.mtimeMs;
+              } catch {
+                // ignore unreadable entries
+              }
+            }
+          }
+        }
+        const dirStat = fs.statSync(full);
+        if (dirStat.mtimeMs > updatedAt) updatedAt = dirStat.mtimeMs;
+      } catch {
+        // best-effort summary
+      }
+      out.push({
+        name: entry.name,
+        path: full,
+        current: path.resolve(full) === path.resolve(currentRoot),
+        files,
+        updatedAt,
+      });
+    }
+  } catch {
+    // base missing: empty list
+  }
+  return out.sort((a, b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name));
+}
+
 export interface ServerOptions {
   port?: number;
   host?: string;
@@ -581,6 +717,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
   const sessionToken = process.env.MUGIL_IDE_AUTH_TOKEN || pqAuthority.mintSessionToken();
   const desiredPort = options.port !== undefined ? options.port : Number(process.env.PORT || 0);
   const isRemoteEnabled = options.remote !== false && process.env.MUGIL_IDE_LOCAL_ONLY !== '1';
+  const mobileProfile = isMobileProfile();
   const explicitHost = options.host;
   let actualPort = 0;
 
@@ -666,6 +803,22 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
         } catch {
           // ignore broken socket
         }
+      }
+    }
+  };
+  /**
+   * Structured live events for rich clients (Android UI). Sent directly —
+   * never flushing coalesced agent_data buffers — so terminal streaming keeps
+   * its 40 ms batching for opted-in clients.
+   */
+  const broadcastAgentEvent = (event: AgentLiveEvent): void => {
+    const payload = JSON.stringify({ type: 'agent_event', event });
+    for (const client of connectedClients) {
+      if (client.readyState !== WebSocket.OPEN) continue;
+      try {
+        client.send(payload);
+      } catch {
+        // ignore broken socket
       }
     }
   };
@@ -920,9 +1073,61 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       return;
     }
 
+    // Desktop-only capabilities are absent in the standalone Android profile.
+    if (mobileProfile) {
+      const desktopOnly =
+        url.pathname === '/api/shutdown' ||
+        url.pathname === '/api/network/firewall' ||
+        url.pathname === '/api/session/remote-stream' ||
+        url.pathname === '/api/modules/update' ||
+        url.pathname.startsWith('/api/llamacpp/');
+      if (desktopOnly) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Not available in the mobile profile' }));
+        return;
+      }
+    }
+
     if (url.pathname === '/favicon.ico') {
-      res.writeHead(204);
-      res.end();
+      sendTextResponse(req, res, getFaviconIcoBuffer(), 'image/x-icon', 'public, max-age=86400');
+      return;
+    }
+
+    // Android-first mobile UI. Public assets carry no secrets; the HTML shell
+    // is auth-checked like `/` and exchanges `?token=` for an HttpOnly cookie.
+    if (url.pathname === '/m/app.css' || url.pathname === '/m/app.js') {
+      const isCss = url.pathname.endsWith('.css');
+      sendTextResponse(
+        req,
+        res,
+        isCss ? MOBILE_UI.css : MOBILE_UI.js,
+        isCss ? 'text/css; charset=utf-8' : 'application/javascript; charset=utf-8',
+        'no-cache, must-revalidate',
+      );
+      return;
+    }
+    if (url.pathname === '/m' || url.pathname === '/m/' || url.pathname === '/m/index.html') {
+      if (!isAuthorized(req, url)) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Unauthorized: valid session token or cookie required' }));
+        return;
+      }
+      const tokenQuery = url.searchParams.get('token');
+      const extraHeaders: Record<string, string> = {
+        'Content-Security-Policy':
+          "default-src 'self' 'unsafe-inline'; connect-src 'self' ws: http:; img-src 'self' data: https: blob:; style-src 'self' 'unsafe-inline';",
+      };
+      if (tokenQuery && tokenQuery === sessionToken) {
+        extraHeaders['Set-Cookie'] = `mugil_session=${sessionToken}; HttpOnly; SameSite=Lax; Path=/`;
+      }
+      sendTextResponse(
+        req,
+        res,
+        MOBILE_UI.html,
+        'text/html; charset=utf-8',
+        'no-cache, must-revalidate',
+        extraHeaders,
+      );
       return;
     }
 
@@ -1072,6 +1277,11 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           process.env.TOGETHER_API_KEY || env.TOGETHER_API_KEY || engine.config.togetherApiKey;
         const opencodeKey =
           process.env.OPENCODE_API_KEY || env.OPENCODE_API_KEY || engine.config.opencodeApiKey;
+        const customKey =
+          process.env.CUSTOM_API_KEY || env.CUSTOM_API_KEY || engine.config.customApiKey || '';
+        const customBaseRaw =
+          process.env.CUSTOM_BASE_URL || env.CUSTOM_BASE_URL || engine.config.customBaseUrl || '';
+        const customBase = String(customBaseRaw).trim().replace(/\/+$/, '');
 
         // Run provider probes concurrently with Promise.allSettled
         const probes: Array<Promise<{ isLocal: boolean; models: any[] }>> = [
@@ -1318,6 +1528,29 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
                 }))
                 .catch(() => ({ isLocal: false, models: [] }))
             : Promise.resolve({ isLocal: false, models: [] }),
+
+          // Custom OpenAI-compatible provider: probe <baseUrl>/models. When
+          // that endpoint is missing, configured/active model IDs are added
+          // below so manual model entry still works.
+          customBase
+            ? fetchProviderModels({
+                provider: 'custom',
+                apiKey: customKey || undefined,
+                baseUrl: customBase,
+                timeoutMs: 5000,
+                refresh: forceModelRefresh,
+              })
+                .then((m) => ({
+                  isLocal: false,
+                  models: (m || []).map((x) => ({
+                    ...x,
+                    provider: 'custom',
+                    isLocal: false,
+                    providerLabel: 'Custom provider',
+                  })),
+                }))
+                .catch(() => ({ isLocal: false, models: [] }))
+            : Promise.resolve({ isLocal: false, models: [] }),
         ];
 
         const settled = await Promise.allSettled(probes);
@@ -1342,9 +1575,45 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           cloudflare: Boolean(cloudflareKey),
           together: Boolean(togetherKey),
           opencode: Boolean(opencodeKey),
+          custom: Boolean(customBase),
         };
         for (const m of cloudModels) {
           m.configured = providerConfigured[String(m.provider)] !== false;
+        }
+        if (customBase) {
+          // Manual / configured custom model IDs (also covers endpoints without
+          // a /models listing and the currently active custom model).
+          const manualIds = new Set<string>();
+          const rawConfigured = [
+            process.env.CUSTOM_MODELS || env.CUSTOM_MODELS || '',
+            process.env.CUSTOM_MODEL || env.CUSTOM_MODEL || '',
+            engine.config.provider === 'custom' ? activeModel : '',
+          ];
+          for (const raw of rawConfigured) {
+            for (const piece of String(raw || '').split(',')) {
+              const id = piece.trim();
+              if (id) manualIds.add(id);
+            }
+          }
+          for (const id of manualIds) {
+            if (cloudModels.some((m) => m.provider === 'custom' && m.id === id)) continue;
+            cloudModels.push({
+              id,
+              name: id,
+              provider: 'custom',
+              providerLabel: 'Custom provider',
+              isLocal: false,
+              configured: true,
+              supportsTools: true,
+              contextWindow: 128000,
+              pricing: {
+                source: 'unknown',
+                currency: 'USD',
+                unit: 'per_million_tokens',
+                note: 'Custom provider pricing is not published by the endpoint.',
+              },
+            });
+          }
         }
         for (const m of localModels) m.configured = true;
         const combinedModels = [...localModels, ...cloudModels];
@@ -1377,7 +1646,24 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       try {
         const json = await readJsonBody(req);
         if (json.model) {
-          updateActiveModel(String(json.model), json.provider);
+          const nextProvider = json.provider === 'openai-custom' ? 'custom' : json.provider;
+          if (
+            nextProvider === 'custom' &&
+            !(
+              process.env.CUSTOM_BASE_URL ||
+              readUserEnv().CUSTOM_BASE_URL ||
+              engine.config.customBaseUrl
+            ).trim()
+          ) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(
+              JSON.stringify({
+                error: 'Set a Base URL for the custom provider in API keys first.',
+              }),
+            );
+            return;
+          }
+          await updateActiveModel(String(json.model), nextProvider);
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: true, activeModel, provider: engine.config.provider }));
           return;
@@ -1650,6 +1936,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
                 // ignore
               }
             }
+            rememberMobileWorkspace(process.cwd());
             broadcastPayload(JSON.stringify({ type: 'workspace_changed', root: process.cwd() }));
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ ok: true, root: process.cwd(), created }));
@@ -1668,10 +1955,466 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       return;
     }
 
+    if (url.pathname === '/api/storage' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          mode: mobileStorageMode(),
+          base: mobileProjectsDir(),
+          privateBase: mobilePrivateProjectsDir(),
+          sharedBase: mobileSharedProjectsDir(),
+          sharedConfigured: Boolean(mobileSharedProjectsDir()),
+          profile: mobileProfile ? 'mobile' : 'desktop',
+        }),
+      );
+      return;
+    }
+
+    if (url.pathname === '/api/storage/mode' && req.method === 'POST') {
+      try {
+        if (!mobileProfile) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Storage modes are only available in the Android app' }));
+          return;
+        }
+        const json = await readJsonBody(req);
+        const mode = json.mode === 'shared' ? 'shared' : json.mode === 'private' ? 'private' : '';
+        if (!mode) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'mode must be shared or private' }));
+          return;
+        }
+        if ([...activeRepls].some((r) => r.isTurnActive)) {
+          res.writeHead(409, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Stop the running turn before changing storage' }));
+          return;
+        }
+        const sharedBase = mobileSharedProjectsDir();
+        if (mode === 'shared' && !sharedBase) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({ error: 'Device storage is not available from this host. Use the Android app to enable All files access.' }),
+          );
+          return;
+        }
+        const targetBase = mode === 'shared' ? sharedBase : mobilePrivateProjectsDir();
+        if (mode === 'shared') {
+          // Probe real write access. Without Android's "All files access"
+          // special permission this fails and we keep the user on private storage.
+          try {
+            fs.mkdirSync(targetBase, { recursive: true });
+            const probe = path.join(targetBase, `.mugil-write-probe-${process.pid}`);
+            fs.writeFileSync(probe, 'ok', 'utf-8');
+            fs.rmSync(probe, { force: true });
+          } catch {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            res.end(
+              JSON.stringify({
+                error: 'All files access is required to work directly in Documents/Mugil. Grant it in Android settings, then try again.',
+              }),
+            );
+            return;
+          }
+        }
+        if (path.resolve(targetBase) === mobileProjectsDir()) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({ ok: true, mode, base: targetBase, root: process.cwd(), unchanged: true }),
+          );
+          return;
+        }
+        const previousRoot = process.cwd();
+        process.env.MUGIL_IDE_PROJECTS_DIR = targetBase;
+        writeMobileStorageMode(mode);
+        const target = path.join(targetBase, 'default');
+        fs.mkdirSync(target, { recursive: true });
+        if (activeRepls.size === 0) process.chdir(target);
+        for (const r of activeRepls) {
+          try {
+            r.switchWorkspace(target, previousRoot);
+          } catch {
+            // ignore individual session failures
+          }
+        }
+        rememberMobileWorkspace(process.cwd());
+        broadcastPayload(JSON.stringify({ type: 'workspace_changed', root: process.cwd() }));
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            mode,
+            base: targetBase,
+            root: process.cwd(),
+            workspaces: listMobileWorkspaces(process.cwd()),
+          }),
+        );
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      }
+      return;
+    }
+
+    if (url.pathname === '/api/workspaces' && req.method === 'GET') {
+      const currentRoot = process.cwd();
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          base: mobileProjectsDir(),
+          current: currentRoot,
+          profile: mobileProfile ? 'mobile' : 'desktop',
+          mode: mobileStorageMode(),
+          privateBase: mobilePrivateProjectsDir(),
+          sharedBase: mobileSharedProjectsDir(),
+          workspaces: listMobileWorkspaces(currentRoot),
+        }),
+      );
+      return;
+    }
+
+    if (url.pathname === '/api/workspaces/create' && req.method === 'POST') {
+      try {
+        const json = await readJsonBody(req);
+        const name = sanitizeWorkspaceName(String(json.name || ''));
+        if (!name) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Enter a project name (letters, numbers, dashes).' }));
+          return;
+        }
+        if ([...activeRepls].some((r) => r.isTurnActive)) {
+          res.writeHead(409, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Stop the running turn before switching projects' }));
+          return;
+        }
+        // Every project gets its own folder. If the chosen name is already
+        // taken, allocate the next free suffix (my-app, my-app-2, my-app-3…)
+        // instead of rejecting or sharing a directory.
+        let folderName = name;
+        let target = path.resolve(path.join(mobileProjectsDir(), folderName));
+        let counter = 2;
+        while (fs.existsSync(target) && counter < 10000) {
+          const suffix = `-${counter}`;
+          folderName = `${name.slice(0, Math.max(1, WORKSPACE_NAME_MAX - suffix.length))}${suffix}`;
+          target = path.resolve(path.join(mobileProjectsDir(), folderName));
+          counter += 1;
+        }
+        const rel = path.relative(mobileProjectsDir(), target);
+        if (rel.startsWith('..') || path.isAbsolute(rel) || fs.existsSync(target)) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Could not allocate a unique project folder' }));
+          return;
+        }
+        fs.mkdirSync(target, { recursive: true });
+        const previousRoot = process.cwd();
+        if (activeRepls.size === 0) process.chdir(target);
+        for (const r of activeRepls) {
+          try {
+            r.switchWorkspace(target, previousRoot);
+          } catch {
+            // ignore individual session failures
+          }
+        }
+        rememberMobileWorkspace(process.cwd());
+        broadcastPayload(JSON.stringify({ type: 'workspace_changed', root: process.cwd() }));
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            root: process.cwd(),
+            created: true,
+            name: folderName,
+            requestedName: name,
+            unique: folderName !== name,
+          }),
+        );
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      }
+      return;
+    }
+
+    if (url.pathname === '/api/workspaces/delete' && req.method === 'POST') {
+      try {
+        const json = await readJsonBody(req);
+        const name = sanitizeWorkspaceName(String(json.name || ''));
+        const base = mobileProjectsDir();
+        const target = path.resolve(path.join(base, name));
+        const rel = path.relative(base, target);
+        if (!name || rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(target)) {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Project not found' }));
+          return;
+        }
+        if (path.resolve(target) === path.resolve(process.cwd())) {
+          res.writeHead(409, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Switch to another project before deleting this one' }));
+          return;
+        }
+        if ([...activeRepls].some((r) => r.isTurnActive)) {
+          res.writeHead(409, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Stop the running turn before deleting a project' }));
+          return;
+        }
+        fs.rmSync(target, { recursive: true, force: true });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, name }));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      }
+      return;
+    }
+
+    // ---- Mobile-friendly file manager API (workspace-scoped) ----
+    const resolveManagerPath = (raw: unknown): { abs: string; rel: string } | { error: string } => {
+      const root = path.resolve(process.cwd());
+      const relInput = String(raw ?? '').replace(/\\/g, '/').trim();
+      const abs = path.resolve(root, relInput || '.');
+      const rel = path.relative(root, abs).replace(/\\/g, '/');
+      if (rel.startsWith('..') || path.isAbsolute(rel)) {
+        return { error: 'Path is outside the project workspace' };
+      }
+      if (rel && isInternalWorkspacePath(rel)) {
+        return { error: 'That internal folder is managed by Mugil' };
+      }
+      if (fs.existsSync(abs)) {
+        try {
+          const realRoot = fs.realpathSync(root);
+          const realTarget = fs.realpathSync(abs);
+          const realRel = path.relative(realRoot, realTarget);
+          if (realRel.startsWith('..') || path.isAbsolute(realRel)) {
+            return { error: 'Path escapes the project workspace' };
+          }
+        } catch {
+          return { error: 'Path is not accessible' };
+        }
+      }
+      return { abs, rel };
+    };
+
+    if (url.pathname === '/api/files/create' && req.method === 'POST') {
+      try {
+        const json = await readJsonBody(req);
+        const resolved = resolveManagerPath(json.path);
+        if ('error' in resolved) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: resolved.error }));
+          return;
+        }
+        if (!resolved.rel) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'File name is required' }));
+          return;
+        }
+        if (fs.existsSync(resolved.abs)) {
+          res.writeHead(409, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'A file or folder with that name already exists' }));
+          return;
+        }
+        if (json.type === 'dir') {
+          fs.mkdirSync(resolved.abs, { recursive: true });
+        } else {
+          fs.mkdirSync(path.dirname(resolved.abs), { recursive: true });
+          fs.writeFileSync(resolved.abs, typeof json.content === 'string' ? json.content : '', 'utf-8');
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, path: resolved.rel, type: json.type === 'dir' ? 'dir' : 'file' }));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      }
+      return;
+    }
+
+    if (url.pathname === '/api/files/save' && req.method === 'POST') {
+      try {
+        const json = await readJsonBody(req, 8 * 1024 * 1024);
+        const resolved = resolveManagerPath(json.path);
+        if ('error' in resolved) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: resolved.error }));
+          return;
+        }
+        if (!resolved.rel || !fs.existsSync(resolved.abs) || !fs.statSync(resolved.abs).isFile()) {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'File not found' }));
+          return;
+        }
+        if (typeof json.content !== 'string') {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'content must be a string' }));
+          return;
+        }
+        fs.writeFileSync(resolved.abs, json.content, 'utf-8');
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, path: resolved.rel }));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      }
+      return;
+    }
+
+    if (url.pathname === '/api/files/rename' && req.method === 'POST') {
+      try {
+        const json = await readJsonBody(req);
+        const from = resolveManagerPath(json.from);
+        const to = resolveManagerPath(json.to);
+        if ('error' in from) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: from.error }));
+          return;
+        }
+        if ('error' in to) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: to.error }));
+          return;
+        }
+        if (!from.rel || !to.rel || !fs.existsSync(from.abs)) {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Source not found' }));
+          return;
+        }
+        if (fs.existsSync(to.abs)) {
+          res.writeHead(409, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Destination already exists' }));
+          return;
+        }
+        fs.mkdirSync(path.dirname(to.abs), { recursive: true });
+        fs.renameSync(from.abs, to.abs);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, from: from.rel, to: to.rel }));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      }
+      return;
+    }
+
+    if (url.pathname === '/api/files/delete' && req.method === 'POST') {
+      try {
+        const json = await readJsonBody(req);
+        const resolved = resolveManagerPath(json.path);
+        if ('error' in resolved) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: resolved.error }));
+          return;
+        }
+        if (!resolved.rel || !fs.existsSync(resolved.abs)) {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'File or folder not found' }));
+          return;
+        }
+        fs.rmSync(resolved.abs, { recursive: true, force: true });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, path: resolved.rel }));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      }
+      return;
+    }
+
+    if (url.pathname === '/api/files/import' && req.method === 'POST') {
+      try {
+        const json = await readJsonBody(req, 64 * 1024 * 1024);
+        const dir = resolveManagerPath(json.dir ?? '');
+        if ('error' in dir) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: dir.error }));
+          return;
+        }
+        const incoming = Array.isArray(json.files) ? json.files : [];
+        if (incoming.length === 0) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'No files selected' }));
+          return;
+        }
+        if (incoming.length > MAX_FILE_IMPORT_COUNT) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({ error: `Import up to ${MAX_FILE_IMPORT_COUNT} files at a time` }),
+          );
+          return;
+        }
+        // Validate everything before writing anything, so a bad entry cannot
+        // leave a half-imported folder behind.
+        const planned: Array<{ abs: string; rel: string; buf: Buffer }> = [];
+        let total = 0;
+        for (const item of incoming) {
+          const rawRel = String(item?.relativePath || item?.name || '')
+            .replace(/\\/g, '/')
+            .replace(/^\/+/, '');
+          const parts = rawRel
+            .split('/')
+            .filter((p) => p && p !== '.' && p !== '..')
+            .map((p) =>
+              Array.from(p)
+                .map((ch) => (ch.charCodeAt(0) < 32 || '<>:"|?*'.includes(ch) ? '_' : ch))
+                .join('')
+                .trim(),
+            )
+            .filter(Boolean);
+          if (parts.length === 0) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'A selected file has an invalid name' }));
+            return;
+          }
+          const relToDir = parts.join('/');
+          const resolved = resolveManagerPath(path.join(dir.rel, relToDir));
+          if ('error' in resolved) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: resolved.error }));
+            return;
+          }
+          const buf = Buffer.from(typeof item?.dataBase64 === 'string' ? item.dataBase64 : '', 'base64');
+          total += buf.length;
+          if (total > MAX_FILE_IMPORT_BYTES) {
+            res.writeHead(413, { 'Content-Type': 'application/json' });
+            res.end(
+              JSON.stringify({
+                error: `Selected files exceed the ${Math.round(MAX_FILE_IMPORT_BYTES / (1024 * 1024))} MB import limit`,
+              }),
+            );
+            return;
+          }
+          planned.push({ abs: resolved.abs, rel: resolved.rel, buf });
+        }
+        if (dir.rel !== '') fs.mkdirSync(dir.abs, { recursive: true });
+        const imported: Array<{ path: string; size: number }> = [];
+        for (const item of planned) {
+          fs.mkdirSync(path.dirname(item.abs), { recursive: true });
+          let target = item.abs;
+          if (fs.existsSync(target)) {
+            const ext = path.extname(target);
+            const stem = target.slice(0, target.length - ext.length);
+            let n = 2;
+            while (fs.existsSync(`${stem} (${n})${ext}`)) n += 1;
+            target = `${stem} (${n})${ext}`;
+          }
+          fs.writeFileSync(target, item.buf);
+          imported.push({
+            path: path.relative(path.resolve(process.cwd()), target).replace(/\\/g, '/'),
+            size: item.buf.length,
+          });
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, imported }));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      }
+      return;
+    }
+
     if (url.pathname === '/api/files' && req.method === 'GET') {
       try {
         const root = process.cwd();
-        const files = listWorkspaceFiles(root);
+        const limitParam = Number(url.searchParams.get('limit'));
+        const limit =
+          Number.isFinite(limitParam) && limitParam > 0 ? Math.min(5000, Math.floor(limitParam)) : 200;
+        const files = listWorkspaceFiles(root, limit);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ root, files }));
       } catch (err) {
@@ -2107,7 +2850,11 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           PROVIDERS.map(async (p) => {
             const keyVal = env[p.keyVar] || process.env[p.keyVar] || '';
             const baseVal = p.baseVar ? env[p.baseVar] || process.env[p.baseVar] || '' : undefined;
-            const isConfigured = Boolean(keyVal || (p.custom && baseVal));
+            // The custom provider is usable as soon as a Base URL is set (its
+            // key is optional for local/LAN OpenAI-compatible endpoints).
+            const isConfigured = Boolean(
+              p.id === 'custom' ? baseVal : keyVal || (p.custom && baseVal),
+            );
             let label = p.label;
             if (p.id === 'opencode' && isConfigured) {
               try {
@@ -2132,12 +2879,15 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
               url: p.url,
               keyVar: p.keyVar,
               baseVar: p.baseVar,
-              custom: p.custom,
               isConfigured,
               isActive: p.id === activeProvider,
               isUnused: isConfigured && p.id !== activeProvider,
               maskedKey: keyVal ? maskKey(keyVal) : '',
               baseUrl: baseVal || '',
+              defaultBaseUrl: p.defaultBaseUrl || '',
+              custom: Boolean(p.custom),
+              local: Boolean(p.local),
+              openaiCompatible: Boolean(p.openaiCompatible),
             };
           }),
         );
@@ -2155,9 +2905,11 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       try {
         const { writeUserEnv } = await import('@mugil-ide/core');
         const json = await readJsonBody(req);
-        const { keyVar, value, baseVar, baseUrl, provider } = json;
+        const { keyVar, value, baseVar, baseUrl, provider: rawProvider, model } = json;
+        const provider = rawProvider === 'openai-custom' ? 'custom' : rawProvider;
 
         const ALLOWED_KEY_VARS = new Set([
+          'CUSTOM_API_KEY',
           'OPENROUTER_API_KEY',
           'OPENAI_API_KEY',
           'ANTHROPIC_API_KEY',
@@ -2168,6 +2920,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           'OPENCODE_API_KEY',
         ]);
         const ALLOWED_BASE_VARS = new Set([
+          'CUSTOM_BASE_URL',
           'OPENROUTER_BASE_URL',
           'OPENAI_BASE_URL',
           'ANTHROPIC_BASE_URL',
@@ -2191,13 +2944,38 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           return;
         }
 
-        // Validate baseUrl format and destination domain
-        if (baseVar && baseUrl) {
-          if (!isValidProviderBaseUrl(baseVar, baseUrl)) {
+        const normalizedBaseUrl =
+          typeof baseUrl === 'string' ? baseUrl.trim().replace(/\/+$/, '') : '';
+        const trimmedKey = typeof value === 'string' ? value.trim() : '';
+        const trimmedModel = typeof model === 'string' ? model.trim() : '';
+
+        if (normalizedBaseUrl) {
+          if (!baseVar) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'baseVar is required when saving a Base URL' }));
+            return;
+          }
+          if (!isValidProviderBaseUrl(baseVar, normalizedBaseUrl)) {
             res.writeHead(400, { 'Content-Type': 'application/json' });
             res.end(
               JSON.stringify({
-                error: `Disallowed Base URL for ${baseVar}: host is not recognized as a valid provider endpoint or loopback`,
+                error: `Disallowed Base URL for ${baseVar}: built-in providers only accept their official domain, loopback, or local endpoints. Use the Custom provider (Base URL) for any other OpenAI-compatible API.`,
+              }),
+            );
+            return;
+          }
+        }
+
+        // The custom provider needs a Base URL before it can be selected.
+        if (provider === 'custom' && !normalizedBaseUrl) {
+          const existingEnv = await import('@mugil-ide/core').then((m) => m.readUserEnv());
+          const existingBase =
+            process.env.CUSTOM_BASE_URL || existingEnv.CUSTOM_BASE_URL || engine.config.customBaseUrl;
+          if (!existingBase) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(
+              JSON.stringify({
+                error: 'Base URL is required for a custom provider (e.g. https://api.deepseek.com/v1).',
               }),
             );
             return;
@@ -2205,46 +2983,82 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
         }
 
         const toSave: Record<string, string> = {};
-        if (keyVar && value) {
-          toSave[keyVar] = value;
-          process.env[keyVar] = value;
-          if (keyVar === 'OPENROUTER_API_KEY') engine.config.openRouterApiKey = value;
-          if (keyVar === 'OPENAI_API_KEY') engine.config.openaiApiKey = value;
-          if (keyVar === 'ANTHROPIC_API_KEY') engine.config.anthropicApiKey = value;
+        if (keyVar && trimmedKey) {
+          toSave[keyVar] = trimmedKey;
+          process.env[keyVar] = trimmedKey;
+          if (keyVar === 'CUSTOM_API_KEY') engine.config.customApiKey = trimmedKey;
+          if (keyVar === 'OPENROUTER_API_KEY') engine.config.openRouterApiKey = trimmedKey;
+          if (keyVar === 'OPENAI_API_KEY') engine.config.openaiApiKey = trimmedKey;
+          if (keyVar === 'ANTHROPIC_API_KEY') engine.config.anthropicApiKey = trimmedKey;
+          if (keyVar === 'VERCEL_API_KEY') engine.config.vercelApiKey = trimmedKey;
+          if (keyVar === 'CLOUDFLARE_API_KEY') engine.config.cloudflareApiKey = trimmedKey;
+          if (keyVar === 'TOGETHER_API_KEY') engine.config.togetherApiKey = trimmedKey;
+          if (keyVar === 'OPENCODE_API_KEY') engine.config.opencodeApiKey = trimmedKey;
+          if (keyVar === 'CLOUDFLARE_ACCOUNT_ID') engine.config.cloudflareAccountId = trimmedKey;
         }
-        if (baseVar && baseUrl) {
-          toSave[baseVar] = baseUrl;
-          process.env[baseVar] = baseUrl;
-          if (baseVar === 'OPENROUTER_BASE_URL') engine.config.openRouterBaseUrl = baseUrl;
-          if (baseVar === 'OPENAI_BASE_URL') engine.config.openaiBaseUrl = baseUrl;
-          if (baseVar === 'ANTHROPIC_BASE_URL') engine.config.anthropicBaseUrl = baseUrl;
-          if (baseVar === 'OLLAMA_BASE_URL') engine.config.ollamaBaseUrl = baseUrl;
-          if (baseVar === 'LMSTUDIO_BASE_URL') engine.config.lmstudioBaseUrl = baseUrl;
-          if (baseVar === 'VERCEL_BASE_URL') engine.config.vercelBaseUrl = baseUrl;
-          if (baseVar === 'CLOUDFLARE_BASE_URL') engine.config.cloudflareBaseUrl = baseUrl;
-          if (baseVar === 'TOGETHER_BASE_URL') engine.config.togetherBaseUrl = baseUrl;
-          if (baseVar === 'OPENCODE_BASE_URL') engine.config.opencodeBaseUrl = baseUrl;
-          if (baseVar === 'LLAMACPP_BASE_URL') engine.config.llamacppBaseUrl = baseUrl;
+        if (baseVar && normalizedBaseUrl) {
+          toSave[baseVar] = normalizedBaseUrl;
+          process.env[baseVar] = normalizedBaseUrl;
+          if (baseVar === 'CUSTOM_BASE_URL') engine.config.customBaseUrl = normalizedBaseUrl;
+          if (baseVar === 'OPENROUTER_BASE_URL') engine.config.openRouterBaseUrl = normalizedBaseUrl;
+          if (baseVar === 'OPENAI_BASE_URL') engine.config.openaiBaseUrl = normalizedBaseUrl;
+          if (baseVar === 'ANTHROPIC_BASE_URL') engine.config.anthropicBaseUrl = normalizedBaseUrl;
+          if (baseVar === 'OLLAMA_BASE_URL') engine.config.ollamaBaseUrl = normalizedBaseUrl;
+          if (baseVar === 'LMSTUDIO_BASE_URL') engine.config.lmstudioBaseUrl = normalizedBaseUrl;
+          if (baseVar === 'VERCEL_BASE_URL') engine.config.vercelBaseUrl = normalizedBaseUrl;
+          if (baseVar === 'CLOUDFLARE_BASE_URL') engine.config.cloudflareBaseUrl = normalizedBaseUrl;
+          if (baseVar === 'TOGETHER_BASE_URL') engine.config.togetherBaseUrl = normalizedBaseUrl;
+          if (baseVar === 'OPENCODE_BASE_URL') engine.config.opencodeBaseUrl = normalizedBaseUrl;
+          if (baseVar === 'LLAMACPP_BASE_URL') engine.config.llamacppBaseUrl = normalizedBaseUrl;
         }
         if (provider) {
           toSave.AI_PROVIDER = provider;
           process.env.AI_PROVIDER = provider;
           engine.config.provider = provider;
         }
+        if (trimmedModel) {
+          toSave.CUSTOM_MODEL = trimmedModel;
+          process.env.CUSTOM_MODEL = trimmedModel;
+        }
         const savedFile = writeUserEnv(toSave);
         engine.reconfigure({
           ...engine.config,
+          ...(toSave.CUSTOM_API_KEY ? { customApiKey: toSave.CUSTOM_API_KEY } : {}),
+          ...(toSave.CUSTOM_BASE_URL ? { customBaseUrl: toSave.CUSTOM_BASE_URL } : {}),
           ...(toSave.OPENROUTER_API_KEY ? { openRouterApiKey: toSave.OPENROUTER_API_KEY } : {}),
           ...(toSave.OPENAI_API_KEY ? { openaiApiKey: toSave.OPENAI_API_KEY } : {}),
           ...(toSave.ANTHROPIC_API_KEY ? { anthropicApiKey: toSave.ANTHROPIC_API_KEY } : {}),
           ...(toSave.VERCEL_API_KEY ? { vercelApiKey: toSave.VERCEL_API_KEY } : {}),
           ...(toSave.CLOUDFLARE_API_KEY ? { cloudflareApiKey: toSave.CLOUDFLARE_API_KEY } : {}),
+          ...(toSave.CLOUDFLARE_ACCOUNT_ID
+            ? { cloudflareAccountId: toSave.CLOUDFLARE_ACCOUNT_ID }
+            : {}),
           ...(toSave.TOGETHER_API_KEY ? { togetherApiKey: toSave.TOGETHER_API_KEY } : {}),
           ...(toSave.OPENCODE_API_KEY ? { opencodeApiKey: toSave.OPENCODE_API_KEY } : {}),
           ...(toSave.AI_PROVIDER ? { provider: toSave.AI_PROVIDER as any } : {}),
         });
+        if (trimmedModel) {
+          // Persists MUGIL_IDE_MODEL, switches activeModel and emits a status
+          // frame so every connected client (desktop + Android) follows.
+          await updateActiveModel(trimmedModel, engine.config.provider);
+          for (const r of activeRepls) {
+            try {
+              r.setActiveModel(trimmedModel, engine.config.provider);
+            } catch {
+              // ignore individual session failures
+            }
+          }
+        }
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, savedFile }));
+        res.end(
+          JSON.stringify({
+            ok: true,
+            savedFile,
+            provider: engine.config.provider,
+            activeModel,
+            model: trimmedModel || undefined,
+          }),
+        );
       } catch (err) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
@@ -2275,6 +3089,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
             if (p.baseVar) keysToDelete.add(p.baseVar);
           }
           keysToDelete.add('AI_PROVIDER');
+          keysToDelete.add('CUSTOM_MODEL');
         } else if (unusedOnly) {
           for (const p of PROVIDERS) {
             if (p.id !== activeProvider) {
@@ -2289,6 +3104,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           if (p) {
             if (p.keyVar) keysToDelete.add(p.keyVar);
             if (p.baseVar) keysToDelete.add(p.baseVar);
+            if (p.id === 'custom') keysToDelete.add('CUSTOM_MODEL');
           }
         } else if (keyVar || baseVar) {
           if (keyVar) keysToDelete.add(keyVar);
@@ -2304,6 +3120,9 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
         }
 
         // Clean corresponding fields on engine.config
+        if (keysToDelete.has('CUSTOM_API_KEY')) delete (engine.config as any).customApiKey;
+        if (keysToDelete.has('CUSTOM_BASE_URL')) engine.config.customBaseUrl = '';
+        if (keysToDelete.has('CLOUDFLARE_ACCOUNT_ID')) delete (engine.config as any).cloudflareAccountId;
         if (keysToDelete.has('OPENROUTER_API_KEY')) delete (engine.config as any).openRouterApiKey;
         if (keysToDelete.has('OPENAI_API_KEY')) delete (engine.config as any).openaiApiKey;
         if (keysToDelete.has('ANTHROPIC_API_KEY')) delete (engine.config as any).anthropicApiKey;
@@ -2324,22 +3143,17 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
 
         // If the active provider was deleted, pick the next available configured provider or fallback to openrouter
         const updatedEnv = readUserEnv();
+        const usableProvider = (def: (typeof PROVIDERS)[number], source: Record<string, string | undefined>) => {
+          const k = source[def.keyVar] || process.env[def.keyVar];
+          const b = def.baseVar ? source[def.baseVar] || process.env[def.baseVar] : undefined;
+          return def.id === 'custom' ? Boolean(b) : Boolean(k || (def.custom && b));
+        };
         const activeDef = PROVIDERS.find((x) => x.id === activeProvider);
-        const activeKeyRemaining = activeDef
-          ? Boolean(
-              updatedEnv[activeDef.keyVar] ||
-                process.env[activeDef.keyVar] ||
-                (activeDef.custom && (updatedEnv[activeDef.baseVar || ''] || process.env[activeDef.baseVar || ''])),
-            )
-          : false;
+        const activeKeyRemaining = activeDef ? usableProvider(activeDef, updatedEnv) : false;
 
         let nextProvider = activeProvider;
         if (!activeKeyRemaining && !unusedOnly) {
-          const available = PROVIDERS.find((p) => {
-            const k = updatedEnv[p.keyVar] || process.env[p.keyVar];
-            const b = p.baseVar ? updatedEnv[p.baseVar] || process.env[p.baseVar] : undefined;
-            return Boolean(k || (p.custom && b));
-          });
+          const available = PROVIDERS.find((p) => usableProvider(p, updatedEnv));
           nextProvider = (available ? available.id : 'openrouter') as any;
           engine.config.provider = nextProvider;
           if (updatedEnv.AI_PROVIDER) {
@@ -3344,6 +4158,8 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       broadcastPayload(
         JSON.stringify({
           type: 'status',
+          version: VERSION,
+          profile: mobileProfile ? 'mobile' : 'desktop',
           activeModel: repl.getActiveModel(),
           isLocal: repl.isModelLocal(repl.getActiveModel()),
           provider: engine.config.provider,
@@ -3453,6 +4269,9 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           const timer = setTimeout(() => sendStatusNow(), 0);
           timer.unref?.();
         },
+        onAgentEvent: (event: AgentLiveEvent) => {
+          broadcastAgentEvent(event);
+        },
       },
       activeModel,
       {
@@ -3546,6 +4365,21 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
 
     sendStatusNow();
     safeSend(JSON.stringify({ type: 'workflow_state', state: repl.getWorkflowState() }));
+    // Rich session snapshot for the mobile UI after reload / reconnect.
+    safeSend(
+      JSON.stringify({
+        type: 'mobile_session',
+        version: VERSION,
+        profile: mobileProfile ? 'mobile' : 'desktop',
+        workspace: process.cwd(),
+        turns: repl.turns,
+        stats: {
+          ...repl.stats,
+          filesModified: Array.from(repl.stats.filesModified),
+        },
+        efficiency: efficiencyForRepl(repl),
+      }),
+    );
 
     ws.on('message', async (messageRaw) => {
       try {
@@ -3664,6 +4498,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
             // input box and the session stays wedged until the request returns.
             if (repl.cancelTurn()) {
               cancelPendingInteractions();
+              broadcastAgentEvent({ type: 'turn_stopping' });
               sendAgentData('\r\n\x1b[33m■ Cancelling turn...\x1b[0m\r\n');
             } else {
               sendAgentData('^C\r\n');
@@ -3677,6 +4512,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           // the button never sticks in the running state.
           if (repl.cancelTurn()) {
             cancelPendingInteractions();
+            broadcastAgentEvent({ type: 'turn_stopping' });
             sendAgentData('\r\n\x1b[33m■ Cancelling turn...\x1b[0m\r\n');
           }
           sendStatusNow();
@@ -3748,6 +4584,9 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
         drainTimer = null;
       }
       repl.stopLogoAnimation();
+      // A closed socket must not leave a provider stream running in the Node
+      // thread (the Android UI reconnects with a fresh agent session on cancel).
+      repl.cancelTurn();
       void repl.dispose(); // close MCP stdio children
       if (ptySession) {
         ptySession.kill();

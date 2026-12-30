@@ -1,6 +1,6 @@
 {
   "name": "mugil-ide",
-  "version": "0.11.1",
+  "version": "0.11.2",
   "type": "module",
   "description": "Token-efficient AI coding agent and local-first browser IDE with llama.cpp, Ollama, LM Studio, MCP, and local-only secrets.",
   "keywords": [
@@ -48,7 +48,7 @@
     "prepack": "npm run clean && npm run build",
     "prebuild": "npm run build -w @mugil-ide/core && npm run build -w @mugil-ide/docs",
     "pretypecheck": "npm run build -w @mugil-ide/core && npm run build -w @mugil-ide/docs",
-    "build": "node scripts/vendor-xterm.mjs && node scripts/vendor-web-libs.mjs && tsc -p tsconfig.json",
+    "build": "node scripts/embed-mobile-ui.mjs && node scripts/vendor-xterm.mjs && node scripts/vendor-web-libs.mjs && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pretest": "npm run build",
     "test": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --runInBand --forceExit",
@@ -56,11 +56,12 @@
     "smoke:composer": "npm run build && node scripts/smoke-composer.mjs",
     "smoke:diff-viewer": "npm run build && node scripts/smoke-diff-viewer.mjs",
     "smoke:modern-view": "npm run build && node scripts/smoke-modern-view.mjs",
-    "smoke:browser-tool": "npm run build && node scripts/smoke-browser-tool.mjs"
+    "smoke:browser-tool": "npm run build && node scripts/smoke-browser-tool.mjs",
+    "smoke:mobile": "npm run build && node scripts/smoke-mobile.mjs"
   },
   "dependencies": {
-    "@mugil-ide/core": "0.11.1",
-    "@mugil-ide/docs": "0.11.1",
+    "@mugil-ide/core": "0.11.2",
+    "@mugil-ide/docs": "0.11.2",
     "@xterm/addon-fit": "0.10.0",
     "@xterm/addon-web-links": "0.11.0",
     "@xterm/xterm": "5.5.0",
@@ -82,6 +83,7 @@
     "@types/node": "^22.5.0",
     "@types/ws": "^8.5.12",
     "cross-env": "^7.0.3",
+    "esbuild": "^0.28.2",
     "jest": "^29.7.0",
     "jszip": "^3.10.1",
     "ts-jest": "^29.4.12",

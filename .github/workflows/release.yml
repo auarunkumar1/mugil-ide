@@ -10,10 +10,9 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  build-and-release:
-    name: Build & Release Standalone Binaries
+  build-desktop:
+    name: Build Desktop Standalone Binaries
     runs-on: ubuntu-latest
-    # Whole-job ceiling. Every step below also has its own, tighter budget.
     timeout-minutes: 30
     steps:
       - name: Checkout Code
@@ -46,11 +45,13 @@ jobs:
           set -euo pipefail
           mkdir -p releases
           BIN="mugil-ide-${GITHUB_REF_NAME}"
-          build() { # build <target> <outfile>
-            echo "▸ $1 → $2"
-            bun build packages/cli/src/index.ts --compile --target="$1" --outfile="$2"
+          build() { # build <target> <outfile> [extra...]
+            local target="$1" outfile="$2"
+            shift 2
+            echo "▸ $target → $outfile"
+            bun build packages/cli/src/index.ts --compile --target="$target" "$@" --outfile="$outfile"
           }
-          build bun-windows-x64 "releases/${BIN}-windows-x64.exe"
+          build bun-windows-x64 "releases/${BIN}-windows-x64.exe" --windows-icon="packages/cli/assets/mugil.ico"
           build bun-linux-x64   "releases/${BIN}-linux-x64"
           build bun-linux-arm64 "releases/${BIN}-linux-arm64"
           build bun-darwin-arm64 "releases/${BIN}-darwin-arm64"
@@ -62,9 +63,6 @@ jobs:
         timeout-minutes: 5
         run: |
           set -euo pipefail
-          # Every artifact must exist, be plausibly sized, and carry the right
-          # CPU architecture — a cross-compile typo would otherwise ship a
-          # mislabelled download.
           check() { # check <path> <description-substring>
             local f="$1" want="$2" size
             test -f "$f" || { echo "✗ missing $f"; exit 1; }
@@ -81,7 +79,6 @@ jobs:
           check "releases/${BIN}-linux-arm64"    'aarch64'
           check "releases/${BIN}-darwin-arm64"   'arm64'
           check "releases/${BIN}-darwin-x64"     'x86_64'
-          # Every compiled artifact filename must carry the release tag.
           for f in "releases/${BIN}-windows-x64.exe" "releases/${BIN}-linux-x64" \
                    "releases/${BIN}-linux-arm64" "releases/${BIN}-darwin-arm64" \
                    "releases/${BIN}-darwin-x64"; do
@@ -90,8 +87,6 @@ jobs:
               *) echo "✗ artifact name is not versioned: $f"; exit 1 ;;
             esac
           done
-          # Only the native build can actually execute here; prove it starts and
-          # reports the tag's version.
           want="${GITHUB_REF_NAME#v}"
           got=$(./releases/${BIN}-linux-x64 --version)
           echo "▸ linux-x64 --version → $got (expected $want)"
@@ -109,6 +104,7 @@ jobs:
           tar -czvf "mugil-ide-${TAG}-linux-arm64.tar.gz" "${BIN}-linux-arm64" LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md
           tar -czvf "mugil-ide-${TAG}-darwin-arm64.tar.gz" "${BIN}-darwin-arm64" LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md
           tar -czvf "mugil-ide-${TAG}-darwin-x64.tar.gz" "${BIN}-darwin-x64" LICENSE ATTRIBUTIONS.md THIRD-PARTY-NOTICES.md
+          rm -f "${BIN}-linux-x64" "${BIN}-linux-arm64" "${BIN}-darwin-arm64" "${BIN}-darwin-x64"
           cd ..
 
       - name: Install nFPM
@@ -125,7 +121,17 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
           BIN="mugil-ide-${TAG}"
-          export VERSION
+          tar -xzf "releases/mugil-ide-${TAG}-linux-x64.tar.gz" -C releases "${BIN}-linux-x64"
+          cat <<EOF > mugil-ide.desktop
+          [Desktop Entry]
+          Name=Mugil IDE
+          Comment=Token-efficient local-first AI coding agent and browser IDE
+          Exec=/usr/local/bin/mugil-ide
+          Icon=mugil-ide
+          Terminal=true
+          Type=Application
+          Categories=Development;IDE;
+          EOF
           cat <<EOF > nfpm.yaml
           name: "mugil-ide"
           arch: "amd64"
@@ -142,6 +148,18 @@ jobs:
               dst: /usr/local/bin/mugil-ide
               file_info:
                 mode: 0755
+            - src: ./mugil-ide.desktop
+              dst: /usr/share/applications/mugil-ide.desktop
+              file_info:
+                mode: 0644
+            - src: ./packages/cli/assets/pwa/icon-192.png
+              dst: /usr/share/icons/hicolor/192x192/apps/mugil-ide.png
+              file_info:
+                mode: 0644
+            - src: ./packages/cli/assets/pwa/icon-512.png
+              dst: /usr/share/icons/hicolor/512x512/apps/mugil-ide.png
+              file_info:
+                mode: 0644
             - src: ./LICENSE
               dst: /usr/share/doc/mugil-ide/copyright
               file_info:
@@ -156,16 +174,152 @@ jobs:
                 mode: 0644
           EOF
           nfpm package --packager deb --target "releases/mugil-ide-${TAG}-linux-amd64.deb"
+          rm -f "releases/${BIN}-linux-x64"
+
+      - name: Upload Desktop Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-release-assets
+          path: |
+            releases/mugil-ide-${{ github.ref_name }}-windows-x64.exe
+            releases/mugil-ide-${{ github.ref_name }}-linux-x64.tar.gz
+            releases/mugil-ide-${{ github.ref_name }}-linux-arm64.tar.gz
+            releases/mugil-ide-${{ github.ref_name }}-linux-amd64.deb
+            releases/mugil-ide-${{ github.ref_name }}-darwin-arm64.tar.gz
+            releases/mugil-ide-${{ github.ref_name }}-darwin-x64.tar.gz
+            releases/LICENSE
+            releases/ATTRIBUTIONS.md
+            releases/THIRD-PARTY-NOTICES.md
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android APKs (arm64-v8a & armeabi-v7a)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Dependencies & Build Android Payload
+        timeout-minutes: 10
+        run: |
+          npm ci
+          npm ci --prefix mobile
+          npm run build
+          node scripts/build-android-node.mjs
+          npm --prefix mobile run sync
+
+      - name: Decode Release Keystore (if configured)
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PW" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PW" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/mugil-release.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/mugil-release.jks" >> "$GITHUB_ENV"
+            echo "✓ Release keystore configured"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "ℹ No release keystore secrets found — building debug-signed APKs"
+          fi
+
+      - name: Build Android Split APKs
+        timeout-minutes: 20
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            ./gradlew assembleRelease --no-daemon
+          else
+            ./gradlew assembleDebug --no-daemon
+          fi
+
+      - name: Stage Versioned Android APKs
+        run: |
+          set -euo pipefail
+          mkdir -p releases-android
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            cp mobile/android/app/build/outputs/apk/release/app-arm64-v8a-release.apk \
+               "releases-android/mugil-ide-${TAG}-android-arm64-v8a.apk"
+            cp mobile/android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk \
+               "releases-android/mugil-ide-${TAG}-android-armeabi-v7a.apk"
+          else
+            cp mobile/android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk \
+               "releases-android/mugil-ide-${TAG}-android-arm64-v8a.apk"
+            cp mobile/android/app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk \
+               "releases-android/mugil-ide-${TAG}-android-armeabi-v7a.apk"
+          fi
+          ls -lh releases-android/
+
+      - name: Upload Android Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-assets
+          path: releases-android/*.apk
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-desktop, build-android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Download Desktop Assets
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-release-assets
+          path: releases
+
+      - name: Download Android Assets
+        uses: actions/download-artifact@v4
+        with:
+          name: android-release-assets
+          path: releases
 
       - name: Generate checksums
-        timeout-minutes: 2
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           cd releases
-          sha256sum "mugil-ide-${TAG}-windows-x64.exe" "mugil-ide-${TAG}-linux-x64.tar.gz" \
-            "mugil-ide-${TAG}-linux-arm64.tar.gz" "mugil-ide-${TAG}-linux-amd64.deb" \
-            "mugil-ide-${TAG}-darwin-arm64.tar.gz" "mugil-ide-${TAG}-darwin-x64.tar.gz" \
+          sha256sum "mugil-ide-${TAG}-windows-x64.exe" \
+            "mugil-ide-${TAG}-linux-x64.tar.gz" \
+            "mugil-ide-${TAG}-linux-arm64.tar.gz" \
+            "mugil-ide-${TAG}-linux-amd64.deb" \
+            "mugil-ide-${TAG}-darwin-arm64.tar.gz" \
+            "mugil-ide-${TAG}-darwin-x64.tar.gz" \
+            "mugil-ide-${TAG}-android-arm64-v8a.apk" \
+            "mugil-ide-${TAG}-android-armeabi-v7a.apk" \
             > SHA256SUMS.txt
           cat SHA256SUMS.txt
           cd ..
@@ -174,8 +328,6 @@ jobs:
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          # Prefer the hand-written CHANGELOG section; fall back to a short
-          # compare link so the release body is never empty.
           if node scripts/release-notes.mjs "$version" > release-notes.md && [ -s release-notes.md ]; then
             echo "✓ using CHANGELOG section for v$version"
           else
@@ -196,11 +348,12 @@ jobs:
             releases/mugil-ide-${{ github.ref_name }}-linux-amd64.deb
             releases/mugil-ide-${{ github.ref_name }}-darwin-arm64.tar.gz
             releases/mugil-ide-${{ github.ref_name }}-darwin-x64.tar.gz
+            releases/mugil-ide-${{ github.ref_name }}-android-arm64-v8a.apk
+            releases/mugil-ide-${{ github.ref_name }}-android-armeabi-v7a.apk
             releases/SHA256SUMS.txt
             releases/LICENSE
             releases/ATTRIBUTIONS.md
             releases/THIRD-PARTY-NOTICES.md
-          # A missing asset is a broken release, not a warning.
           fail_on_unmatched_files: true
           body_path: release-notes.md
           draft: false

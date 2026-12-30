@@ -1,6 +1,6 @@
 {
   "name": "mugil-ide",
-  "version": "0.11.1",
+  "version": "0.11.2",
   "private": true,
   "description": "Open-source, token-efficient AI coding agent and local-first browser IDE with llama.cpp, Ollama, LM Studio, MCP, and local-only secrets.",
   "license": "MIT",
@@ -33,9 +33,13 @@
     "smoke:diff-viewer": "npm run smoke:diff-viewer -w mugil-ide",
     "smoke:modern-view": "npm run smoke:modern-view -w mugil-ide",
     "smoke:browser-tool": "npm run smoke:browser-tool -w mugil-ide",
+    "smoke:mobile": "npm run smoke:mobile -w mugil-ide",
     "mcp": "node packages/mcp/dist/stdio.js",
     "bench:tokens": "node scripts/bench/token-efficiency.mjs",
     "icons:pwa": "node packages/cli/scripts/generate-pwa-icons.mjs",
+    "android:node": "node scripts/build-android-node.mjs",
+    "android:sync": "npm run build && node scripts/build-android-node.mjs && npm --prefix mobile run sync",
+    "android:apk": "npm run android:sync && npm --prefix mobile run build:debug",
     "pack": "npm run build && node scripts/pack-all.mjs",
     "release": "node scripts/release.mjs"
   },

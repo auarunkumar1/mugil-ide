@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-30
+
+### Added
+
+- **Mugil for Android (`mobile/`):** standalone Capacitor 9 app with an embedded Node 24 runtime (`@capawesome/capacitor-nodejs` 0.4.0), build scripts (`npm run android:sync`, `npm run android:apk`), a native launch shell, icons/splash, and a dedicated Android UI served at `/m`.
+  - Chat-first mobile UI with streaming markdown, collapsible tool/thinking cards, approval prompts, Stop, and session restore.
+  - Collapsible **Files** and **Changes** panes: file manager/viewer/editor, Android system-picker import, export/share, per-file diffs, hunk revert and undo.
+  - Prominent **token counter** with context ring and a ledger sheet (input/output, cache hits, savings breakdown, estimated spend, read-ledger stats, checkpoints).
+  - **Skill gallery** (gallery/installed tabs, categories, search, detail, install/uninstall, enable/disable) and a **model browser** with provider/type filters and pricing/context metadata.
+  - Friendly **API keys** flow for OpenRouter, OpenAI, Anthropic, OpenCode, Vercel AI Gateway and Together AI, stored only in app-private storage; cloud backups disabled.
+  - **Projects + working directory:** multiple projects per storage location, each in its own unique folder (duplicate names are auto-suffixed `-2`, `-3`, …); full path shown in the Files pane, Projects sheet, Files access sheet and empty chat.
+  - **Files access modes:** limited access (no storage permission; SAF picker copies imports into private app storage) and optional all-files access (`Documents/Mugil` on shared storage) via a native `MugilAndroid` storage bridge and `/api/storage` endpoints. Switching storage is persisted across launches (`storage-mode.txt` / `last-workspace.txt`).
+  - Prominent links to the GitHub repository from the menu, About sheet and empty chat.
+- **Mobile server profile (`MUGIL_IDE_PROFILE=mobile`):** hides `run_command`, `browser`, `lsp`, MCP stdio, diagnostics and built-in llama.cpp; blocks desktop-only routes (`/api/shutdown`, `/api/llamacpp/*`, `/api/session/remote-stream`, firewall, module updates); structured `agent_event` WebSocket frames and a `mobile_session` snapshot; workspace-scoped file-manager/workspace endpoints; `diffRunner` now falls back to synchronous patches when worker threads are unavailable (bundled runtimes).
+- **Tests/docs:** `packages/cli/tests/mobile.test.ts` (9 tests: mobile UI auth, route guards, tool filtering, file manager, projects, storage modes, custom provider/Base URL overrides, WS snapshot), `packages/core/tests/customProvider.test.ts` (5 tests), `npm run smoke:mobile` (headless Chrome + scripted provider end-to-end UI smoke incl. Stop/error recovery and custom provider), `mobile/README.md`.
+- **Any-provider Base URL support (desktop + Android):** new `custom` provider (OpenAI-compatible, any Base URL, optional API key for local/LAN endpoints, optional Model ID) plus a Base URL field for every built-in provider (`CUSTOM_BASE_URL`, `OPENROUTER_BASE_URL`, `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `OPENCODE_BASE_URL`, `VERCEL_BASE_URL`, `TOGETHER_BASE_URL`, `CLOUDFLARE_BASE_URL`, `OLLAMA_BASE_URL`, `LMSTUDIO_BASE_URL`, `LLAMACPP_BASE_URL`).   - Security boundary preserved: `CUSTOM_BASE_URL` and local providers (Ollama/LM Studio/llama.cpp) accept any http(s) endpoint; built-in cloud providers still restrict overrides to their official domains or loopback, so prompt injection cannot redirect a built-in key to an attacker host (use the Custom provider for arbitrary endpoints). `/api/models` probes `<customBaseUrl>/models` and adds manual/active custom models; mobile model browser gains “Add model manually”.
+  - Desktop: Accounts & Keys rows show API key + Base URL (+ Model ID for Custom); Welcome Quick Setup supports Custom/Base URL/Model ID; Stop waits briefly for the abort event and recycles the WebSocket if the engine doesn't unwind.
+  - Android: API keys sheet lists Custom first and all providers with Base URL fields; model browser has manual model entry; network security permits http for local/LAN endpoints (HTTPS still recommended for cloud); Stop/error recovery plus a 6 s missing-`turn_start` watchdog recycle the session when needed.
+  - Core: `CompletionProvider` adds `custom` (`CUSTOM_API_KEY`, `CUSTOM_BASE_URL`, `CUSTOM_MODEL(S)`) with legacy `openai-custom` env fallback, `providerDisplayName`, model listing and client wiring.
+
+- **Unified Concept B brand logo across desktop, web/PWA & Android:** master vector SVGs in `assets/brand/` and `scripts/generate-brand-icons.mjs` generate the multi-resolution Windows icon (`packages/cli/assets/mugil.ico`, 16/24/32/48/64/256 px), PWA icons (`icon-{192,512,maskable-512}.png`), embedded `/favicon.ico` (replaces `204`), Android adaptive/monochrome vector launcher icons, mipmaps, and dark obsidian splash screens (replacing the default Capacitor X and leftover robot drawable).
+- **CI Android release job & binary icons:** `.github/workflows/release.yml` now stamps `mugil.ico` onto the Windows `.exe` (`--windows-icon`), ships a `.desktop` entry + PNG icons inside the Linux `.deb`, and builds split Android APKs (`arm64-v8a` & `armeabi-v7a`) in parallel with desktop binaries (release-signed when `ANDROID_KEYSTORE_*` secrets are set). `scripts/release.mjs` now also bumps `mobile/package.json` and `mobile/android/app/build.gradle`.
+
+### Changed
+
+- **Desktop & Android UI polish:** added **Mugil Teal** (`mugil-teal`) as the default desktop theme matching Android's obsidian + teal palette (GitHub Dark and all other themes remain in the Theme menu); shifted decorative yellow accents to teal across both apps; improved desktop Send button contrast with per-theme `--accent-ink` (`#042f2e` on `#5eead4` teal).
+- **Smaller Android APK & JS bundles:** enabled ABI splits (`arm64-v8a`, `armeabi-v7a`), `useLegacyPackaging = true` (compresses `libnode.so` inside direct-download APKs from ~118 MB to ~40 MB per ABI), `shrinkResources true`, and `minify: true` in `scripts/build-android-node.mjs` and `packages/cli/scripts/embed-mobile-ui.mjs`.
+
+### Fixed
+
+- **Stop/cancel recovery on Android and desktop web UI:** cancelling immediately emits a `turn_stopping` event, clears the busy/spinner state and the desktop closes its optimistic busy state. If the provider stream never unwinds, the Android UI recycles the WebSocket into a fresh agent session (after 300 ms) and the desktop web UI recycles its socket after 800 ms; closing a WebSocket cancels its in-flight turn. On Android, a rejected prompt while the engine is busy, a missing `turn_start` (6 s watchdog), and provider errors now clear the UI/reconnect and surface the error bubble so the next prompt works without force-closing the app. Desktop prompts during the short stop-settling window wait instead of being silently rejected. Covered by Stop/error/recovery steps in `npm run smoke:mobile` and a headless desktop smoke (custom provider, Stop, next prompt).
+
 ## [0.11.1] - 2026-12-29
 
 ### Fixed
@@ -926,3 +958,5 @@ a browser-based autonomous AI IDE (there is no TUI / terminal CLI).
 [0.11.0]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.0
 
 [0.11.1]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.1
+
+[0.11.2]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.2

@@ -1,0 +1,2018 @@
+// Sheets: token ledger, menu, settings, API keys, model browser, skills, projects, about.
+
+import {
+  $,
+  actions,
+  api,
+  applyTheme,
+  baseName,
+  cleanProviderLabel,
+  closeModal,
+  compactModelName,
+  confirmDialog,
+  copyText,
+  debounce,
+  enhanceMarkdown,
+  esc,
+  fmtCost,
+  fmtInt,
+  fmtTokens,
+  GITHUB_ISSUES_URL,
+  GITHUB_RELEASES_URL,
+  GITHUB_URL,
+  icon,
+  markSvg,
+  openExternal,
+  prettyToolName,
+  promptDialog,
+  providerInfo,
+  renderMarkdown,
+  state,
+  timeAgo,
+  toast,
+  wsSend,
+} from './core.js';
+import { updateHeader, newChat, scrollChatToBottom } from './chat.js';
+import { refreshDiffs, refreshFiles } from './files.js';
+
+const backdrop = () => $('#sheet-backdrop');
+const sheetBody = () => $('#sheet-body');
+const sheetTitle = () => $('#sheet-title');
+const sheetActions = () => $('#sheet-actions');
+
+const SKILL_GLYPHS = {
+  Architecture: { icon: 'layers', cls: '' },
+  Security: { icon: 'shield', cls: 'purple' },
+  Testing: { icon: 'check', cls: 'blue' },
+  Frontend: { icon: 'monitor', cls: 'blue' },
+  Backend: { icon: 'database', cls: 'amber' },
+  DevOps: { icon: 'terminal', cls: 'amber' },
+  Documentation: { icon: 'book', cls: '' },
+  Data: { icon: 'barChart', cls: 'purple' },
+  Mobile: { icon: 'cpu', cls: 'blue' },
+  AI: { icon: 'sparkles', cls: 'purple' },
+};
+
+function skillGlyph(category) {
+  return SKILL_GLYPHS[category] || { icon: 'sparkles', cls: '' };
+}
+
+// --------------------------------------------------------------- sheet stack
+
+export function openSheet(name, params = {}, { replace = false } = {}) {
+  if (replace && state.sheetStack.length > 0) {
+    state.sheetStack[state.sheetStack.length - 1] = { name, params };
+  } else {
+    state.sheetStack.push({ name, params });
+  }
+  renderSheet();
+  void onSheetOpened(name, params);
+}
+
+export function replaceSheet(name, params = {}) {
+  openSheet(name, params, { replace: true });
+}
+
+export function backSheet() {
+  if (state.sheetStack.length <= 1) return closeSheet();
+  state.sheetStack.pop();
+  renderSheet();
+  const top = activeSheet();
+  if (top) void onSheetOpened(top.name, top.params, { back: true });
+  return undefined;
+}
+
+export function closeSheet() {
+  state.sheetStack = [];
+  if (backdrop()) backdrop().hidden = true;
+  if (sheetBody()) sheetBody().innerHTML = '';
+}
+
+function activeSheet() {
+  return state.sheetStack[state.sheetStack.length - 1] || null;
+}
+
+export function activeSheetName() {
+  return activeSheet()?.name || '';
+}
+
+export function refreshActiveSheet() {
+  renderSheet();
+}
+
+function renderSheet() {
+  const top = activeSheet();
+  const bd = backdrop();
+  if (!top) {
+    if (bd) bd.hidden = true;
+    return;
+  }
+  if (bd) bd.hidden = false;
+  const back = $('#sheet-back');
+  if (back) back.hidden = state.sheetStack.length <= 1;
+  const body = sheetBody();
+  const title = sheetTitle();
+  const actionsEl = sheetActions();
+  if (actionsEl) actionsEl.innerHTML = '';
+  if (body) body.classList.remove('flush');
+
+  switch (top.name) {
+    case 'menu':
+      if (title) title.textContent = 'Mugil';
+      if (body) body.innerHTML = menuHtml();
+      bindMenu();
+      break;
+    case 'tokens':
+      if (title) title.textContent = 'Token usage';
+      if (body) body.innerHTML = tokenSheetHtml();
+      bindTokenSheet();
+      break;
+    case 'settings':
+      if (title) title.textContent = 'Settings';
+      if (body) body.innerHTML = settingsHtml();
+      bindSettings();
+      break;
+    case 'keys':
+      if (title) title.textContent = 'API keys';
+      if (body) body.innerHTML = keysHtml();
+      bindKeys();
+      break;
+    case 'models':
+      if (title) title.textContent = 'Models';
+      if (body) body.innerHTML = modelsHtml();
+      bindModels();
+      if (actionsEl) {
+        actionsEl.innerHTML = `<button class="icon-btn" type="button" data-sheet-act="add-model" aria-label="Add model manually" title="Add model manually">${icon('plus')}</button><button class="icon-btn" type="button" data-sheet-act="refresh-models" aria-label="Refresh models">${icon('refresh')}</button>`;
+        actionsEl.querySelector('[data-sheet-act="add-model"]').addEventListener('click', () => {
+          void promptManualModel();
+        });
+        actionsEl.querySelector('[data-sheet-act="refresh-models"]').addEventListener('click', () => {
+          void ensureModels(true, { rerender: true });
+        });
+      }
+      break;
+    case 'skills':
+      if (title) title.textContent = 'Skills';
+      if (body) body.innerHTML = skillsHtml();
+      bindSkills();
+      if (actionsEl) {
+        actionsEl.innerHTML = `<button class="icon-btn" type="button" data-sheet-act="refresh-skills" aria-label="Refresh skills">${icon('refresh')}</button>`;
+        actionsEl.querySelector('[data-sheet-act]').addEventListener('click', () => {
+          void ensureSkills(true, { rerender: true });
+        });
+      }
+      break;
+    case 'skill': {
+      if (title) title.textContent = 'Skill';
+      if (body) body.innerHTML = '<div class="empty-note"><span class="spinner"></span><br />Loading skill…</div>';
+      break;
+    }
+    case 'workspaces':
+      if (title) title.textContent = 'Projects';
+      if (body) body.innerHTML = workspacesHtml();
+      bindWorkspaces();
+      break;
+    case 'storage':
+      if (title) title.textContent = 'Files access';
+      if (body) body.innerHTML = storageHtml();
+      bindStorage();
+      break;
+    case 'about':
+      if (title) title.textContent = 'About';
+      if (body) body.innerHTML = aboutHtml();
+      bindAbout();
+      break;
+    default:
+      if (body) body.innerHTML = '<div class="empty-note">Nothing here yet.</div>';
+  }
+}
+
+async function onSheetOpened(name, params, opts = {}) {
+  try {
+    if (name === 'tokens') {
+      const res = await api('/api/efficiency').catch(() => null);
+      if (res && res.efficiency) {
+        state.efficiency = res.efficiency;
+        if (activeSheet()?.name === 'tokens' && !opts.back) {
+          const top = $('#sheet-body');
+          if (top) top.innerHTML = tokenSheetHtml();
+          bindTokenSheet();
+        }
+      }
+    } else if (name === 'keys') {
+      await ensureKeys(!state.keysLoaded || Boolean(opts.force));
+      if (activeSheet()?.name === 'keys') {
+        renderSheet();
+      }
+    } else if (name === 'models') {
+      if (!state.modelsLoaded || opts.force) await ensureModels(false, { rerender: true });
+      if (state.modelsLoaded && activeSheet()?.name === 'models') {
+        renderSheet();
+      }
+    } else if (name === 'skills') {
+      if (!state.galleryLoaded || opts.force) await ensureSkills(false, { rerender: true });
+      if (activeSheet()?.name === 'skills') renderSheet();
+    } else if (name === 'skill') {
+      await loadSkillDetail(params);
+    } else if (name === 'workspaces') {
+      await ensureStorage();
+      await ensureWorkspaces();
+      if (activeSheet()?.name === 'workspaces') renderSheet();
+    } else if (name === 'storage') {
+      await ensureStorage();
+      if (activeSheet()?.name === 'storage') renderSheet();
+    }
+  } catch (err) {
+    toast(err.message || 'Could not load', 'err');
+  }
+}
+
+export function bindSheetChrome() {
+  $('#sheet-close')?.addEventListener('click', closeSheet);
+  $('#sheet-back')?.addEventListener('click', backSheet);
+  const bd = backdrop();
+  if (bd) {
+    bd.addEventListener('click', (ev) => {
+      if (ev.target === bd) closeSheet();
+    });
+  }
+  const modalBd = $('#modal-backdrop');
+  if (modalBd) {
+    modalBd.addEventListener('click', (ev) => {
+      if (ev.target === modalBd) closeModal(null);
+    });
+  }
+}
+
+// ------------------------------------------------------------- token ledger
+
+function tokenSheetHtml() {
+  const stats = state.stats;
+  const last = state.lastUsage || {};
+  const ctxMatch = state.models.find((m) => m && m.id === state.model);
+  const ctxWindow =
+    Number(ctxMatch && (ctxMatch.contextWindow || ctxMatch.context_length)) > 0
+      ? Number(ctxMatch.contextWindow || ctxMatch.context_length)
+      : 128000;
+  const promptTokens = Number(last.promptTokens) || 0;
+  const ratio = Math.max(0, Math.min(1, promptTokens / ctxWindow));
+  const ratioPct = Math.round(ratio * 100);
+  const breakdown = stats.savingsBreakdown || {};
+  const breakdownEntries = Object.entries(breakdown)
+    .filter(([, value]) => Number(value) > 0)
+    .sort((a, b) => Number(b[1]) - Number(a[1]));
+  const breakdownTotal = breakdownEntries.reduce((sum, [, value]) => sum + (Number(value) || 0), 0);
+  const saved = Math.max(
+    Number(stats.tokensSaved) || 0,
+    Number(stats.optimisticTokensSaved) || 0,
+    breakdownTotal,
+  );
+  const compressible = Number(stats.compressibleTokens) || 0;
+  const savedPct =
+    typeof stats.savingsPct === 'number' && stats.savingsPct > 0
+      ? stats.savingsPct
+      : saved + compressible > 0
+        ? Math.round((saved / (saved + compressible)) * 100)
+        : 0;
+  const unknownCost = Number(stats.unknownCostRequests) || 0;
+  const maxSaving = breakdownEntries.reduce((m, [, v]) => Math.max(m, Number(v) || 0), 0) || 1;
+  const eff = state.efficiency || {};
+  const ledger = eff.readLedger || {};
+  const usage = eff.usage || last;
+  const cached = Number(usage.cachedTokens || last.cachedTokens) || 0;
+  const cacheWrite = Number(usage.cacheWriteTokens || last.cacheWriteTokens) || 0;
+  const inputTokens = Number(usage.promptTokens || last.promptTokens) || 0;
+  const hitRatio =
+    inputTokens > 0 ? Math.round((cached / inputTokens) * 100) : Number(usage.cacheHitRatio) || 0;
+  const checkpoint = eff.lastCheckpoint;
+
+  return `
+    <div class="token-hero">
+      <div class="token-hero-num"><strong>${fmtInt(stats.totalTokens)}</strong><span>tokens this chat</span></div>
+      <div class="token-hero-sub">${fmtInt(stats.requests)} request${Number(stats.requests) === 1 ? '' : 's'} · ${fmtInt(cached)} cached · ${fmtInt(saved)} saved by Mugil</div>
+      <div class="meter ${ratio >= 0.9 ? 'danger' : ratio >= 0.7 ? 'warn' : ''}"><span style="width:${Math.max(ratio > 0 ? 3 : 0, ratioPct)}%"></span></div>
+      <div class="meter-row"><span>Last request context</span><span><strong>${fmtInt(promptTokens)}</strong> / ${fmtTokens(ctxWindow)} (${ratioPct}%)</span></div>
+      <div class="meter-row"><span>Input ${fmtInt(inputTokens)} · Output ${fmtInt(Number(last.completionTokens) || 0)}${last.reasoningTokens ? ` · Reasoning ${fmtInt(last.reasoningTokens)}` : ''}</span><span>${cached ? `${hitRatio}% cached` : 'no cache hits yet'}</span></div>
+    </div>
+
+    <div class="metric-grid">
+      <div class="metric"><small>Input</small><strong>${fmtInt(stats.promptTokens)}</strong><span>prompt tokens</span></div>
+      <div class="metric"><small>Output</small><strong>${fmtInt(stats.completionTokens)}</strong><span>completion tokens</span></div>
+      <div class="metric"><small>Saved</small><strong>${fmtTokens(saved)}</strong><span>${savedPct}% of compressible input</span></div>
+      <div class="metric"><small>Estimated spend</small><strong>${fmtCost(stats.estimatedCost)}</strong><span>${unknownCost > 0 ? `${unknownCost} unpriced request${unknownCost === 1 ? '' : 's'} excluded` : 'provider-reported pricing'}</span></div>
+    </div>
+
+    <div class="section-label">Last turn</div>
+    <div class="card card-pad">
+      ${
+        promptTokens || last.completionTokens
+          ? `<div class="metric-grid" style="margin-top:0">
+              <div class="metric" style="background:var(--bg-soft)"><small>Prompt</small><strong>${fmtInt(last.promptTokens)}</strong><span>${cached ? `${fmtInt(cached)} cached${cacheWrite ? ` · ${fmtInt(cacheWrite)} written` : ''}` : `${fmtInt(cacheWrite)} cache writes`}</span></div>
+              <div class="metric" style="background:var(--bg-soft)"><small>Completion</small><strong>${fmtInt(last.completionTokens)}</strong><span>${last.reasoningTokens ? `${fmtInt(last.reasoningTokens)} reasoning` : 'final answer + tool calls'}</span></div>
+            </div>`
+          : '<div class="text-sm muted">No turns in this chat yet. Token usage appears here as soon as Mugil answers.</div>'
+      }
+    </div>
+
+    ${
+      breakdownEntries.length
+        ? `<div class="section-label">Where the savings came from</div>
+           <div class="card card-pad">
+             ${breakdownEntries
+               .slice(0, 6)
+               .map(
+                 ([key, value]) => `<div class="savings-row">
+                   <span class="savings-label">${esc(key.replace(/([A-Z])/g, ' $1'))}</span>
+                   <span class="savings-track"><span style="width:${Math.max(4, Math.round((Number(value) / maxSaving) * 100))}%"></span></span>
+                   <span class="savings-val">${fmtTokens(Number(value))}</span>
+                 </div>`,
+               )
+               .join('')}
+           </div>`
+        : ''
+    }
+
+    <div class="section-label">Efficiency on this device</div>
+    <div class="list-card">
+      <div class="list-row">
+        <span class="list-icon green">${icon('book')}</span>
+        <span class="list-main"><span class="list-title">Read ledger</span><span class="list-sub">${fmtInt(ledger.fullReads || 0)} full · ${fmtInt(ledger.partialReads || 0)} partial · ${fmtInt(ledger.stubs || 0)} unchanged stubs</span></span>
+        <span class="pill green">${fmtTokens(Number(ledger.tokensAvoided) || 0)} saved</span>
+      </div>
+      <div class="list-row">
+        <span class="list-icon blue">${icon('database')}</span>
+        <span class="list-main"><span class="list-title">Prompt cache</span><span class="list-sub">${cached ? `${fmtInt(cached)} tokens served from provider cache` : 'Warm the cache with a second turn'}</span></span>
+        <span class="pill blue">${hitRatio}%</span>
+      </div>
+      ${
+        checkpoint
+          ? `<div class="list-row" style="align-items:flex-start">
+              <span class="list-icon amber">${icon('layers')}</span>
+              <span class="list-main" style="white-space:normal"><span class="list-title">Latest context checkpoint</span><span class="list-sub" style="white-space:normal">${esc(String(checkpoint.text || '').slice(0, 320))}${String(checkpoint.text || '').length > 320 ? '…' : ''}</span></span>
+            </div>`
+          : ''
+      }
+    </div>
+
+    <div class="row wrap mt-16">
+      <button class="btn soft small" type="button" data-token-act="caches">${icon('database')} Clear response cache</button>
+      <button class="btn ghost small" type="button" data-token-act="new-chat">${icon('refreshCw')} New chat</button>
+    </div>
+    <div class="info-note mt-12">${icon('info')}<span>Counts come straight from the provider’s usage reports plus Mugil’s local token ledger. Unknown cloud pricing is never shown as $0.</span></div>
+  `;
+}
+
+function bindTokenSheet() {
+  const body = sheetBody();
+  if (!body) return;
+  body.querySelectorAll('[data-token-act]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const act = btn.getAttribute('data-token-act');
+      if (act === 'new-chat') {
+        closeSheet();
+        newChat();
+      } else if (act === 'caches') {
+        try {
+          await api('/api/cache/clear', { method: 'POST', body: { scope: 'response' } });
+          toast('Response cache cleared');
+        } catch (err) {
+          toast(err.message || 'Could not clear cache', 'err');
+        }
+      }
+    });
+  });
+}
+
+// --------------------------------------------------------------------- menu
+
+function menuHtml() {
+  const theme = state.theme;
+  const configured = visibleKeyProviders().filter((k) => k.isConfigured).length;
+  return `
+    <button class="gh-card" type="button" data-open-github="${GITHUB_URL}">
+      <span class="list-icon gray">${icon('github')}</span>
+      <span class="list-main"><span class="list-title">Mugil on GitHub</span><span class="list-sub">auarunkumar1/mugil-ide · source, releases & issues</span></span>
+      ${icon('external', 'list-chevron')}
+    </button>
+    <div class="list-card mb-12">
+      <button class="list-row" type="button" data-menu="skills">
+        <span class="list-icon purple">${icon('sparkles')}</span>
+        <span class="list-main"><span class="list-title">Skill gallery</span><span class="list-sub">Browse, install and manage agent skills</span></span>
+        ${icon('chevronRight', 'list-chevron')}
+      </button>
+      <button class="list-row" type="button" data-menu="keys">
+        <span class="list-icon amber">${icon('key')}</span>
+        <span class="list-main"><span class="list-title">API keys</span><span class="list-sub">${configured ? `${configured} provider${configured === 1 ? '' : 's'} connected` : 'Connect a model provider'}</span></span>
+        ${icon('chevronRight', 'list-chevron')}
+      </button>
+      <button class="list-row" type="button" data-menu="models">
+        <span class="list-icon blue">${icon('cpu')}</span>
+        <span class="list-main"><span class="list-title">Model browser</span><span class="list-sub">${state.model ? compactModelName(state.model) : 'Choose a model'}</span></span>
+        ${icon('chevronRight', 'list-chevron')}
+      </button>
+      <button class="list-row" type="button" data-menu="tokens">
+        <span class="list-icon green">${icon('barChart')}</span>
+        <span class="list-main"><span class="list-title">Token usage</span><span class="list-sub">${fmtInt(state.stats.totalTokens)} tokens used this chat</span></span>
+        ${icon('chevronRight', 'list-chevron')}
+      </button>
+    </div>
+
+    <div class="section-label">Appearance</div>
+    <div class="segmented mb-12" role="group" aria-label="Theme">
+      <button type="button" class="${theme === 'system' ? 'active' : ''}" data-theme="system">System</button>
+      <button type="button" class="${theme === 'dark' ? 'active' : ''}" data-theme="dark">Dark</button>
+      <button type="button" class="${theme === 'light' ? 'active' : ''}" data-theme="light">Light</button>
+    </div>
+
+    <div class="list-card">
+      <button class="list-row" type="button" data-menu="settings">
+        <span class="list-icon gray">${icon('settings')}</span>
+        <span class="list-main"><span class="list-title">Settings</span><span class="list-sub">Agent behaviour, projects and privacy</span></span>
+        ${icon('chevronRight', 'list-chevron')}
+      </button>
+      <button class="list-row" type="button" data-menu="about">
+        <span class="list-icon gray">${icon('info')}</span>
+        <span class="list-main"><span class="list-title">About Mugil</span><span class="list-sub">Version ${esc(state.version || '0.11.1')} · local-first</span></span>
+        ${icon('chevronRight', 'list-chevron')}
+      </button>
+    </div>
+  `;
+}
+
+function bindMenu() {
+  const body = sheetBody();
+  if (!body) return;
+  body.querySelectorAll('[data-open-github]').forEach((btn) => {
+    btn.addEventListener('click', () => openExternal(btn.getAttribute('data-open-github') || GITHUB_URL));
+  });
+  body.querySelectorAll('[data-menu]').forEach((btn) => {
+    btn.addEventListener('click', () => openSheet(btn.getAttribute('data-menu')));
+  });
+  body.querySelectorAll('[data-theme]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyTheme(btn.getAttribute('data-theme'));
+      renderSheet();
+    });
+  });
+}
+
+// ----------------------------------------------------------------- settings
+
+function settingsHtml() {
+  const isPlan = state.mode === 'plan';
+  return `
+    <div class="section-label">Agent</div>
+    <div class="card card-pad mb-12">
+      <div class="toggle-row" style="padding:0 0 12px">
+        <div class="toggle-text"><strong>Mode</strong><small>Plan mode only reads and researches. Act mode can write files and make edits.</small></div>
+      </div>
+      <div class="segmented">
+        <button type="button" class="${!isPlan ? 'active' : ''}" data-mode="act">${icon('zap')} Act</button>
+        <button type="button" class="${isPlan ? 'active' : ''}" data-mode="plan">${icon('book')} Plan</button>
+      </div>
+    </div>
+    <div class="list-card mb-12">
+      <div class="toggle-row">
+        <div class="toggle-text"><strong>Auto-approve edits</strong><small>Skip the Allow / Deny prompt for file edits and other tools. Only use this when you trust the task.</small></div>
+        <button class="switch ${state.turbo ? 'on' : ''}" type="button" role="switch" aria-checked="${state.turbo ? 'true' : 'false'}" aria-label="Auto-approve edits" data-toggle="turbo"></button>
+      </div>
+    </div>
+
+    <div class="section-label">Workspace & models</div>
+    <div class="list-card mb-12">
+      <button class="list-row" type="button" data-settings="workspaces">
+        <span class="list-icon amber">${icon('folder')}</span>
+        <span class="list-main"><span class="list-title">Projects & working directory</span><span class="list-sub">${esc(baseName(state.workspace) || 'Current project')} · ${esc(storageSummary())}</span></span>
+        ${icon('chevronRight', 'list-chevron')}
+      </button>
+      <button class="list-row" type="button" data-settings="storage">
+        <span class="list-icon green">${icon('shield')}</span>
+        <span class="list-main"><span class="list-title">Files access</span><span class="list-sub">${esc(storageSummary())}</span></span>
+        ${icon('chevronRight', 'list-chevron')}
+      </button>
+      <button class="list-row" type="button" data-settings="models">
+        <span class="list-icon blue">${icon('cpu')}</span>
+        <span class="list-main"><span class="list-title">Model browser</span><span class="list-sub">${esc(compactModelName(state.model))}</span></span>
+        ${icon('chevronRight', 'list-chevron')}
+      </button>
+      <button class="list-row" type="button" data-settings="keys">
+        <span class="list-icon amber">${icon('key')}</span>
+        <span class="list-main"><span class="list-title">API keys</span><span class="list-sub">Stored privately on this device</span></span>
+        ${icon('chevronRight', 'list-chevron')}
+      </button>
+      <button class="list-row" type="button" data-settings="tokens">
+        <span class="list-icon green">${icon('barChart')}</span>
+        <span class="list-main"><span class="list-title">Token usage</span><span class="list-sub">${fmtInt(state.stats.totalTokens)} tokens used this chat</span></span>
+        ${icon('chevronRight', 'list-chevron')}
+      </button>
+    </div>
+
+    <div class="section-label">Appearance</div>
+    <div class="segmented mb-12" role="group" aria-label="Theme">
+      <button type="button" class="${state.theme === 'system' ? 'active' : ''}" data-theme="system">System</button>
+      <button type="button" class="${state.theme === 'dark' ? 'active' : ''}" data-theme="dark">Dark</button>
+      <button type="button" class="${state.theme === 'light' ? 'active' : ''}" data-theme="light">Light</button>
+    </div>
+
+    <div class="section-label">Sync</div>
+    <div class="info-note">${icon('git')}<span><strong>Local-only in this release.</strong> Projects are plain files inside this app’s private storage, ready for Git-based sync to your PC in a later update.</span></div>
+
+    <div class="row wrap mt-16">
+      <button class="btn ghost small" type="button" data-settings="about">${icon('info')} About Mugil</button>
+      <button class="btn ghost small" type="button" data-settings="new-chat">${icon('refreshCw')} New chat</button>
+    </div>
+  `;
+}
+
+function bindSettings() {
+  const body = sheetBody();
+  if (!body) return;
+  body.querySelectorAll('[data-settings]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-settings');
+      if (target === 'new-chat') {
+        closeSheet();
+        newChat();
+      } else {
+        openSheet(target);
+      }
+    });
+  });
+  body.querySelectorAll('[data-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.getAttribute('data-mode');
+      state.mode = mode;
+      wsSend({ type: 'set_mode', mode });
+      renderSheet();
+      toast(mode === 'plan' ? 'Plan mode — read-only' : 'Act mode — edits need approval');
+    });
+  });
+  const turbo = body.querySelector('[data-toggle="turbo"]');
+  if (turbo) {
+    turbo.addEventListener('click', () => {
+      state.turbo = !state.turbo;
+      wsSend({ type: 'set_turbo_mode', enabled: state.turbo });
+      renderSheet();
+      toast(state.turbo ? 'Auto-approve is on' : 'Auto-approve is off');
+    });
+  }
+  body.querySelectorAll('[data-theme]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyTheme(btn.getAttribute('data-theme'));
+      renderSheet();
+    });
+  });
+}
+
+// ----------------------------------------------------------------- API keys
+
+export async function ensureKeys(force = false) {
+  if (state.keysLoaded && !force) return;
+  try {
+    const res = await api('/api/keys');
+    state.keys = Array.isArray(res.providers) ? res.providers : [];
+    state.keysActive = res.activeProvider || state.keysActive;
+    state.keysLoaded = true;
+  } catch (err) {
+    state.keysLoaded = true;
+    toast(err.message || 'Could not load providers', 'err');
+  }
+}
+
+function visibleKeyProviders() {
+  return Array.isArray(state.keys) ? state.keys : [];
+}
+
+function rememberModelInState(id, provider, extra = {}) {
+  const providerKey = String(provider || state.provider || 'custom');
+  const existing = state.models.find(
+    (m) => m && m.id === id && String(m.provider || '') === providerKey,
+  );
+  if (existing) return existing;
+  const entry = {
+    id,
+    name: id,
+    provider: providerKey,
+    providerLabel: providerInfo(providerKey, '').name,
+    isLocal: false,
+    contextWindow: 128000,
+    supportsTools: true,
+    configured: true,
+    pricing: null,
+    ...extra,
+  };
+  state.models.unshift(entry);
+  return entry;
+}
+
+function providerCardHtml(p) {
+  const info = providerInfo(p.id, p.label);
+  const open = state.expandedProvider === p.id;
+  const configured = Boolean(p.isConfigured);
+  const active = Boolean(p.isActive);
+  const isCustom = p.id === 'custom';
+  const hasKeyField = Boolean(p.keyVar) && p.keyVar !== p.baseVar;
+  const sub = configured
+    ? `${esc(p.maskedKey || (isCustom ? 'Key optional' : 'Configured'))}${active ? ' · In use' : ''}`
+    : isCustom
+      ? 'Any OpenAI-compatible endpoint'
+      : p.id === 'openrouter'
+        ? 'Recommended · one key, many models'
+        : p.local
+          ? 'Local / LAN endpoint · no key needed'
+          : `Connect to ${info.name}`;
+  const baseValue = p.baseUrl || '';
+  const basePlaceholder = p.defaultBaseUrl || p.url || 'https://api.example.com/v1';
+  const saveLabel = configured ? 'Update' : isCustom ? 'Save & use' : p.local ? 'Connect' : 'Save';
+  return `<div class="provider-card ${configured ? 'configured' : ''} ${active ? 'active' : ''} ${open ? 'open' : ''}">
+    <button class="provider-head" type="button" data-provider-toggle="${esc(p.id)}" aria-expanded="${open ? 'true' : 'false'}">
+      <span class="provider-logo">${esc(info.badge)}</span>
+      <span class="provider-main">
+        <span class="provider-name">${esc(info.name)}</span>
+        <span class="provider-sub">${sub}</span>
+      </span>
+      ${configured ? `<span class="pill ${active ? 'accent' : 'green'}">${active ? 'Active' : 'Saved'}</span>` : ''}
+      ${icon('chevronDown')}
+    </button>
+    ${
+      open
+        ? `<div class="provider-form">
+            ${
+              hasKeyField
+                ? `<div class="field">
+                    <label for="key-input-${esc(p.id)}">${isCustom ? 'API key (optional for local endpoints)' : 'API key'}</label>
+                    <div class="field-input-wrap">
+                      <input id="key-input-${esc(p.id)}" type="password" placeholder="${configured ? 'Enter a new key to replace the saved one' : isCustom ? 'Paste your API key (optional)' : 'Paste your API key'}" autocomplete="off" autocapitalize="off" spellcheck="false" />
+                      <button class="icon-btn" type="button" data-toggle-key="${esc(p.id)}" aria-label="Show or hide key">${icon('eye')}</button>
+                    </div>
+                    ${
+                      p.url && !isCustom
+                        ? `<div class="field-hint">Get one at <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" data-open-url="${esc(p.url)}">${esc(String(p.url).replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a></div>`
+                        : ''
+                    }
+                  </div>`
+                : ''
+            }
+            ${
+              p.baseVar
+                ? `<div class="field">
+                    <label for="base-input-${esc(p.id)}">Base URL${isCustom || p.local ? ' (required)' : ' (optional)'}</label>
+                    <div class="field-input-wrap">
+                      <input id="base-input-${esc(p.id)}" type="url" placeholder="${esc(basePlaceholder)}" value="${esc(baseValue)}" autocomplete="off" autocapitalize="off" spellcheck="false" />
+                    </div>
+                    <div class="field-hint">${
+                      isCustom
+                        ? 'Any OpenAI-compatible endpoint: DeepSeek, Groq, xAI, Mistral, Fireworks, a proxy, or your own server (e.g. https://api.deepseek.com/v1).'
+                        : p.local
+                          ? 'Point to a local or LAN endpoint, e.g. http://192.168.1.20:11434/v1.'
+                          : 'Leave blank for the official endpoint. Built-in overrides must stay on the provider’s domain or loopback — use Custom provider for any other API.'
+                    }</div>
+                  </div>`
+                : ''
+            }
+            ${
+              isCustom
+                ? `<div class="field">
+                    <label for="model-input-${esc(p.id)}">Model ID (optional)</label>
+                    <div class="field-input-wrap">
+                      <input id="model-input-${esc(p.id)}" type="text" placeholder="e.g. deepseek-chat" autocomplete="off" autocapitalize="off" spellcheck="false" />
+                    </div>
+                    <div class="field-hint">Save a model now, or leave blank to pick from the endpoint’s /models list (you can also add a model manually in the model browser).</div>
+                  </div>`
+                : ''
+            }
+            <div class="provider-form-actions">
+              <button class="btn primary small" type="button" data-key-save="${esc(p.id)}">${icon('check')} ${esc(saveLabel)}</button>
+              ${
+                configured && !active
+                  ? `<button class="btn soft small" type="button" data-key-use="${esc(p.id)}">Use this provider</button>`
+                  : ''
+              }
+              ${
+                configured
+                  ? `<button class="btn ghost small" type="button" style="color:var(--red)" data-key-remove="${esc(p.id)}">${icon('trash')} Remove</button>`
+                  : ''
+              }
+            </div>
+          </div>`
+        : ''
+    }
+  </div>`;
+}
+
+function keysHtml() {
+  if (!state.keysLoaded) {
+    return '<div class="empty-note"><span class="spinner"></span><br />Loading providers…</div>';
+  }
+  const providers = visibleKeyProviders();
+  const configured = state.keys.filter((k) => k.isConfigured).length;
+  const hasAnyModel = Boolean(state.model);
+  return `
+    ${
+      !configured
+        ? `<div class="info-note mb-12" style="border-color:color-mix(in srgb,var(--accent) 34%,var(--border))">${icon('sparkles')}<span><strong>Welcome to Mugil.</strong> Pick a provider, paste a key, or choose <strong>Custom provider</strong> to use any OpenAI-compatible Base URL. No account or PC needed.</span></div>`
+        : ''
+    }
+    ${providers.map(providerCardHtml).join('')}
+    ${
+      state.profile === 'mobile'
+        ? `<div class="info-note mt-12">${icon('shield')}<span>Keys are saved in this app’s private storage on your phone and are sent only to the provider endpoint you configure. They are never logged or included in chats. Use HTTPS for cloud providers; HTTP is for local or trusted LAN endpoints.</span></div>`
+        : ''
+    }
+    ${
+      configured
+        ? `<div class="row wrap mt-12">
+            <button class="btn soft small" type="button" data-keys-action="models">${icon('cpu')} Browse models${hasAnyModel ? '' : ' next'}</button>
+          </div>`
+        : ''
+    }
+  `;
+}
+
+function bindKeys() {
+  const body = sheetBody();
+  if (!body) return;
+  body.querySelectorAll('[data-open-url]').forEach((link) => {
+    link.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      const url = link.getAttribute('data-open-url');
+      if (url) openExternal(url);
+    });
+  });
+  body.querySelectorAll('[data-provider-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-provider-toggle');
+      state.expandedProvider = state.expandedProvider === id ? null : id;
+      body.innerHTML = keysHtml();
+      bindKeys();
+      if (state.expandedProvider) {
+        const input =
+          body.querySelector(`#key-input-${CSS.escape(state.expandedProvider)}`) ||
+          body.querySelector(`#base-input-${CSS.escape(state.expandedProvider)}`);
+        if (input) setTimeout(() => input.focus(), 60);
+      }
+    });
+  });
+  body.querySelectorAll('[data-toggle-key]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-toggle-key');
+      const input = body.querySelector(`#key-input-${CSS.escape(id)}`);
+      if (!input) return;
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.innerHTML = icon(show ? 'eyeOff' : 'eye');
+    });
+  });
+  body.querySelectorAll('[data-key-save]').forEach((btn) => {
+    btn.addEventListener('click', () => void saveProviderKey(btn.getAttribute('data-key-save'), btn));
+  });
+  body.querySelectorAll('[data-key-use]').forEach((btn) => {
+    btn.addEventListener('click', () => void activateProvider(btn.getAttribute('data-key-use'), btn));
+  });
+  body.querySelectorAll('[data-key-remove]').forEach((btn) => {
+    btn.addEventListener('click', () => void removeProvider(btn.getAttribute('data-key-remove'), btn));
+  });
+  body.querySelectorAll('[data-keys-action="models"]').forEach((btn) => {
+    btn.addEventListener('click', () => openSheet('models'));
+  });
+}
+
+async function saveProviderKey(id, btn) {
+  const provider = state.keys.find((k) => k.id === id);
+  if (!provider) return;
+  const body = sheetBody();
+  const keyInput = body ? body.querySelector(`#key-input-${CSS.escape(id)}`) : null;
+  const baseInput = body ? body.querySelector(`#base-input-${CSS.escape(id)}`) : null;
+  const modelInput = body ? body.querySelector(`#model-input-${CSS.escape(id)}`) : null;
+  const keyVal = keyInput ? keyInput.value.trim() : '';
+  const baseVal = baseInput ? baseInput.value.trim() : '';
+  const modelVal = modelInput ? modelInput.value.trim() : '';
+  const isCustom = provider.id === 'custom';
+  if (isCustom && !baseVal) {
+    toast('Enter the Base URL for your custom provider', 'err');
+    if (baseInput) baseInput.focus();
+    return;
+  }
+  if (provider.local && !baseVal) {
+    toast('Enter the endpoint Base URL', 'err');
+    if (baseInput) baseInput.focus();
+    return;
+  }
+  if (!keyVal && !baseVal && !modelVal && !provider.isConfigured) {
+    toast('Enter an API key or Base URL', 'err');
+    if (keyInput) keyInput.focus();
+    else if (baseInput) baseInput.focus();
+    return;
+  }
+  const payload = { provider: provider.id };
+  if (keyVal && provider.keyVar && provider.keyVar !== provider.baseVar) {
+    payload.keyVar = provider.keyVar;
+    payload.value = keyVal;
+  }
+  if (baseVal && provider.baseVar) {
+    payload.baseVar = provider.baseVar;
+    payload.baseUrl = baseVal;
+  }
+  if (modelVal) payload.model = modelVal;
+  if (btn) btn.disabled = true;
+  try {
+    const hadProvider = state.keys.some((k) => k.isConfigured);
+    const res = await api('/api/keys', { method: 'POST', body: payload });
+    state.keysLoaded = false;
+    state.modelsLoaded = false;
+    state.expandedProvider = null;
+    try {
+      localStorage.setItem('mugil-onboarded', '1');
+    } catch {
+      // ignore
+    }
+    await ensureKeys(true);
+    if (res.activeModel) {
+      state.model = res.activeModel;
+      state.provider = res.provider || provider.id;
+      state.isLocal = Boolean(provider.local);
+      state.modelsActive = res.activeModel;
+      rememberModelInState(res.activeModel, state.provider, { isLocal: Boolean(provider.local) });
+      updateHeader();
+    }
+    toast(isCustom ? 'Custom provider saved' : 'Provider saved');
+    if (!hadProvider || (isCustom && !modelVal)) {
+      openSheet('models', {}, { replace: true });
+      await ensureModels(true, { rerender: true });
+    } else {
+      renderSheet();
+    }
+  } catch (err) {
+    toast(err.message || 'Could not save provider', 'err');
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function activateProvider(id, btn) {
+  const provider = state.keys.find((k) => k.id === id);
+  if (!provider) return;
+  if (btn) btn.disabled = true;
+  try {
+    // The server never returns saved keys, so switch the active provider and
+    // let the already-saved credential stay untouched.
+    await api('/api/keys', { method: 'POST', body: { provider: provider.id } });
+    state.keysLoaded = false;
+    state.modelsLoaded = false;
+    await ensureKeys(true);
+    toast(`${providerInfo(provider.id, provider.label).name} is now active`);
+    renderSheet();
+  } catch (err) {
+    toast(err.message || 'Could not switch provider', 'err');
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function removeProvider(id, btn) {
+  const provider = state.keys.find((k) => k.id === id);
+  if (!provider) return;
+  const ok = await confirmDialog({
+    title: `Remove ${providerInfo(id, provider.label).name} key?`,
+    message: 'Mugil will forget the saved key on this device. You can add it again at any time.',
+    confirmLabel: 'Remove key',
+    danger: true,
+  });
+  if (!ok) return;
+  if (btn) btn.disabled = true;
+  try {
+    await api('/api/keys', { method: 'DELETE', body: { provider: id } });
+    state.keysLoaded = false;
+    state.modelsLoaded = false;
+    await ensureKeys(true);
+    state.expandedProvider = null;
+    toast('Key removed');
+    renderSheet();
+  } catch (err) {
+    toast(err.message || 'Could not remove key', 'err');
+    if (btn) btn.disabled = false;
+  }
+}
+
+// ------------------------------------------------------------- model browser
+
+export async function ensureModels(force = false, { rerender = false } = {}) {
+  if (state.modelsLoading) return;
+  if (state.modelsLoaded && !force) return;
+  state.modelsLoading = true;
+  state.modelsError = '';
+  if (rerender && activeSheet()?.name === 'models') renderSheet();
+  try {
+    const res = await api(`/api/models${force ? '?refresh=1' : ''}`);
+    state.models = Array.isArray(res.models) ? res.models : [];
+    state.modelsActive = res.activeModel || state.modelsActive;
+    state.modelsFetchedAt = res.fetchedAt || '';
+    if (res.activeModel && !state.model) state.model = res.activeModel;
+    state.modelsLoaded = true;
+  } catch (err) {
+    state.modelsError = err.message || 'Could not load models';
+  } finally {
+    state.modelsLoading = false;
+  }
+  if (activeSheet()?.name === 'models') renderSheet();
+}
+
+function filteredModels() {
+  const q = state.modelsQuery.trim().toLowerCase();
+  const providerFilter = state.modelsProvider;
+  return state.models
+    .filter((m) => {
+      if (!m || !m.id) return false;
+      if (state.modelsType === 'cloud' && m.isLocal) return false;
+      if (state.modelsType === 'local' && !m.isLocal) return false;
+      if (providerFilter !== 'all' && String(m.provider || '') !== providerFilter) return false;
+      if (q) {
+        const hay = `${m.id} ${m.name || ''} ${m.providerLabel || ''} ${m.provider || ''} ${m.developer || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if ((a.id === state.model) !== (b.id === state.model)) return a.id === state.model ? -1 : 1;
+      if (Boolean(a.isLocal) !== Boolean(b.isLocal)) return a.isLocal ? -1 : 1;
+      return String(a.name || a.id).localeCompare(String(b.name || b.id));
+    });
+}
+
+function modelMetaHtml(m) {
+  const bits = [];
+  if (m.isLocal) bits.push('<span class="pill green">On device</span>');
+  const ctx = Number(m.contextWindow || m.context_length || 0);
+  if (ctx > 0) bits.push(`<span>${fmtTokens(ctx)} context</span>`);
+  const price = m.pricing || null;
+  const input = price && typeof price.input === 'number' ? price.input : undefined;
+  const output = price && typeof price.output === 'number' ? price.output : undefined;
+  if (input !== undefined || output !== undefined) {
+    const fmtRate = (v) => (v === 0 ? 'Free' : `$${v < 0.01 ? v.toFixed(4) : v.toFixed(2)}`);
+    bits.push(`<span>${input !== undefined ? fmtRate(input) : '?'} in${output !== undefined ? ` / ${fmtRate(output)} out` : ''}</span>`);
+    bits.push('<span>per 1M tok</span>');
+  } else if (m.isLocal) {
+    bits.push('<span>no per-token cost</span>');
+  }
+  if (m.supportsTools === false) bits.push('<span class="pill amber">no tools</span>');
+  return bits.join('');
+}
+
+function modelsListHtml() {
+  const models = filteredModels();
+  if (models.length === 0) {
+    if (state.models.length === 0) return '';
+    return `<div class="empty-note">No models match these filters.<br /><br /><button class="btn soft small" type="button" data-model-reset>Clear filters</button></div>`;
+  }
+  const groups = new Map();
+  for (const m of models) {
+    const key = String(m.providerLabel || m.provider || 'Other');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
+  }
+  let html = '';
+  for (const [group, items] of groups) {
+    html += `<div class="section-label">${esc(cleanProviderLabel(group))} · ${items.length}</div><div class="model-list">`;
+    html += items
+      .map((m) => {
+        const active = m.id === state.model;
+        const info = providerInfo(m.provider, m.providerLabel);
+        return `<button class="model-card ${active ? 'active' : ''}" type="button" data-model-id="${esc(m.id)}" data-model-provider="${esc(m.provider || '')}">
+          <span class="provider-logo" style="${active ? 'background:var(--accent);color:var(--accent-ink)' : ''}">${esc(info.badge)}</span>
+          <span class="model-main">
+            <span class="model-title"><span>${esc(m.name || m.id)}</span>${m.isGo ? '<span class="pill accent">Go</span>' : ''}</span>
+            <span class="model-meta">${modelMetaHtml(m)}</span>
+          </span>
+          <span class="model-check">${icon('check')}</span>
+        </button>`;
+      })
+      .join('');
+    html += '</div>';
+  }
+  return html;
+}
+
+function modelsChipsHtml() {
+  const providers = Array.from(
+    new Map(
+      state.models
+        .filter((m) => m && m.provider)
+        .map((m) => [String(m.provider), String(m.providerLabel || m.provider)]),
+    ).entries(),
+  );
+  return `
+    <div class="segmented mb-12" role="group" aria-label="Model location">
+      <button type="button" class="${state.modelsType === 'all' ? 'active' : ''}" data-model-type="all">All</button>
+      <button type="button" class="${state.modelsType === 'cloud' ? 'active' : ''}" data-model-type="cloud">Cloud</button>
+      <button type="button" class="${state.modelsType === 'local' ? 'active' : ''}" data-model-type="local">Local</button>
+    </div>
+    <div class="chip-row">
+      <button class="chip ${state.modelsProvider === 'all' ? 'active' : ''}" type="button" data-model-provider="all">All providers</button>
+      ${providers
+        .map(
+          ([id, label]) =>
+            `<button class="chip ${state.modelsProvider === id ? 'active' : ''}" type="button" data-model-provider="${esc(id)}">${esc(cleanProviderLabel(label, id))}</button>`,
+        )
+        .join('')}
+    </div>`;
+}
+
+function modelsHtml() {
+  if (state.modelsLoading && state.models.length === 0) {
+    return '<div class="empty-note"><span class="spinner"></span><br />Finding models your keys can use…</div>';
+  }
+  if (state.modelsError) {
+    return `<div class="empty-note"><strong>Couldn’t load models</strong>${esc(state.modelsError)}<br /><br /><button class="btn soft small" type="button" data-model-retry>${icon('refresh')} Try again</button></div>`;
+  }
+  if (state.models.length === 0) {
+    const hasProvider = state.keys.some((k) => k.isConfigured);
+    return `<div class="empty-note"><strong>${hasProvider ? 'No models returned' : 'Add a provider key first'}</strong>${
+      hasProvider
+        ? 'Your provider did not return any models. Check the key, your connection, or refresh.'
+        : 'Models appear here automatically once a provider key is saved.'
+    }<br /><br />${
+      hasProvider
+        ? `<button class="btn soft small" type="button" data-model-retry>${icon('refresh')} Refresh</button>`
+        : `<button class="btn primary small" type="button" data-model-keys>${icon('key')} Add API key</button>`
+    }</div>`;
+  }
+  const filtered = filteredModels().length;
+  const providers = new Set(state.models.map((m) => m.provider)).size;
+  return `
+    <div class="search-box">${icon('search')}<input id="model-search" type="search" placeholder="Search ${state.models.length} models" value="${esc(state.modelsQuery)}" autocomplete="off" autocapitalize="off" spellcheck="false" /></div>
+    ${modelsChipsHtml()}
+    <div class="row between mb-8 text-xs muted">
+      <span>${filtered} of ${state.models.length} models · ${providers} provider${providers === 1 ? '' : 's'}</span>
+      ${state.modelsFetchedAt ? `<span>Updated ${esc(timeAgo(Date.parse(state.modelsFetchedAt)))}</span>` : ''}
+    </div>
+    <div id="model-list">${modelsListHtml()}</div>
+  `;
+}
+
+function renderModelListOnly() {
+  const list = $('#model-list');
+  if (list) list.innerHTML = modelsListHtml();
+  bindModelCards();
+}
+
+function bindModelCards() {
+  const body = sheetBody();
+  if (!body) return;
+  body.querySelectorAll('[data-model-id]').forEach((card) => {
+    card.addEventListener('click', () => {
+      void selectModel(card.getAttribute('data-model-id'), card.getAttribute('data-model-provider') || '');
+    });
+  });
+  const reset = body.querySelector('[data-model-reset]');
+  if (reset) {
+    reset.addEventListener('click', () => {
+      state.modelsQuery = '';
+      state.modelsProvider = 'all';
+      state.modelsType = 'all';
+      renderSheet();
+    });
+  }
+}
+
+function bindModels() {
+  const body = sheetBody();
+  if (!body) return;
+  body.querySelector('[data-model-retry]')?.addEventListener('click', () => {
+    state.modelsLoaded = false;
+    void ensureModels(true, { rerender: true });
+  });
+  body.querySelector('[data-model-keys]')?.addEventListener('click', () => openSheet('keys'));
+  bindModelCards();
+  const search = body.querySelector('#model-search');
+  if (search) {
+    const apply = debounce(() => {
+      state.modelsQuery = search.value;
+      renderModelListOnly();
+    }, 160);
+    search.addEventListener('input', apply);
+  }
+  body.querySelectorAll('[data-model-type]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.modelsType = btn.getAttribute('data-model-type');
+      const fresh = modelsHtml();
+      body.innerHTML = fresh;
+      bindModels();
+    });
+  });
+  body.querySelectorAll('[data-model-provider]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.modelsProvider = btn.getAttribute('data-model-provider');
+      const fresh = modelsHtml();
+      body.innerHTML = fresh;
+      bindModels();
+    });
+  });
+}
+
+async function promptManualModel() {
+  const provider = state.provider || 'custom';
+  const value = await promptDialog({
+    title: 'Add model manually',
+    message: `Enter the model ID to use with ${providerInfo(provider, '').name}.`,
+    placeholder: 'e.g. deepseek-chat',
+    confirmLabel: 'Use model',
+    hint: 'Useful for custom endpoints without a /models listing.',
+  });
+  if (!value) return;
+  try {
+    const res = await api('/api/model', {
+      method: 'POST',
+      body: { model: value, provider },
+    });
+    const activeId = res.activeModel || value;
+    state.model = activeId;
+    state.provider = res.provider || provider;
+    const meta = rememberModelInState(activeId, state.provider, { isLocal: false });
+    state.isLocal = Boolean(meta.isLocal);
+    state.modelsActive = activeId;
+    wsSend({ type: 'set_model', model: activeId, provider: state.provider });
+    closeSheet();
+    toast(`Using ${compactModelName(activeId)}`);
+  } catch (err) {
+    toast(err.message || 'Could not add model', 'err');
+  }
+}
+
+async function selectModel(id, provider) {
+  if (!id) return;
+  const match = state.models.find((m) => m.id === id && (!provider || String(m.provider || '') === provider));
+  try {
+    await api('/api/model', { method: 'POST', body: { model: id, provider: provider || (match && match.provider) } });
+    state.model = id;
+    state.provider = provider || (match && match.provider) || state.provider;
+    state.isLocal = Boolean(match && match.isLocal);
+    state.modelsActive = id;
+    state.lastUsage = state.lastUsage && { ...state.lastUsage };
+    wsSend({ type: 'set_model', model: id, provider: state.provider });
+    updateHeader();
+    closeSheet();
+    toast(`Using ${compactModelName(id)}`);
+  } catch (err) {
+    toast(err.message || 'Could not select model', 'err');
+  }
+}
+
+// ------------------------------------------------------------------- skills
+
+export async function ensureSkills(force = false, { rerender = false } = {}) {
+  if (state.galleryLoading) return;
+  if (state.galleryLoaded && !force) return;
+  state.galleryLoading = true;
+  state.galleryError = '';
+  if (rerender && activeSheet()?.name === 'skills') renderSheet();
+  try {
+    const [installedRes, galleryRes] = await Promise.all([
+      api('/api/skills'),
+      api('/api/skills/gallery'),
+    ]);
+    state.skills = Array.isArray(installedRes.skills) ? installedRes.skills : [];
+    state.gallery = Array.isArray(galleryRes.gallery) ? galleryRes.gallery : [];
+    state.galleryLoaded = true;
+  } catch (err) {
+    state.galleryError = err.message || 'Could not load skills';
+  } finally {
+    state.galleryLoading = false;
+  }
+  if (activeSheet()?.name === 'skills') renderSheet();
+}
+
+function galleryCategories() {
+  return Array.from(new Set(state.gallery.map((s) => s.category).filter(Boolean))).sort();
+}
+
+function filteredGallery() {
+  const q = state.skillQuery.trim().toLowerCase();
+  return state.gallery.filter((s) => {
+    if (state.skillCategory !== 'all' && s.category !== state.skillCategory) return false;
+    if (q) {
+      const hay = `${s.id} ${s.name || ''} ${s.description || ''} ${(s.tags || []).join(' ')} ${s.category || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function filteredInstalled() {
+  const q = state.skillQuery.trim().toLowerCase();
+  return state.skills.filter((s) => {
+    if (!q) return true;
+    return `${s.name} ${s.description || ''} ${(s.tags || []).join(' ')} ${s.source || ''}`
+      .toLowerCase()
+      .includes(q);
+  });
+}
+
+function skillCardHtml(s) {
+  const glyph = skillGlyph(s.category);
+  return `<button class="skill-card ${s.installed ? 'installed' : ''}" type="button" data-gallery-skill="${esc(s.id)}">
+    <span class="skill-top">
+      <span class="skill-glyph ${glyph.cls}">${icon(glyph.icon)}</span>
+      <span class="skill-name">${esc(s.name || s.id)}</span>
+    </span>
+    <span class="skill-desc">${esc(s.description || '')}</span>
+    <span class="skill-foot">
+      <span>${esc(s.category || 'General')}</span>
+      <span class="pill ${s.installed ? 'green' : ''}">${s.installed ? 'Installed' : 'View'}</span>
+    </span>
+  </button>`;
+}
+
+function installedRowHtml(s) {
+  const sourceTone = s.source === 'workspace' ? 'accent' : s.source === 'global' ? 'blue' : 'gray';
+  return `<div class="list-row" data-installed-row="${esc(s.name)}">
+    <span class="list-icon purple">${icon('sparkles')}</span>
+    <button class="list-main" type="button" data-installed-open="${esc(s.name)}" style="text-align:left;background:none;border:0;padding:0;color:inherit">
+      <span class="list-title">${esc(s.name)}</span>
+      <span class="list-sub">${esc(s.description || '')}</span>
+    </button>
+    <span class="pill ${sourceTone}">${esc(s.source || 'skill')}</span>
+    <button class="switch ${s.enabled ? 'on' : ''}" type="button" role="switch" aria-checked="${s.enabled ? 'true' : 'false'}" aria-label="Toggle ${esc(s.name)}" data-skill-toggle="${esc(s.name)}"></button>
+  </div>`;
+}
+
+function skillsBodyInnerHtml() {
+  const q = state.skillQuery.trim().toLowerCase();
+  if (state.skillTab === 'installed') {
+    const installed = filteredInstalled();
+    if (installed.length === 0) {
+      return `<div class="empty-note"><strong>${q ? 'No matching skills' : 'No skills installed yet'}</strong>${q ? 'Try a different search.' : 'Open the Gallery tab to add curated skills like API Designer, Code Review or Security Audit.'}<br /><br /><button class="btn soft small" type="button" data-skill-tab="gallery">Browse gallery</button></div>`;
+    }
+    return `<div class="list-card">${installed.map(installedRowHtml).join('')}</div>
+      <div class="info-note mt-12">${icon('info')}<span>Enabled skills are offered to Mugil in chat and can activate automatically when your request matches their triggers. Tap a skill to read its instructions.</span></div>`;
+  }
+  const items = filteredGallery();
+  if (items.length === 0) {
+    return `<div class="empty-note"><strong>No skills match</strong>Try another category or search phrase.<br /><br /><button class="btn soft small" type="button" data-skill-clear>Clear filters</button></div>`;
+  }
+  return `<div class="skill-grid">${items.map(skillCardHtml).join('')}</div>
+    <div class="info-note mt-12">${icon('sparkles')}<span>Skills are reusable playbooks that teach Mugil a workflow — review, API design, testing and more. Installed skills live in this project’s private <span class="mono">.mugil/skills</span> folder.</span></div>`;
+}
+
+function skillsHtml() {
+  if (state.galleryLoading && !state.galleryLoaded) {
+    return '<div class="empty-note"><span class="spinner"></span><br />Loading the skill gallery…</div>';
+  }
+  if (state.galleryError && !state.galleryLoaded) {
+    return `<div class="empty-note"><strong>Couldn’t load skills</strong>${esc(state.galleryError)}<br /><br /><button class="btn soft small" type="button" data-skill-retry>${icon('refresh')} Try again</button></div>`;
+  }
+  const installedCount = state.gallery.filter((s) => s.installed).length;
+  const totalInstalled = state.skills.length;
+  const categories = galleryCategories();
+  return `
+    <div class="segmented mb-12" role="tablist">
+      <button type="button" role="tab" aria-selected="${state.skillTab === 'gallery'}" class="${state.skillTab === 'gallery' ? 'active' : ''}" data-skill-tab="gallery">Gallery</button>
+      <button type="button" role="tab" aria-selected="${state.skillTab === 'installed'}" class="${state.skillTab === 'installed' ? 'active' : ''}" data-skill-tab="installed">Installed${totalInstalled ? ` · ${totalInstalled}` : ''}</button>
+    </div>
+    <div class="search-box">${icon('search')}<input id="skill-search" type="search" placeholder="Search skills, e.g. review, security, tests" value="${esc(state.skillQuery)}" autocomplete="off" autocapitalize="off" spellcheck="false" /></div>
+    ${
+      state.skillTab === 'gallery'
+        ? `<div class="chip-row">
+            <button class="chip ${state.skillCategory === 'all' ? 'active' : ''}" type="button" data-skill-cat="all">All${installedCount ? ` · ${installedCount} installed` : ''}</button>
+            ${categories
+              .map(
+                (cat) =>
+                  `<button class="chip ${state.skillCategory === cat ? 'active' : ''}" type="button" data-skill-cat="${esc(cat)}">${esc(cat)}</button>`,
+              )
+              .join('')}
+          </div>`
+        : ''
+    }
+    <div id="skills-content">${skillsBodyInnerHtml()}</div>
+  `;
+}
+
+function renderSkillsContentOnly() {
+  const content = $('#skills-content');
+  if (content) content.innerHTML = skillsBodyInnerHtml();
+  bindSkillsContent();
+}
+
+function bindSkillsContent() {
+  const body = sheetBody();
+  if (!body) return;
+  body.querySelectorAll('[data-gallery-skill]').forEach((card) => {
+    card.addEventListener('click', () => {
+      openSheet('skill', { kind: 'gallery', id: card.getAttribute('data-gallery-skill') });
+    });
+  });
+  body.querySelectorAll('[data-installed-open]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openSheet('skill', { kind: 'installed', id: btn.getAttribute('data-installed-open') });
+    });
+  });
+  body.querySelectorAll('[data-skill-toggle]').forEach((sw) => {
+    sw.addEventListener('click', async () => {
+      const name = sw.getAttribute('data-skill-toggle');
+      const current = state.skills.find((s) => s.name === name);
+      if (!current) return;
+      try {
+        const res = await api('/api/skills/toggle', {
+          method: 'POST',
+          body: { name, enabled: !current.enabled },
+        });
+        current.enabled = Boolean(res.enabled);
+        sw.classList.toggle('on', current.enabled);
+        sw.setAttribute('aria-checked', current.enabled ? 'true' : 'false');
+        toast(`${name} ${current.enabled ? 'enabled' : 'disabled'}`);
+      } catch (err) {
+        toast(err.message || 'Could not toggle skill', 'err');
+      }
+    });
+  });
+  body.querySelector('[data-skill-clear]')?.addEventListener('click', () => {
+    state.skillQuery = '';
+    state.skillCategory = 'all';
+    renderSheet();
+  });
+  body.querySelector('[data-skill-tab="gallery"]')?.addEventListener('click', () => {
+    state.skillTab = 'gallery';
+    renderSheet();
+  });
+}
+
+function bindSkills() {
+  const body = sheetBody();
+  if (!body) return;
+  body.querySelector('[data-skill-retry]')?.addEventListener('click', () => {
+    void ensureSkills(true, { rerender: true });
+  });
+  body.querySelectorAll('[data-skill-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.skillTab = btn.getAttribute('data-skill-tab');
+      state.skillQuery = '';
+      renderSheet();
+    });
+  });
+  body.querySelectorAll('[data-skill-cat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.skillCategory = btn.getAttribute('data-skill-cat');
+      const fresh = skillsHtml();
+      body.innerHTML = fresh;
+      bindSkills();
+    });
+  });
+  const search = body.querySelector('#skill-search');
+  if (search) {
+    const apply = debounce(() => {
+      state.skillQuery = search.value;
+      renderSkillsContentOnly();
+    }, 160);
+    search.addEventListener('input', apply);
+  }
+  bindSkillsContent();
+}
+
+// ------------------------------------------------------------ skill detail
+
+function stripFrontmatter(markdown) {
+  const text = String(markdown || '').replace(/\r\n/g, '\n');
+  if (text.startsWith('---\n')) {
+    const end = text.indexOf('\n---', 4);
+    if (end > 0) return text.slice(end + 4).replace(/^\n+/, '');
+  }
+  return text;
+}
+
+async function loadSkillDetail(params) {
+  const body = sheetBody();
+  if (!body) return;
+  try {
+    let detail;
+    if (params.kind === 'gallery') {
+      const res = await api(`/api/skills/gallery/${encodeURIComponent(params.id)}`);
+      detail = { ...res.skill, kind: 'gallery' };
+    } else {
+      const res = await api(`/api/skills/${encodeURIComponent(params.id)}`);
+      detail = { ...res.skill, content: res.content || '', assets: res.assets || [], kind: 'installed' };
+    }
+    state.skillDetail = detail;
+    if (activeSheet()?.name === 'skill') renderSkillDetail(detail);
+  } catch (err) {
+    if (activeSheet()?.name === 'skill') {
+      body.innerHTML = `<div class="empty-note"><strong>Couldn’t load skill</strong>${esc(err.message || '')}</div>`;
+    }
+  }
+}
+
+function renderSkillDetail(detail) {
+  const body = sheetBody();
+  if (!body) return;
+  const title = sheetTitle();
+  const displayName = detail.name || detail.id;
+  if (title) title.textContent = displayName;
+  let contentHtml = renderMarkdown(stripFrontmatter(detail.content || ''));
+  const glyph = skillGlyph(detail.category);
+  const installed = Boolean(detail.installed);
+  const metaBits = [
+    detail.category ? `<span class="pill ${glyph.cls === 'purple' ? 'purple' : glyph.cls === 'blue' ? 'blue' : 'accent'}">${esc(detail.category)}</span>` : '',
+    detail.version ? `<span class="pill">v${esc(detail.version)}</span>` : '',
+    detail.license ? `<span class="pill">${esc(detail.license)}</span>` : '',
+    detail.author ? `<span class="text-xs faint">${esc(detail.author)}</span>` : '',
+  ]
+    .filter(Boolean)
+    .join('');
+  const isInstalledSkill = detail.kind === 'installed';
+  body.innerHTML = `
+    <div class="skill-detail-hero">
+      <span class="skill-glyph ${glyph.cls}">${icon(glyph.icon)}</span>
+      <div class="grow">
+        <h3>${esc(displayName)}</h3>
+        <p>${esc(detail.description || '')}</p>
+        <div class="row wrap mt-8">${metaBits}</div>
+      </div>
+    </div>
+    <div class="row wrap mb-12">
+      ${
+        isInstalledSkill
+          ? ''
+          : installed
+            ? `<button class="btn danger small" type="button" data-skill-detail-act="uninstall">${icon('trash')} Uninstall</button>`
+            : `<button class="btn primary small" type="button" data-skill-detail-act="install">${icon('download')} Install to project</button>`
+      }
+      ${
+        detail.kind === 'installed' && detail.source !== 'builtin'
+          ? `<button class="btn danger small" type="button" data-skill-detail-act="uninstall-installed">${icon('trash')} Uninstall</button>`
+          : ''
+      }
+      <button class="btn soft small" type="button" data-skill-detail-act="use">${icon('message')} Use in chat</button>
+    </div>
+    ${detail.assets && detail.assets.length ? `<div class="info-note mb-12">${icon('package')}<span>Includes ${detail.assets.length} supporting file${detail.assets.length === 1 ? '' : 's'} next to SKILL.md.</span></div>` : ''}
+    <div class="skill-content md-body" id="skill-content">${contentHtml}</div>
+    ${
+      detail.upstreamUrl
+        ? `<div class="info-note mt-12">${icon('link')}<span>Upstream: <a href="${esc(detail.upstreamUrl)}" target="_blank" rel="noopener noreferrer" data-open-url="${esc(detail.upstreamUrl)}">${esc(String(detail.upstreamUrl).replace(/^https?:\/\//, ''))}</a></span></div>`
+        : ''
+    }
+  `;
+  enhanceMarkdown(body.querySelector('#skill-content'));
+  body.querySelectorAll('[data-open-url]').forEach((link) => {
+    link.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      openExternal(link.getAttribute('data-open-url'));
+    });
+  });
+  body.querySelectorAll('[data-skill-detail-act]').forEach((btn) => {
+    btn.addEventListener('click', () => void handleSkillDetailAction(btn.getAttribute('data-skill-detail-act'), detail));
+  });
+}
+
+async function handleSkillDetailAction(act, detail) {
+  const displayName = detail.name || detail.id;
+  try {
+    if (act === 'install') {
+      await api('/api/skills/install', {
+        method: 'POST',
+        body: { type: 'gallery', source: detail.id, target: 'workspace' },
+      });
+      toast(`${displayName} installed`);
+      state.galleryLoaded = false;
+      await ensureSkills(true);
+      if (activeSheet()?.name === 'skill') {
+        await loadSkillDetail({ kind: 'gallery', id: detail.id });
+      }
+    } else if (act === 'uninstall') {
+      await api(`/api/skills/${encodeURIComponent(detail.id)}?target=workspace`, { method: 'DELETE' });
+      toast(`${displayName} uninstalled`);
+      state.galleryLoaded = false;
+      await ensureSkills(true);
+      if (activeSheet()?.name === 'skill') {
+        await loadSkillDetail({ kind: 'gallery', id: detail.id });
+      }
+    } else if (act === 'uninstall-installed') {
+      await api(`/api/skills/${encodeURIComponent(displayName)}?target=${detail.source === 'global' ? 'global' : 'workspace'}`, { method: 'DELETE' });
+      toast(`${displayName} uninstalled`);
+      state.galleryLoaded = false;
+      await ensureSkills(true);
+      backSheet();
+    } else if (act === 'use') {
+      closeSheet();
+      const input = $('#composer-input');
+      if (input) {
+        input.value = `Use the ${displayName} skill to `;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+      }
+      scrollChatToBottom();
+      toast(`${displayName} added to your prompt`);
+    }
+  } catch (err) {
+    toast(err.message || 'Action failed', 'err');
+  }
+}
+
+// ------------------------------------------------------- storage & file access
+
+const STORAGE_ASKED_KEY = 'mugil-storage-asked';
+
+function readNativeStorage() {
+  try {
+    const apiBridge = window.MugilAndroid;
+    if (apiBridge && typeof apiBridge.getStorageStatus === 'function') {
+      const parsed = JSON.parse(String(apiBridge.getStorageStatus() || '{}'));
+      return { ...parsed, nativeAvailable: true };
+    }
+  } catch {
+    // not running inside the Android shell
+  }
+  return null;
+}
+
+export function storageSummary() {
+  if (state.storageMode === 'shared') return 'All files access · Documents/Mugil';
+  return state.nativeStorage && state.nativeStorage.nativeAvailable
+    ? 'Limited access · app storage'
+    : 'Limited access · app storage';
+}
+
+export async function ensureStorage(force = false) {
+  const native = readNativeStorage();
+  if (native) state.nativeStorage = native;
+  if (state.storageLoaded && !force) return;
+  try {
+    const res = await api('/api/storage');
+    state.storageMode = res.mode === 'shared' ? 'shared' : 'private';
+    state.storageBase = res.base || '';
+    state.storagePrivateBase = res.privateBase || '';
+    state.storageSharedBase = res.sharedBase || (native && native.storageRoot) || '';
+    state.storageLoaded = true;
+  } catch {
+    // keep previous values
+  }
+}
+
+function storageHtml() {
+  const native = state.nativeStorage;
+  const nativeAvailable = Boolean(native && native.nativeAvailable);
+  const allFiles = Boolean(native && native.allFiles);
+  const mode = state.storageMode === 'shared' ? 'shared' : 'private';
+  const sharedPath = state.storageSharedBase || (native && native.storageRoot) || 'Documents/Mugil';
+  const privatePath = state.storagePrivateBase || (native && native.appStorageRoot) || 'App storage (private)';
+  const currentPath = state.workspace || state.storageBase || (mode === 'shared' ? sharedPath : privatePath);
+  const pending = Boolean(state.storagePermissionPending);
+
+  return `
+    <div class="storage-hero ${mode === 'shared' ? 'shared' : ''}">
+      <span class="storage-hero-icon">${icon(mode === 'shared' ? 'shield' : 'lock')}</span>
+      <div class="grow">
+        <strong>${mode === 'shared' ? 'All files access is on' : 'Limited access is on'}</strong>
+        <p>${
+          mode === 'shared'
+            ? 'Mugil works directly inside Documents/Mugil on your device. Projects are regular folders you can see in the Files app or sync with a PC.'
+            : 'Imports use Android’s system file picker and are copied into Mugil’s private app storage. No broad storage permission is needed.'
+        }</p>
+      </div>
+    </div>
+
+    ${
+      pending
+        ? `<div class="info-note mb-12" style="border-color:color-mix(in srgb,var(--accent) 40%,var(--border))">${icon('info')}<span><strong>Android Settings is open.</strong> Turn on <em>Allow access to manage all files</em> for Mugil, then come back to this screen — we’ll switch to Documents/Mugil automatically.</span></div>`
+        : ''
+    }
+
+    <div class="section-label">Access level</div>
+    <div class="list-card mb-12">
+      <div class="list-row" style="align-items:flex-start">
+        <span class="list-icon blue">${icon('folder')}</span>
+        <span class="list-main" style="white-space:normal">
+          <span class="list-title">Limited access <span class="pill ${mode === 'private' ? 'green' : ''}" style="margin-left:4px">${mode === 'private' ? 'Active' : 'Available'}</span></span>
+          <span class="list-sub" style="white-space:normal">You pick files with Android’s system picker and Mugil copies them into its private app storage. Great for keeping everything sandboxed.</span>
+        </span>
+      </div>
+      <div class="list-row" style="align-items:flex-start;flex-wrap:wrap;gap:8px">
+        <span class="list-icon amber">${icon('shield')}</span>
+        <span class="list-main" style="white-space:normal;flex:1 1 190px">
+          <span class="list-title">All files access <span class="pill ${mode === 'shared' ? 'green' : allFiles ? 'blue' : ''}" style="margin-left:4px">${mode === 'shared' ? 'Active' : allFiles ? 'Granted' : 'Optional'}</span></span>
+          <span class="list-sub" style="white-space:normal">Work directly in <span class="mono">${esc(sharedPath)}</span> and create as many projects as you like.</span>
+        </span>
+        <span class="row" style="margin-left:45px;flex:0 0 auto">
+          ${
+            mode === 'shared'
+              ? ''
+              : allFiles
+                ? `<button class="btn soft small" type="button" data-storage-mode="shared">Use device storage</button>`
+                : nativeAvailable
+                  ? `<button class="btn primary small" type="button" data-storage-request>${icon('shield')} Allow access</button>`
+                  : '<span class="text-xs faint">Available in the Android app</span>'
+          }
+        </span>
+      </div>
+    </div>
+
+    <div class="section-label">Where projects are saved</div>
+    <div class="segmented mb-12" role="group" aria-label="Storage location">
+      <button type="button" class="${mode === 'private' ? 'active' : ''}" data-storage-mode="private">App storage</button>
+      <button type="button" class="${mode === 'shared' ? 'active' : ''}" data-storage-mode="shared">Device storage</button>
+    </div>
+    <div class="card card-pad mb-12">
+      <div class="row between mb-8">
+        <small class="section-label" style="margin:0">Working directory</small>
+        <button class="btn ghost small" type="button" data-copy-path="${esc(currentPath)}">${icon('copy')} Copy path</button>
+      </div>
+      <div class="workdir-path mono">${esc(currentPath)}</div>
+      <div class="field-hint mt-8">${
+        mode === 'shared'
+          ? `Projects are created inside ${esc(sharedPath)}. Other apps and your PC can open the same folders.`
+          : `Projects are created inside Mugil’s private app storage${privatePath ? ` (${esc(privatePath)})` : ''}. Only Mugil can open these folders.`
+      }</div>
+    </div>
+    <div class="info-note">${icon('info')}<span>${
+      allFiles || !nativeAvailable
+        ? 'Switching storage opens the “default” project in the new location. Existing projects stay where they are — switch location again to see them.'
+        : 'All files access is a special Android permission. You can grant or revoke it any time in Android Settings → Special app access → All files access → Mugil.'
+    }</span></div>
+  `;
+}
+
+function bindStorage() {
+  const body = sheetBody();
+  if (!body) return;
+  body.querySelectorAll('[data-storage-request]').forEach((btn) => {
+    btn.addEventListener('click', () => void requestAllFilesAccess());
+  });
+  body.querySelectorAll('[data-storage-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.getAttribute('data-storage-mode');
+      if (mode === 'shared' && !(state.nativeStorage && state.nativeStorage.allFiles)) {
+        void requestAllFilesAccess();
+        return;
+      }
+      void changeStorageMode(mode);
+    });
+  });
+  body.querySelectorAll('[data-copy-path]').forEach((btn) => {
+    btn.addEventListener('click', () => copyText(btn.getAttribute('data-copy-path') || '', 'Path copied'));
+  });
+}
+
+export async function requestAllFilesAccess() {
+  await ensureStorage(true);
+  const native = state.nativeStorage;
+  if (!native || !native.nativeAvailable || !window.MugilAndroid) {
+    toast('All files access is available in the Android app', 'err');
+    return;
+  }
+  try {
+    window.MugilAndroid.requestAllFilesAccess();
+    state.storagePermissionPending = true;
+    toast('Turn on All files access for Mugil, then come back');
+    if (activeSheet()?.name === 'storage') renderSheet();
+  } catch {
+    toast('Could not open Android settings', 'err');
+  }
+}
+
+async function changeStorageMode(mode) {
+  const target = mode === 'shared' ? 'shared' : 'private';
+  if (target === state.storageMode) return;
+  try {
+    const res = await api('/api/storage/mode', { method: 'POST', body: { mode: target } });
+    state.storageMode = res.mode === 'shared' ? 'shared' : 'private';
+    if (res.base) {
+      state.storageBase = res.base;
+      state.workspacesBase = res.base;
+    }
+    if (res.root) {
+      state.workspace = res.root;
+      state.workspacePath = res.root;
+    }
+    state.turns = [];
+    state.live = null;
+    state.busy = false;
+    state.diffs = [];
+    state.diffsLoaded = false;
+    state.filesView = { ...state.filesView, folder: '', query: '', file: null };
+    state.panel.view = 'list';
+    updateHeader();
+    actions.renderChat?.();
+    await Promise.all([refreshFiles({ silent: true }), refreshDiffs({ silent: true })]);
+    if (activeSheet()?.name === 'storage' || activeSheet()?.name === 'workspaces') renderSheet();
+    toast(
+      target === 'shared'
+        ? 'All files access on — projects now save in Documents/Mugil'
+        : 'Using limited access and private app storage',
+    );
+  } catch (err) {
+    toast(err.message || 'Could not change storage', 'err');
+    if (activeSheet()?.name === 'storage') renderSheet();
+  }
+}
+
+export async function handleStorageVisibility() {
+  if (!state.storagePermissionPending) return;
+  const native = readNativeStorage();
+  if (native) state.nativeStorage = native;
+  state.storagePermissionPending = false;
+  if (native && native.allFiles) {
+    await changeStorageMode('shared');
+  } else {
+    if (activeSheet()?.name === 'storage') renderSheet();
+    toast('Still on limited access — you can allow it any time');
+  }
+}
+
+export async function promptStorageOnce() {
+  if (!state.nativeStorage) await ensureStorage(true);
+  const native = state.nativeStorage;
+  if (!native || !native.nativeAvailable) return;
+  if (state.storageMode === 'shared') return;
+  let asked = false;
+  try {
+    asked = localStorage.getItem(STORAGE_ASKED_KEY) === '1';
+  } catch {
+    asked = false;
+  }
+  if (asked) return;
+  try {
+    localStorage.setItem(STORAGE_ASKED_KEY, '1');
+  } catch {
+    // ignore
+  }
+  openSheet('storage');
+}
+
+// ---------------------------------------------------------------- projects
+
+export async function ensureWorkspaces() {
+  if (state.workspacesLoading) return;
+  state.workspacesLoading = true;
+  try {
+    const res = await api('/api/workspaces');
+    state.workspaces = Array.isArray(res.workspaces) ? res.workspaces : [];
+    state.workspacesBase = res.base || '';
+    state.workspace = res.current || state.workspace;
+    if (res.mode === 'shared' || res.mode === 'private') state.storageMode = res.mode;
+    if (res.privateBase) state.storagePrivateBase = res.privateBase;
+    if (res.sharedBase) state.storageSharedBase = res.sharedBase;
+  } catch (err) {
+    toast(err.message || 'Could not load projects', 'err');
+  } finally {
+    state.workspacesLoading = false;
+  }
+}
+
+function workspacesHtml() {
+  if (state.workspacesLoading && state.workspaces.length === 0) {
+    return '<div class="empty-note"><span class="spinner"></span><br />Loading projects…</div>';
+  }
+  const current = state.workspacePath || state.workspace;
+  const shared = state.storageMode === 'shared';
+  const base = state.storageBase || state.workspacesBase;
+  return `
+    <div class="workdir-card">
+      <span class="list-icon amber" style="width:38px;height:38px">${icon('folder')}</span>
+      <div class="workdir-main">
+        <small>Working directory</small>
+        <code title="${esc(current)}">${esc(current || 'Loading…')}</code>
+        <span class="workdir-meta">${shared ? 'Device storage · All files access' : 'App storage · Limited access'}${state.workspaces.length ? ` · ${state.workspaces.length} project${state.workspaces.length === 1 ? '' : 's'}` : ''}</span>
+      </div>
+      <button class="icon-btn" type="button" data-copy-path="${esc(current || '')}" aria-label="Copy working directory">${icon('copy')}</button>
+    </div>
+    <div class="row between mb-8">
+      <span class="section-label" style="margin:0">All projects${base ? ` · ${esc(base)}` : ''}</span>
+      <button class="btn ghost small" type="button" data-ws-storage>${icon('shield')} Files access</button>
+    </div>
+    ${state.workspaces
+      .map((ws) => {
+        const isCurrent = ws.current || ws.path === current;
+        const initial = (ws.name || '?').replace(/^[^a-zA-Z0-9]+/, '').slice(0, 1) || 'P';
+        return `<div class="ws-card ${isCurrent ? 'current' : ''}">
+          <span class="ws-avatar">${esc(initial)}</span>
+          <button class="ws-main" type="button" data-ws-switch="${esc(ws.path)}" style="text-align:left;background:none;border:0;padding:0;color:inherit">
+            <span class="ws-name">${esc(ws.name)}</span>
+            <span class="ws-meta">${ws.files} file${ws.files === 1 ? '' : 's'}${ws.updatedAt ? ` · ${esc(timeAgo(ws.updatedAt))}` : ''}${isCurrent ? ' · open' : ''}</span>
+            <span class="ws-path mono" title="${esc(ws.path)}">${esc(ws.path)}</span>
+          </button>
+          ${
+            isCurrent
+              ? `<span class="pill accent">Current</span>`
+              : `<button class="icon-btn" type="button" data-ws-delete="${esc(ws.name)}" aria-label="Delete project ${esc(ws.name)}">${icon('trash')}</button>`
+          }
+        </div>`;
+      })
+      .join('')}
+    <div class="section-label">New project</div>
+    <div class="new-workspace">
+      <input id="new-workspace-name" type="text" placeholder="my-project" maxlength="48" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      <button class="btn primary" type="button" data-ws-create>Create</button>
+    </div>
+    <div class="field-hint mt-8">Every project gets its own folder (if the name is taken, Mugil uses <span class="mono">-2</span>, <span class="mono">-3</span>…). Saved in ${shared ? 'device storage (Documents/Mugil)' : 'Mugil’s private app storage'}${base ? `: <span class="mono">${esc(base)}</span>` : ''}. Chat history, files and skills are kept separate for every project.</div>
+  `;
+}
+
+function bindWorkspaces() {
+  const body = sheetBody();
+  if (!body) return;
+  body.querySelectorAll('[data-copy-path]').forEach((btn) => {
+    btn.addEventListener('click', () => copyText(btn.getAttribute('data-copy-path') || '', 'Path copied'));
+  });
+  const storageBtn = body.querySelector('[data-ws-storage]');
+  if (storageBtn) storageBtn.addEventListener('click', () => openSheet('storage'));
+  body.querySelectorAll('[data-ws-switch]').forEach((btn) => {
+    btn.addEventListener('click', () => void switchWorkspace(btn.getAttribute('data-ws-switch')));
+  });
+  body.querySelectorAll('[data-ws-delete]').forEach((btn) => {
+    btn.addEventListener('click', () => void deleteWorkspace(btn.getAttribute('data-ws-delete')));
+  });
+  const createBtn = body.querySelector('[data-ws-create]');
+  const input = body.querySelector('#new-workspace-name');
+  if (createBtn && input) {
+    const create = () => void createWorkspace(input.value);
+    createBtn.addEventListener('click', create);
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        create();
+      }
+    });
+  }
+}
+
+async function switchWorkspace(path) {
+  if (!path) return;
+  try {
+    const res = await api('/api/workspace', { method: 'POST', body: { path } });
+    state.workspace = res.root || path;
+    state.workspacePath = res.root || path;
+    state.turns = [];
+    state.live = null;
+    state.diffs = [];
+    state.diffsLoaded = false;
+    state.filesView = { ...state.filesView, folder: '', query: '', file: null };
+    state.panel.view = 'list';
+    closeSheet();
+    updateHeader();
+    actions.renderChat?.();
+    await Promise.all([refreshFiles(), refreshDiffs({ silent: true })]);
+    toast(`Switched to ${baseName(state.workspace)}`);
+  } catch (err) {
+    toast(err.message || 'Could not switch project', 'err');
+  }
+}
+
+async function createWorkspace(rawName) {
+  const name = String(rawName || '').trim();
+  if (!name) {
+    toast('Give your project a name', 'err');
+    return;
+  }
+  try {
+    const res = await api('/api/workspaces/create', { method: 'POST', body: { name } });
+    state.workspace = res.root;
+    state.workspacePath = res.root;
+    state.turns = [];
+    state.live = null;
+    state.diffs = [];
+    state.diffsLoaded = false;
+    state.filesView = { ...state.filesView, folder: '', query: '', file: null };
+    state.panel.view = 'list';
+    closeSheet();
+    updateHeader();
+    actions.renderChat?.();
+    await Promise.all([refreshFiles(), refreshDiffs({ silent: true })]);
+    toast(`Created ${res.name || name}`);
+  } catch (err) {
+    toast(err.message || 'Could not create project', 'err');
+  }
+}
+
+async function deleteWorkspace(name) {
+  const ok = await confirmDialog({
+    title: `Delete “${name}”?`,
+    message: 'All files in this project will be permanently removed from this phone.',
+    confirmLabel: 'Delete project',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await api('/api/workspaces/delete', { method: 'POST', body: { name } });
+    toast('Project deleted');
+    await ensureWorkspaces();
+    renderSheet();
+  } catch (err) {
+    toast(err.message || 'Could not delete project', 'err');
+  }
+}
+
+// -------------------------------------------------------------------- about
+
+function aboutHtml() {
+  return `
+    <div class="center" style="padding:10px 0 6px">
+      <div class="empty-mark" style="margin:0 auto 12px;width:64px;height:64px">${markSvg()}</div>
+      <h3 style="margin:0;font-size:21px;letter-spacing:-0.02em">Mugil for Android</h3>
+      <div class="text-sm muted" style="margin-top:3px">Version ${esc(state.version || '0.11.1')} · standalone, local-first</div>
+    </div>
+    <div class="info-note mb-12">${icon('shield')}<span><strong>Your phone, your keys, your files.</strong> The agent, token pipeline and project storage all run on this device. API keys and chats never pass through a Mugil server.</span></div>
+    <button class="gh-card" type="button" data-open-github="${GITHUB_URL}">
+      <span class="list-icon gray">${icon('github')}</span>
+      <span class="list-main"><span class="list-title">Mugil on GitHub</span><span class="list-sub">github.com/auarunkumar1/mugil-ide</span></span>
+      ${icon('external', 'list-chevron')}
+    </button>
+    <div class="row wrap mb-12">
+      <button class="btn soft small" type="button" data-open-github="${GITHUB_RELEASES_URL}">${icon('package')} Releases</button>
+      <button class="btn ghost small" type="button" data-open-github="${GITHUB_ISSUES_URL}">${icon('message')} Report an issue</button>
+    </div>
+    <div class="list-card mb-12">
+      <div class="list-row"><span class="list-icon green">${icon('check')}</span><span class="list-main"><span class="list-title">Chat + coding agent</span><span class="list-sub">Reads, writes, edits and organises project files</span></span></div>
+      <div class="list-row"><span class="list-icon green">${icon('check')}</span><span class="list-main"><span class="list-title">Files, diffs & skills</span><span class="list-sub">Import with Android’s picker, review changes, install skills</span></span></div>
+      <div class="list-row"><span class="list-icon green">${icon('check')}</span><span class="list-main"><span class="list-title">Token counter & ledger</span><span class="list-sub">Live usage, cache hits, savings and context checkpoints</span></span></div>
+    </div>
+    <div class="section-label">Not included on the phone</div>
+    <div class="card card-pad text-sm muted">Shell commands, desktop browser automation, stdio MCP servers and on-device llama.cpp need a desktop OS, so they are hidden from the agent in the mobile profile. Everything else runs here.</div>
+    <div class="section-label">Sync & source</div>
+    <div class="card card-pad text-sm muted">This release is standalone. Projects are plain files — in private app storage or Documents/Mugil — ready for Git sync to your PC in a future update. The source code is open on GitHub.</div>
+    <div class="text-xs faint center mt-16">Built on Mugil IDE · MIT licensed</div>
+  `;
+}
+
+function bindAbout() {
+  const body = sheetBody();
+  if (!body) return;
+  body.querySelectorAll('[data-open-github]').forEach((btn) => {
+    btn.addEventListener('click', () => openExternal(btn.getAttribute('data-open-github') || GITHUB_URL));
+  });
+}
+
+// ------------------------------------------------- approval / question prompts
+
+export function showApprovalPrompt(frame) {
+  state.pendingPrompts.push({ kind: 'approval', ...frame });
+  renderPromptModal();
+}
+
+export function showQuestionPrompt(frame) {
+  state.pendingPrompts.push({ kind: 'question', ...frame });
+  renderPromptModal();
+}
+
+export function dismissPrompts() {
+  state.pendingPrompts = [];
+  const card = $('#modal');
+  if (card && card.dataset.prompt === '1') closeModal(null);
+}
+
+function renderPromptModal() {
+  const next = state.pendingPrompts[0];
+  if (!next) {
+    if ($('#modal') && $('#modal').dataset.prompt === '1') closeModal(null);
+    return;
+  }
+  const card = $('#modal');
+  const bd = $('#modal-backdrop');
+  if (!card || !bd) return;
+  card.dataset.prompt = '1';
+  bd.hidden = false;
+  if (next.kind === 'approval') {
+    card.innerHTML = `
+      <h3>Allow ${esc(prettyToolName(next.tool))}?</h3>
+      <p>Mugil wants to use <strong>${esc(prettyToolName(next.tool))}</strong> in this project. Review the arguments before allowing it.</p>
+      <pre class="modal-args">${esc(String(next.args || '').slice(0, 4000))}</pre>
+      <div class="modal-actions">
+        <button class="btn ghost" type="button" data-prompt-deny>Deny</button>
+        <button class="btn primary" type="button" data-prompt-allow>Allow once</button>
+      </div>`;
+    card.querySelector('[data-prompt-deny]').addEventListener('click', () => answerPrompt(false));
+    card.querySelector('[data-prompt-allow]').addEventListener('click', () => answerPrompt(true));
+  } else {
+    card.innerHTML = `
+      <h3>${esc(next.header || 'Mugil has a question')}</h3>
+      <p>${esc(next.question || '')}</p>
+      <div class="list-card mb-12">
+        ${(next.options || [])
+          .map(
+            (opt, i) =>
+              `<button class="list-row" type="button" data-question-option="${i}"><span class="list-main"><span class="list-title" style="white-space:normal">${esc(opt)}</span></span>${icon('chevronRight', 'list-chevron')}</button>`,
+          )
+          .join('')}
+      </div>
+      <div class="modal-actions"><button class="btn ghost" type="button" data-question-dismiss>Dismiss</button></div>`;
+    card.querySelectorAll('[data-question-option]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-question-option'));
+        answerQuestion((next.options || [])[idx] || '');
+      });
+    });
+    card.querySelector('[data-question-dismiss]').addEventListener('click', () =>
+      answerQuestion('(dismissed — no answer provided)'),
+    );
+  }
+}
+
+function answerPrompt(granted) {
+  const next = state.pendingPrompts.shift();
+  if (next) wsSend({ type: 'approval_answer', id: next.id, granted });
+  renderPromptModal();
+}
+
+function answerQuestion(answer) {
+  const next = state.pendingPrompts.shift();
+  if (next) wsSend({ type: 'question_answer', id: next.id, answer });
+  renderPromptModal();
+}
+
+export function nextPrompt() {
+  renderPromptModal();
+}

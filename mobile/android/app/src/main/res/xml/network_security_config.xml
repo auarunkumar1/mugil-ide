@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Users can point the custom provider (or any Base URL override) at a
+         local/LAN http:// endpoint (e.g. Ollama on 192.168.x.x), so cleartext
+         is permitted. The UI recommends HTTPS for cloud providers. -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

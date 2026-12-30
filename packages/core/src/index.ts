@@ -701,8 +701,16 @@ function createClient(config: AppConfig): ProviderClient {
         baseUrl: config.vercelBaseUrl,
       });
     }
+    if (config.provider === 'custom') {
+      return new OpenAiClient({
+        apiKey: config.customApiKey || 'custom',
+        baseUrl: config.customBaseUrl || 'http://127.0.0.1:9/v1',
+        providerName: 'custom',
+      });
+    }
     const kind = (config.provider === 'local' ? 'custom' : config.provider) as UnifiedProviderKind;
     const baseUrls: Partial<Record<string, string>> = {
+      custom: config.customBaseUrl,
       llamacpp: config.llamacppBaseUrl,
       ollama: config.ollamaBaseUrl,
       lmstudio: config.lmstudioBaseUrl,
@@ -714,6 +722,7 @@ function createClient(config: AppConfig): ProviderClient {
       together: config.togetherBaseUrl,
     };
     const apiKeys: Partial<Record<string, string>> = {
+      custom: config.customApiKey,
       openai: config.openaiApiKey,
       openrouter: config.openRouterApiKey,
       vercel: config.vercelApiKey,
@@ -736,6 +745,13 @@ function createClient(config: AppConfig): ProviderClient {
   }
 
   // Legacy provider client v1 path
+  if (config.provider === 'custom') {
+    return new OpenAiClient({
+      apiKey: config.customApiKey || 'custom',
+      baseUrl: config.customBaseUrl || 'http://127.0.0.1:9/v1',
+      providerName: 'custom',
+    });
+  }
   if (config.provider === 'llamacpp') {
     return new OpenAiClient({
       apiKey: 'llamacpp',

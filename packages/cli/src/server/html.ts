@@ -6,8 +6,10 @@ export function getWebUiHtml(): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
-    <meta name="theme-color" content="#0b1220" />
+    <meta name="theme-color" content="#0a0e14" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192.png" />
   <title>Mugil IDE v${VERSION} — Two-Paned Autonomous Terminal & IDE</title>
   <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
   <script src="/vendor/xterm/xterm.js"></script>
@@ -18,7 +20,53 @@ export function getWebUiHtml(): string {
   <script src="/vendor/web/katex.min.js"></script>
   <script src="/vendor/web/modernView.js?v=marked18-tables2"></script>
   <style>
-    :root {
+    :root,
+    [data-theme="mugil-teal"] {
+      color-scheme: dark;
+      --bg: #0a0e14;
+      --panel-bg: #111925;
+      --card-bg: #16202e;
+      --border: #243244;
+      --text: #e9eff7;
+      --text-dim: #93a1b5;
+      --accent: #5eead4;
+      --accent-ink: #042f2e;
+      --green: #34d399;
+      --magenta: #a78bfa;
+      --yellow: #fbbf24;
+      --red: #f87171;
+      --diff-add: #34d39922;
+      --diff-add-text: #34d399;
+      --diff-del: #f8717122;
+      --diff-del-text: #fca5a5;
+      --font-scale: 1;
+    }
+    [data-theme="mugil-teal"] .logo-badge {
+      background: rgba(94, 234, 212, 0.14);
+      border-color: rgba(94, 234, 212, 0.32);
+    }
+    [data-theme="mugil-teal"] .shimmer-logo {
+      background: linear-gradient(90deg, #5eead4, #86f7e8, #2dd4bf, #0ea5b7, #5eead4);
+      background-size: 260% 100%;
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    [data-theme="mugil-teal"] #header-engine-btn {
+      border-color: rgba(94, 234, 212, 0.32) !important;
+      background: rgba(94, 234, 212, 0.08) !important;
+    }
+    [data-theme="mugil-teal"] .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    [data-theme="mugil-teal"] .btn-primary:hover {
+      background: #2dd4bf;
+      border-color: #2dd4bf;
+    }
+    /* Theme Palettes */
+    [data-theme="github-dark"] {
       color-scheme: dark;
       --bg: #0d1117;
       --panel-bg: #161b22;
@@ -27,6 +75,7 @@ export function getWebUiHtml(): string {
       --text: #e6edf3;
       --text-dim: #8b949e;
       --accent: #58a6ff;
+      --accent-ink: #0b1220;
       --green: #3fb950;
       --magenta: #bc8cff;
       --yellow: #d29922;
@@ -35,9 +84,7 @@ export function getWebUiHtml(): string {
       --diff-add-text: #56d364;
       --diff-del: #da363322;
       --diff-del-text: #ffa198;
-      --font-scale: 1;
     }
-    /* Theme Palettes */
     [data-theme="nord"] {
       --bg: #2e3440;
       --panel-bg: #3b4252;
@@ -596,9 +643,9 @@ export function getWebUiHtml(): string {
     .update-badge {
       display: none;
       align-items: center;
-      color: #d29922;
-      background: #d299221a;
-      border: 1px solid #d2992266;
+      color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 14%, transparent);
+      border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
       font-size: calc(10px * var(--font-scale));
       font-weight: 700;
       padding: 1px 6px;
@@ -607,7 +654,7 @@ export function getWebUiHtml(): string {
       white-space: nowrap;
     }
     .update-badge:hover {
-      background: #d2992233;
+      background: color-mix(in srgb, var(--accent) 24%, transparent);
     }
     .controls {
       display: flex;
@@ -639,8 +686,8 @@ export function getWebUiHtml(): string {
     .btn:hover { background: #30363d; }
     .btn-primary { background: #1f6feb; border-color: #388bfd; color: #fff; font-weight: 600; }
     .btn-primary:hover { background: #388bfd; }
-    .btn-undo { color: var(--yellow); border-color: #d2992266; }
-    .btn-undo:hover { background: #d2992222; }
+    .btn-undo { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 42%, transparent); }
+    .btn-undo:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
     .metric-pill {
       background: #23863622;
       color: var(--green);
@@ -780,7 +827,7 @@ export function getWebUiHtml(): string {
       border: 1px solid var(--border);
       padding: 2px 6px;
       border-radius: 4px;
-      color: var(--yellow);
+      color: var(--accent);
       word-break: break-word;
     }
 
@@ -1138,8 +1185,8 @@ export function getWebUiHtml(): string {
       font-size: calc(11px * var(--font-scale));
     }
     .tool-card.running {
-      border-color: var(--yellow);
-      color: var(--yellow);
+      border-color: var(--accent);
+      color: var(--accent);
     }
     .tool-card.done {
       border-color: var(--green);
@@ -1895,10 +1942,11 @@ export function getWebUiHtml(): string {
     .composer-send-btn {
       padding: 0 16px;
       min-height: 40px;
-      font-weight: 600;
+      font-weight: 700;
       background: var(--accent);
       border-color: var(--accent);
-      color: #fff;
+      color: var(--accent-ink, #042f2e);
+      letter-spacing: 0.01em;
     }
     .composer-icon-btn svg,
     .composer-send-btn svg {
@@ -2306,7 +2354,7 @@ export function getWebUiHtml(): string {
       margin-right: 4px;
     }
     .busy-indicator {
-      color: var(--yellow);
+      color: var(--accent);
       font-weight: 600;
       animation: busyPulse 1.2s ease-in-out infinite;
     }
@@ -2319,19 +2367,21 @@ export function getWebUiHtml(): string {
     }
 
     /* ── v0.9.0: theme-aware roles, workflow activity, CRT colourways ── */
-    :root {
-      --role-user: #79c0ff;
-      --role-coder: #2dd4bf;
-      --role-critic: #d2a8ff;
-      --role-single: #58a6ff;
-      --role-waiting: #d29922;
+    :root,
+    [data-theme="mugil-teal"] {
+      --role-user: #60a5fa;
+      --role-coder: #5eead4;
+      --role-critic: #a78bfa;
+      --role-single: #5eead4;
+      --role-waiting: #2dd4bf;
       --activity-accent: var(--role-single);
     }
-    [data-theme="nord"] { --role-user: #88c0d0; --role-coder: #a3be8c; --role-critic: #b48ead; --role-single: #88c0d0; --role-waiting: #ebcb8b; }
-    [data-theme="oled"] { --role-user: #60a5fa; --role-coder: #2dd4bf; --role-critic: #c084fc; --role-single: #38bdf8; --role-waiting: #eab308; }
-    [data-theme="dracula"] { --role-user: #8be9fd; --role-coder: #50fa7b; --role-critic: #ff79c6; --role-single: #bd93f9; --role-waiting: #f1fa8c; }
-    [data-theme="cyberpunk"] { --role-user: #38bdf8; --role-coder: #05ffa1; --role-critic: #f0abfc; --role-single: #ff007f; --role-waiting: #facc15; }
-    [data-theme="day"] { --role-user: #0550ae; --role-coder: #0f766e; --role-critic: #7e22ce; --role-single: #0969da; --role-waiting: #9a6700; }
+    [data-theme="github-dark"] { --role-user: #79c0ff; --role-coder: #2dd4bf; --role-critic: #d2a8ff; --role-single: #58a6ff; --role-waiting: #d29922; --accent-ink: #0b1220; }
+    [data-theme="nord"] { --role-user: #88c0d0; --role-coder: #a3be8c; --role-critic: #b48ead; --role-single: #88c0d0; --role-waiting: #ebcb8b; --accent-ink: #2e3440; }
+    [data-theme="oled"] { --role-user: #60a5fa; --role-coder: #2dd4bf; --role-critic: #c084fc; --role-single: #38bdf8; --role-waiting: #eab308; --accent-ink: #041521; }
+    [data-theme="dracula"] { --role-user: #8be9fd; --role-coder: #50fa7b; --role-critic: #ff79c6; --role-single: #bd93f9; --role-waiting: #f1fa8c; --accent-ink: #1e1f29; }
+    [data-theme="cyberpunk"] { --role-user: #38bdf8; --role-coder: #05ffa1; --role-critic: #f0abfc; --role-single: #ff007f; --role-waiting: #facc15; --accent-ink: #ffffff; }
+    [data-theme="day"] { --role-user: #0550ae; --role-coder: #0f766e; --role-critic: #7e22ce; --role-single: #0969da; --role-waiting: #9a6700; --accent-ink: #ffffff; }
     [data-theme="crt"], [data-theme="crt-green"] { --role-user: #7df9ff; --role-coder: #33ff33; --role-critic: #ffd166; --role-single: #33ff33; --role-waiting: #ffd166; }
     [data-theme="crt-amber"] { --role-user: #7dd3fc; --role-coder: #ffb000; --role-critic: #ff8fab; --role-single: #ffb000; --role-waiting: #ffe066; }
     [data-theme="crt-cyan"] { --role-user: #fde68a; --role-coder: #67e8f9; --role-critic: #c4b5fd; --role-single: #67e8f9; --role-waiting: #fde68a; }
@@ -2502,7 +2552,7 @@ export function getWebUiHtml(): string {
   <header>
     <div style="display:flex; justify-content:space-between; align-items:center; width:100%; gap:10px;">
       <div class="logo-container" style="min-width:0; flex-shrink:1;">
-        <span>☁️ <span class="shimmer-logo">MUGIL IDE</span></span>
+        <span style="display:inline-flex; align-items:center; gap:7px;"><svg width="20" height="20" viewBox="0 0 100 100" aria-hidden="true" style="flex-shrink:0; border-radius:5px;"><defs><linearGradient id="hdrTop" x1="16%" y1="26%" x2="84%" y2="38%"><stop offset="0%" stop-color="#2DD4BF"/><stop offset="45%" stop-color="#86F7E8"/><stop offset="100%" stop-color="#5EEAD4"/></linearGradient><linearGradient id="hdrMid" x1="15%" y1="50%" x2="85%" y2="54%"><stop offset="0%" stop-color="#5EEAD4"/><stop offset="55%" stop-color="#2DD4BF"/><stop offset="100%" stop-color="#14B8A6"/></linearGradient><linearGradient id="hdrBot" x1="15%" y1="68%" x2="85%" y2="72%"><stop offset="0%" stop-color="#14B8A6"/><stop offset="55%" stop-color="#0E8FA3"/><stop offset="100%" stop-color="#0B637A"/></linearGradient></defs><rect width="100" height="100" rx="23" fill="#0A0E14"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="8"><path d="M 21 36 C 32 36, 38 23, 51 23 C 64 23, 66 36, 78 33" stroke="url(#hdrTop)"/><path d="M 18 52 C 29 43, 39 43, 50 51.5 C 61 60, 71 59.5, 82 50" stroke="url(#hdrMid)"/><path d="M 18 68 C 29 59, 39 59, 50 67.5 C 61 76, 71 75.5, 82 66" stroke="url(#hdrBot)"/></g></svg><span class="shimmer-logo">MUGIL IDE</span></span>
         <span class="logo-badge" style="flex-shrink:0;">TOKEN EFFICIENT</span>
         <a class="version-badge" id="app-version" href="https://github.com/auarunkumar1/mugil-ide/releases/tag/v${VERSION}" target="_blank" rel="noopener noreferrer" title="Mugil IDE version ${VERSION} — view release notes" style="flex-shrink:0;">v${VERSION}</a>
         <a class="update-badge" id="version-update" href="#" target="_blank" rel="noopener noreferrer" title="" aria-label="Update available">⬆ update</a>
@@ -2669,7 +2719,7 @@ export function getWebUiHtml(): string {
           <button class="menu-item-btn" onclick="closeMenuDropdown(); openModelModal();">
             <span>🤖 Switch Model</span> (<span id="header-active-model" style="color:var(--accent);">Detecting...</span>)
           </button>
-          <button class="menu-item-btn" id="menu-update-item" style="display:none; color:var(--yellow);" onclick="closeMenuDropdown(); if (this.dataset.url) window.open(this.dataset.url, '_blank', 'noopener');">
+          <button class="menu-item-btn" id="menu-update-item" style="display:none; color:var(--accent);" onclick="closeMenuDropdown(); if (this.dataset.url) window.open(this.dataset.url, '_blank', 'noopener');">
             ⬆ Update available
           </button>
           <div class="menu-divider"></div>
@@ -2687,9 +2737,12 @@ export function getWebUiHtml(): string {
           </button>
           <div class="menu-divider"></div>
           <button class="menu-item-btn" onclick="toggleMenuThemeSection();" title="Choose a UI theme">
-            <span>🎨 Theme: <b id="menu-theme-name" style="color:var(--accent);">GitHub Dark</b> ▸</span>
+            <span>🎨 Theme: <b id="menu-theme-name" style="color:var(--accent);">Mugil Teal</b> ▸</span>
           </button>
           <div id="menu-theme-list" style="display:none; flex-direction:column; gap:2px; padding:2px 0 2px 10px;">
+            <button class="menu-item-btn" onclick="closeMenuDropdown(); setTheme('mugil-teal');">
+              <span style="width:10px;height:10px;border-radius:50%;background:#5eead4;box-shadow:0 0 5px rgba(94,234,212,0.55);display:inline-block;"></span> Mugil Teal (Default)
+            </button>
             <button class="menu-item-btn" onclick="closeMenuDropdown(); setTheme('github-dark');">
               <span style="width:10px;height:10px;border-radius:50%;background:#58a6ff;display:inline-block;"></span> GitHub Dark
             </button>
@@ -2762,7 +2815,7 @@ export function getWebUiHtml(): string {
             <span>📜 Open Source Credits & Attributions</span>
           </button>
           <div class="menu-divider"></div>
-          <button class="menu-item-btn" onclick="closeMenuDropdown(); triggerUndo();" style="color:var(--yellow);">
+          <button class="menu-item-btn" onclick="closeMenuDropdown(); triggerUndo();" style="color:var(--accent);">
             <span>↩ Undo Last Edit</span>
           </button>
           <button class="menu-item-btn" onclick="closeMenuDropdown(); sendAgentCmd('/stats');">
@@ -3327,6 +3380,7 @@ export function getWebUiHtml(): string {
           </div>
           <div style="display:flex; gap:8px; margin-top:10px;">
             <select id="welcome-provider-select" style="background:#161b22; border:1px solid var(--border); color:var(--text); padding:6px 10px; border-radius:6px; font-size:12px;">
+              <option value="custom|CUSTOM_API_KEY">Custom (OpenAI-compatible Base URL)</option>
               <option value="openrouter|OPENROUTER_API_KEY">OpenRouter (Rec)</option>
               <option value="openai|OPENAI_API_KEY">OpenAI</option>
               <option value="anthropic|ANTHROPIC_API_KEY">Anthropic</option>
@@ -3335,8 +3389,15 @@ export function getWebUiHtml(): string {
             <input type="password" id="welcome-key-input" class="input-field" placeholder="Paste your API key here (sk-...)" style="flex:1;" />
             <button class="btn btn-primary" onclick="saveWelcomeCloudKey()">Save Key</button>
           </div>
+          <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
+            <input type="text" id="welcome-base-input" class="input-field" placeholder="Base URL (optional for built-ins, required for Custom - e.g. https://api.deepseek.com/v1)" style="flex:1 1 260px;" autocomplete="off" spellcheck="false" />
+            <input type="text" id="welcome-model-input" class="input-field" placeholder="Model ID for Custom (optional, e.g. deepseek-chat)" style="flex:1 1 200px;" autocomplete="off" spellcheck="false" />
+          </div>
           <div style="font-size:10.5px; color:var(--text-dim); margin-top:6px;">
             Don't have a key? <a href="https://openrouter.ai/keys" target="_blank" style="color:var(--accent); text-decoration:underline;">Get OpenRouter Key ↗</a>
+          </div>
+          <div style="font-size:10.5px; color:var(--text-dim); margin-top:4px;">
+            Any OpenAI-compatible API? Pick <b>Custom</b>, enter its Base URL (and optional model ID), or manage every provider Base URL in <a href="javascript:void(0)" onclick="closeWelcomeModal(); openAccountModal();" style="color:var(--accent); text-decoration:underline;">Accounts &amp; Keys</a>.
           </div>
         </div>
 
@@ -4194,6 +4255,22 @@ export function getWebUiHtml(): string {
 
     // Themes Engine
     const THEMES = {
+      'mugil-teal': {
+        name: 'Mugil Teal',
+        xterm: {
+          background: '#0a0e14',
+          foreground: '#e9eff7',
+          cursor: '#5eead4',
+          black: '#16202e',
+          red: '#f87171',
+          green: '#34d399',
+          yellow: '#fbbf24',
+          blue: '#60a5fa',
+          magenta: '#a78bfa',
+          cyan: '#5eead4',
+          white: '#cbd5e1',
+        }
+      },
       'github-dark': {
         name: 'GitHub Dark',
         xterm: {
@@ -4316,7 +4393,7 @@ export function getWebUiHtml(): string {
       }
     };
 
-    let currentTheme = localStorage.getItem('mugil_ide_theme') || 'github-dark';
+    let currentTheme = localStorage.getItem('mugil_ide_theme') || 'mugil-teal';
     if (THEMES[currentTheme]) {
       document.documentElement.setAttribute('data-theme', currentTheme);
     }
@@ -4327,7 +4404,7 @@ export function getWebUiHtml(): string {
       localStorage.setItem('mugil_ide_theme', name);
       document.documentElement.setAttribute('data-theme', name);
       const palette = THEMES[name].xterm;
-      const cursorColor = name === 'day' ? '#0969da' : (name.startsWith('crt') ? palette.foreground : '#3fb950');
+      const cursorColor = name === 'day' ? '#0969da' : (name === 'mugil-teal' ? '#5eead4' : (name.startsWith('crt') ? palette.foreground : '#3fb950'));
       if (agentTerm && agentTerm.options) agentTerm.options.theme = { ...palette };
       if (ptyTerm && ptyTerm.options) ptyTerm.options.theme = { ...palette, cursor: cursorColor };
       const themeLabel = document.getElementById('menu-theme-name');
@@ -5815,7 +5892,7 @@ export function getWebUiHtml(): string {
     function initAgentTerm() {
       if (agentTerm) return;
       const termFontSize = Math.round(14 * currentZoom);
-      const themeConfig = THEMES[currentTheme] || THEMES['github-dark'];
+      const themeConfig = THEMES[currentTheme] || THEMES['mugil-teal'];
       const activePalette = themeConfig.xterm;
       agentTerm = new Terminal({
         cursorBlink: false,
@@ -5870,7 +5947,7 @@ export function getWebUiHtml(): string {
 
     function initTerminals() {
       const termFontSize = Math.round(14 * currentZoom);
-      const themeConfig = THEMES[currentTheme] || THEMES['github-dark'];
+      const themeConfig = THEMES[currentTheme] || THEMES['mugil-teal'];
       const activePalette = themeConfig.xterm;
 
       ptyTerm = new Terminal({
@@ -6215,6 +6292,19 @@ export function getWebUiHtml(): string {
     // cancel and completion); the optimistic set below only covers the gap
     // before the first frame lands so Stop is clickable immediately.
     let agentBusy = false;
+    // After Stop, wait briefly for the engine's abort to unwind. If a provider
+    // stream ignores the abort, recycle the WebSocket into a fresh agent
+    // session so the next prompt is never rejected as "still processing".
+    let stopSettlePending = false;
+    let stopSettleTimer = null;
+    let fastReconnectOnce = false;
+    function clearStopSettle() {
+      stopSettlePending = false;
+      if (stopSettleTimer) {
+        clearTimeout(stopSettleTimer);
+        stopSettleTimer = null;
+      }
+    }
     function setAgentBusy(busy) {
       const wasBusy = agentBusy;
       agentBusy = Boolean(busy);
@@ -6234,19 +6324,38 @@ export function getWebUiHtml(): string {
       if (busyEl) busyEl.style.display = agentBusy ? '' : 'none';
       const dot = document.getElementById('status-dot');
       if (dot && ws && ws.readyState === WebSocket.OPEN) {
-        dot.style.background = agentBusy ? 'var(--yellow)' : 'var(--green)';
+        dot.style.background = agentBusy ? 'var(--accent)' : 'var(--green)';
       }
       updateAgentActivity();
     }
     function stopAgentTurn() {
+      const wasWorkflow =
+        workflowState && workflowState.enabled && workflowState.status === 'running';
       if (ws && ws.readyState === WebSocket.OPEN) {
-        if (workflowState && workflowState.enabled && workflowState.status === 'running') {
+        if (wasWorkflow) {
           ws.send(JSON.stringify({ type: 'workflow_stop' }));
         } else {
           ws.send(JSON.stringify({ type: 'cancel_turn' }));
         }
       }
       setAgentBusy(false);
+      if (wasWorkflow || !ws || ws.readyState !== WebSocket.OPEN) return;
+      clearStopSettle();
+      stopSettlePending = true;
+      const settleSocket = ws;
+      stopSettleTimer = setTimeout(() => {
+        stopSettleTimer = null;
+        if (!stopSettlePending) return;
+        stopSettlePending = false;
+        if (ws !== settleSocket) return;
+        // Abort never unwound: recycle the socket -> fresh AgentRepl session.
+        fastReconnectOnce = true;
+        try {
+          if (ws) ws.close();
+        } catch (e) { /* ignore */ }
+        const statusEl = document.getElementById('connection-status');
+        if (statusEl) statusEl.textContent = 'Reconnecting…';
+      }, 800);
     }
 
     // --- Kill Server (stops the backend process, not just the turn) ---
@@ -6330,6 +6439,11 @@ export function getWebUiHtml(): string {
         val = 'Describe the attached file(s).';
       }
       if (!val) return;
+      if (stopSettlePending) {
+        const statusEl = document.getElementById('connection-status');
+        if (statusEl) statusEl.textContent = 'Stopping previous turn…';
+        return;
+      }
       const readyImages = readyAttachments.filter(function (att) { return att.kind === 'image'; });
       if (readyImages.length > 0 && workflowState && workflowState.enabled && workflowState.config) {
         const cfg = workflowState.config;
@@ -6475,6 +6589,7 @@ export function getWebUiHtml(): string {
     document.addEventListener('visibilitychange', function () { syncBrowserSubscription(); });
 
     function connectWs() {
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsTokenQuery = activeSessionToken ? '?token=' + encodeURIComponent(activeSessionToken) : '';
       const wsUrl = \`\${protocol}//\${location.host}/ws\${wsTokenQuery}\`;
@@ -6482,6 +6597,7 @@ export function getWebUiHtml(): string {
 
       ws.onopen = () => {
         wsConnected = true;
+        clearStopSettle();
         document.getElementById('status-dot').style.background = 'var(--green)';
         document.getElementById('connection-status').textContent = 'Connected';
         notifyResize();
@@ -6511,7 +6627,9 @@ export function getWebUiHtml(): string {
         // pretending work stopped just because this browser lost the socket.
         updateAgentActivity();
         document.getElementById('connection-status').textContent = 'Disconnected (Reconnecting...)';
-        setTimeout(connectWs, 2000);
+        const reconnectDelay = fastReconnectOnce ? 80 : 2000;
+        fastReconnectOnce = false;
+        setTimeout(connectWs, reconnectDelay);
       };
 
       ws.onmessage = (event) => {
@@ -6525,6 +6643,13 @@ export function getWebUiHtml(): string {
               bufferRawAgentData(msg.data);
             }
             renderModernStreamChunk(msg.data);
+          } else if (msg.type === 'agent_event') {
+            // Structured live events: the abort that arrives after the engine
+            // unwinds confirms Stop completed normally (no socket recycle).
+            if (msg.event && msg.event.type === 'turn_error' && msg.event.aborted) {
+              clearStopSettle();
+              setAgentBusy(false);
+            }
           } else if (msg.type === 'workspace_changed') {
             if (msg.root) {
               resetModernWorkspaceView();
@@ -8116,29 +8241,50 @@ export function getWebUiHtml(): string {
     async function saveWelcomeCloudKey() {
       const select = document.getElementById('welcome-provider-select');
       const input = document.getElementById('welcome-key-input');
+      const baseInput = document.getElementById('welcome-base-input');
+      const modelInput = document.getElementById('welcome-model-input');
       const keyVal = input ? input.value.trim() : '';
-      if (!keyVal) {
+      const baseVal = baseInput ? baseInput.value.trim() : '';
+      const modelVal = modelInput ? modelInput.value.trim() : '';
+      const [provider, keyVar] = (select.value || 'openrouter|OPENROUTER_API_KEY').split('|');
+      const baseVarByProvider = {
+        custom: 'CUSTOM_BASE_URL',
+        openrouter: 'OPENROUTER_BASE_URL',
+        openai: 'OPENAI_BASE_URL',
+        anthropic: 'ANTHROPIC_BASE_URL',
+        opencode: 'OPENCODE_BASE_URL',
+      };
+      const baseVar = baseVarByProvider[provider] || '';
+      if (provider === 'custom' && !baseVal) {
+        alert('Enter the Base URL for your custom provider (for example https://api.deepseek.com/v1).');
+        return;
+      }
+      if (provider !== 'custom' && !keyVal && !baseVal) {
         alert('Please paste an API key');
         return;
       }
-      const [provider, keyVar] = (select.value || 'openrouter|OPENROUTER_API_KEY').split('|');
+      const payload = { provider };
+      if (keyVal) { payload.keyVar = keyVar; payload.value = keyVal; }
+      if (baseVal && baseVar) { payload.baseVar = baseVar; payload.baseUrl = baseVal; }
+      if (modelVal) payload.model = modelVal;
       try {
         const res = await fetch('/api/keys', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ provider, keyVar, value: keyVal }),
+          body: JSON.stringify(payload),
         });
         if (res.ok) {
-          alert('Saved ' + provider + ' API key successfully!');
+          alert('Saved ' + provider + ' provider successfully!');
           closeWelcomeModal();
           await loadModels();
           populateSetupModels();
+          checkConfiguredProviders();
         } else {
           const err = await res.json();
-          alert('Failed to save key: ' + (err.error || res.statusText));
+          alert('Failed to save provider: ' + (err.error || res.statusText));
         }
       } catch (e) {
-        alert('Error saving API key: ' + e.message);
+        alert('Error saving provider: ' + e.message);
       }
     }
 
@@ -8778,7 +8924,7 @@ export function getWebUiHtml(): string {
         }
 
         const statusPill = isConn
-          ? \`<span style="color:var(--green); font-size:11px; font-weight:500;">Connected (\${escapeHtml(p.maskedKey || p.baseUrl)})</span>\`
+          ? \`<span style="color:var(--green); font-size:11px; font-weight:500;">Connected (\${escapeHtml(p.maskedKey ? (p.baseUrl ? p.maskedKey + ' · ' + p.baseUrl : p.maskedKey) : (p.baseUrl || 'configured'))})</span>\`
           : \`<span style="color:var(--text-dim); font-size:11px;">⚪ Not Configured</span>\`;
 
         row.innerHTML = \`
@@ -8804,10 +8950,19 @@ export function getWebUiHtml(): string {
               \${p.url && !p.custom ? \`<a href="\${p.url}" target="_blank" style="color:var(--accent); font-size:11px; text-decoration:none; margin-left:4px;">Get Key ↗</a>\` : ''}
             </div>
           </div>
-          <div style="display:flex; gap:8px; margin-top:6px;">
-            <input type="\${p.custom ? 'text' : 'password'}" class="input-field" id="key-input-\${p.id}" placeholder="\${p.custom ? 'Base URL (e.g. ' + p.url + ')' : 'Enter new ' + p.keyVar}" value="\${p.custom ? p.baseUrl : ''}" />
-            <button class="btn btn-primary" onclick="saveProviderKey('\${p.id}', '\${p.keyVar}', '\${p.baseVar || ''}', \${Boolean(p.custom)})">Save</button>
+          <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; align-items:center;">
+            \${p.keyVar && p.baseVar !== p.keyVar ? \`
+              <input type="password" class="input-field" id="key-input-\${p.id}" placeholder="\${p.id === 'custom' ? 'API key (optional for local endpoints)' : 'Enter new ' + p.keyVar}" value="" autocomplete="off" style="flex:1 1 160px;" />
+            \` : ''}
+            \${p.baseVar ? \`
+              <input type="text" class="input-field" id="base-input-\${p.id}" placeholder="Base URL\${p.defaultBaseUrl ? ' (default: ' + escapeHtml(p.defaultBaseUrl) + ')' : ''}" value="\${escapeHtml(p.baseUrl || '')}" autocomplete="off" spellcheck="false" style="flex:1 1 220px;" />
+            \` : ''}
+            \${p.id === 'custom' ? \`
+              <input type="text" class="input-field" id="model-input-\${p.id}" placeholder="Model ID (optional, e.g. deepseek-chat)" value="" autocomplete="off" spellcheck="false" style="flex:1 1 200px;" />
+            \` : ''}
+            <button class="btn btn-primary" onclick="saveProviderKey('\${p.id}', '\${p.keyVar}', '\${p.baseVar || ''}')">Save</button>
           </div>
+          \${p.id === 'custom' ? '<div style="font-size:10.5px; color:var(--text-dim); margin-top:4px;">Any OpenAI-compatible endpoint: DeepSeek, Groq, xAI, Mistral, Fireworks, a proxy, or a local server. Base URL is required; API key is optional for local endpoints. Model ID is optional when the endpoint serves /models.</div>' : ''}
         \`;
         container.appendChild(row);
       });
@@ -8922,25 +9077,41 @@ export function getWebUiHtml(): string {
       }
     }
 
-    async function saveProviderKey(providerId, keyVar, baseVar, isCustom) {
-      const inputVal = document.getElementById('key-input-' + providerId).value.trim();
-      if (!inputVal) return;
+    async function saveProviderKey(providerId, keyVar, baseVar) {
+      const keyEl = document.getElementById('key-input-' + providerId);
+      const baseEl = document.getElementById('base-input-' + providerId);
+      const modelEl = document.getElementById('model-input-' + providerId);
+      const keyVal = keyEl ? keyEl.value.trim() : '';
+      const baseVal = baseEl ? baseEl.value.trim() : '';
+      const modelVal = modelEl ? modelEl.value.trim() : '';
+      const payload = { provider: providerId };
+      if (keyVal) { payload.keyVar = keyVar; payload.value = keyVal; }
+      if (baseVal) { payload.baseVar = baseVar; payload.baseUrl = baseVal; }
+      if (modelVal) payload.model = modelVal;
+      if (providerId === 'custom' && !baseVal) {
+        alert('Enter the Base URL for your custom provider (for example https://api.deepseek.com/v1).');
+        return;
+      }
+      if (!keyVal && !baseVal && !modelVal) {
+        alert('Enter an API key, Base URL, or model ID to save.');
+        return;
+      }
       try {
-        const payload = isCustom
-          ? { provider: providerId, baseVar: keyVar, baseUrl: inputVal }
-          : { provider: providerId, keyVar, value: inputVal };
         const res = await fetch('/api/keys', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        if (res.ok) {
-          alert('Saved successfully!');
-          openAccountModal();
-          loadModels();
-          checkConfiguredProviders();
-          populateSetupModels();
+        const data = await res.json().catch(function () { return {}; });
+        if (!res.ok) {
+          alert('Failed to save provider: ' + (data.error || res.statusText));
+          return;
         }
+        alert('Saved successfully!');
+        openAccountModal();
+        loadModels();
+        checkConfiguredProviders();
+        populateSetupModels();
       } catch (err) {
         alert('Failed to save key: ' + err.message);
       }
@@ -9422,8 +9593,8 @@ export function getWebUiHtml(): string {
       const label = document.getElementById('turbo-label');
       if (btn && label) {
         if (currentTurboMode) {
-          btn.style.borderColor = 'var(--yellow)';
-          btn.style.color = 'var(--yellow)';
+          btn.style.borderColor = 'var(--accent)';
+          btn.style.color = 'var(--accent)';
           label.textContent = 'Turbo: ON';
         } else {
           btn.style.borderColor = '';
@@ -9611,7 +9782,7 @@ export function getWebUiHtml(): string {
             <div style="display:flex; align-items:center; gap:8px;">
               <strong style="font-size:13px; color:var(--text);">\${escapeHtml(m.name)}</strong>
               <span style="color:var(--green); font-weight:bold; font-size:11px;">● \${escapeHtml(m.status)} (v\${escapeHtml(m.version)})</span>
-              \${isUpdatable ? '<span style="color:var(--yellow); font-size:10px; font-weight:bold;">[Update Available]</span>' : ''}
+              \${isUpdatable ? '<span style="color:var(--accent); font-size:10px; font-weight:bold;">[Update Available]</span>' : ''}
             </div>
             <div style="font-size:11.5px; color:var(--cyan); margin-top:2px; font-weight:500;">
               \${escapeHtml(m.role)}

@@ -36,6 +36,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   lmstudio: 'LM Studio (local)',
   llamacpp: 'llama.cpp (local)',
   local: 'Local endpoint',
+  custom: 'Custom provider',
 };
 
 export function providerDisplayName(provider?: string): string {

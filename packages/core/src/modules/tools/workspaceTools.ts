@@ -759,6 +759,12 @@ export interface WorkspaceToolsOptions {
   lspConnect?: (root: string) => Promise<LspClient>;
   /** Injectable CDP browser driver factory (tests). Defaults to local Chrome/Edge. */
   browserDriverFactory?: BrowserDriverFactory;
+  /**
+   * Tool names removed from the model-facing definitions (and from `task`
+   * subagents). Used by the Android mobile profile to hide tools that need
+   * child processes / a desktop browser (run_command, browser, lsp, ...).
+   */
+  disabledTools?: string[];
   /** Shared browser session (IDE/UI mode); created per call when omitted. */
   browserManager?: BrowserSessionManager;
 }
@@ -942,6 +948,7 @@ export function createWorkspaceTools(
       process.env.MUGIL_IDE_ENABLE_WEBFETCH !== 'false');
   const websearchEnabled = options.websearchEnabled ?? envTruthy(process.env.MUGIL_IDE_ENABLE_EXA);
   const lspEnabled = options.lspEnabled ?? envTruthy(process.env.MUGIL_IDE_ENABLE_LSP);
+  const disabledTools = new Set(options.disabledTools ?? []);
   const browserManager =
     options.browserManager ?? new BrowserSessionManager(root, options.browserDriverFactory);
   const toolCache = new Map<string, { result: string; mtimeMs?: number; rev: number }>();
@@ -2079,6 +2086,7 @@ export function createWorkspaceTools(
       const subTools = WORKSPACE_TOOL_DEFINITIONS.filter(
         (t) =>
           t.name !== 'task' &&
+          !disabledTools.has(t.name) &&
           (websearchEnabled || t.name !== 'websearch') &&
           (lspEnabled || t.name !== 'lsp'),
       );
@@ -2133,11 +2141,16 @@ export function createWorkspaceTools(
     // websearch is env-gated (MUGIL_IDE_ENABLE_EXA) so it is only offered to
     // the model when actually usable — a model without it wastes no tokens on
     // tool requests that would be denied.
+    // websearch is env-gated (MUGIL_IDE_ENABLE_EXA) so it is only offered to
+    // the model when actually usable — a model without it wastes no tokens on
+    // tool requests that would be denied. Keep the original array identity when
+    // nothing is filtered (existing tests and callers rely on it).
     tools:
-      websearchEnabled && lspEnabled && webfetchEnabled
+      disabledTools.size === 0 && websearchEnabled && lspEnabled && webfetchEnabled
         ? WORKSPACE_TOOL_DEFINITIONS
         : WORKSPACE_TOOL_DEFINITIONS.filter(
             (t) =>
+              !disabledTools.has(t.name) &&
               (webfetchEnabled || t.name !== 'webfetch') &&
               (websearchEnabled || t.name !== 'websearch') &&
               (lspEnabled || t.name !== 'lsp'),

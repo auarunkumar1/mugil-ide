@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a0e14" />
+    <title>Mugil</title>
+    <link rel="stylesheet" href="shell.css" />
+  </head>
+  <body>
+    <main class="launch">
+      <div class="glow" aria-hidden="true"></div>
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="7.8">
+          <defs>
+            <linearGradient id="shTop" x1="16%" y1="26%" x2="84%" y2="38%"><stop offset="0%" stop-color="#2DD4BF"/><stop offset="45%" stop-color="#86F7E8"/><stop offset="100%" stop-color="#5EEAD4"/></linearGradient>
+            <linearGradient id="shMid" x1="15%" y1="50%" x2="85%" y2="54%"><stop offset="0%" stop-color="#5EEAD4"/><stop offset="55%" stop-color="#2DD4BF"/><stop offset="100%" stop-color="#14B8A6"/></linearGradient>
+            <linearGradient id="shBot" x1="15%" y1="68%" x2="85%" y2="72%"><stop offset="0%" stop-color="#14B8A6"/><stop offset="55%" stop-color="#0E8FA3"/><stop offset="100%" stop-color="#0B637A"/></linearGradient>
+          </defs>
+          <path d="M 21 36 C 32 36, 38 23, 51 23 C 64 23, 66 36, 78 33" stroke="url(#shTop)" />
+          <path d="M 18 52 C 29 43, 39 43, 50 51.5 C 61 60, 71 59.5, 82 50" stroke="url(#shMid)" />
+          <path d="M 18 68 C 29 59, 39 59, 50 67.5 C 61 76, 71 75.5, 82 66" stroke="url(#shBot)" />
+        </svg>
+      </div>
+      <h1>Mugil</h1>
+      <p id="tagline">Your coding agent, on your phone.</p>
+      <div class="progress" id="progress" aria-hidden="true"><span></span></div>
+      <div class="status" id="status" role="status">Starting your private engine…</div>
+      <div class="error-card" id="error-card" hidden>
+        <strong id="error-title">Mugil couldn’t start</strong>
+        <p id="error-detail"></p>
+        <button id="retry-btn" type="button">Try again</button>
+      </div>
+      <div class="foot">Local-first · Keys stay on this device</div>
+    </main>
+    <script src="shell.js"></script>
+  </body>
+</html>

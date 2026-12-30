@@ -607,11 +607,15 @@ export type CompletionProvider =
   | 'cloudflare'
   | 'together'
   | 'opencode'
-  | 'llamacpp';
+  | 'llamacpp'
+  | 'custom';
 
 export interface AppConfig {
-  /** The provider the engine talks to (OpenRouter primary; else OpenAI/Anthropic/Ollama/LM Studio/Local/Vercel/Cloudflare/Together/llama.cpp). */
+  /** The provider the engine talks to (OpenRouter primary; else OpenAI/Anthropic/Ollama/LM Studio/Local/Vercel/Cloudflare/Together/llama.cpp/custom). */
   provider: CompletionProvider;
+  /** OpenAI-compatible custom provider (any Base URL). */
+  customApiKey?: string;
+  customBaseUrl: string;
   openRouterApiKey?: string;
   openRouterBaseUrl: string;
   openaiApiKey?: string;
@@ -735,11 +739,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const cloudflareGatewayId = merged.CLOUDFLARE_GATEWAY_ID || undefined;
   const togetherApiKey = merged.TOGETHER_API_KEY || undefined;
   const opencodeApiKey = merged.OPENCODE_API_KEY || undefined;
+  // Custom OpenAI-compatible provider. Legacy "openai-custom" picks fall back
+  // to the OPENAI_* variables it used to store.
+  const legacyCustom = (merged.AI_PROVIDER ?? '').toLowerCase() === 'openai-custom';
+  const customApiKey = merged.CUSTOM_API_KEY || (legacyCustom ? merged.OPENAI_API_KEY : '') || undefined;
+  const customBaseUrl =
+    merged.CUSTOM_BASE_URL || (legacyCustom ? merged.OPENAI_BASE_URL : '') || '';
 
   // Provider resolution: OpenRouter is primary; AI_PROVIDER overrides.
   const requested = (merged.AI_PROVIDER ?? '').toLowerCase();
   const provider: CompletionProvider =
-    requested === 'llamacpp'
+    requested === 'custom' || requested === 'openai-custom'
+      ? 'custom'
+      : requested === 'llamacpp'
       ? 'llamacpp'
       : requested === 'ollama'
         ? 'ollama'
@@ -776,7 +788,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
                                     : 'openrouter';
 
   const rawModels =
-    provider === 'llamacpp'
+    provider === 'custom'
+      ? parseModels(merged.CUSTOM_MODELS || merged.CUSTOM_MODEL, [])
+      : provider === 'llamacpp'
       ? parseModels(merged.LLAMACPP_MODELS, DEFAULT_LLAMACPP_MODELS)
       : provider === 'openai'
       ? parseModels(merged.OPENAI_MODELS, DEFAULT_OPENAI_MODELS)
@@ -823,6 +837,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   return {
     provider,
+    customApiKey,
+    customBaseUrl,
     openRouterApiKey,
     openRouterBaseUrl: merged.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1',
     openaiApiKey,

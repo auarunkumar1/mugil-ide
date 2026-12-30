@@ -7,7 +7,7 @@
  * installed PWA would still need the local Mugil server running, so users get
  * the Bun-compiled single binaries from the official GitHub releases page.
  */
-import { PWA_ICONS } from './pwaAssets.js';
+import { FAVICON_ICO_BASE64, PWA_ICONS } from './pwaAssets.js';
 
 /** Static assets safe to precache (no auth, no secrets, version-busted by cache name). */
 const PRECACHE_PATHS = [
@@ -82,4 +82,8 @@ export function getServiceWorkerJs(version: string): string {
 
 export function getPwaIconBuffer(key: keyof typeof PWA_ICONS): Buffer {
   return Buffer.from(PWA_ICONS[key], 'base64');
+}
+
+export function getFaviconIcoBuffer(): Buffer {
+  return Buffer.from(FAVICON_ICO_BASE64, 'base64');
 }

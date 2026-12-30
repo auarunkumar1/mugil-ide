@@ -136,6 +136,17 @@ function setVersion(pkgPath) {
 }
 setVersion('package.json');
 for (const pkg of PACKAGES) setVersion(`${pkg}/package.json`);
+if (existsSync(path.join(root, 'mobile/package.json'))) {
+  setVersion('mobile/package.json');
+}
+
+const androidGradlePath = path.join(root, 'mobile/android/app/build.gradle');
+if (existsSync(androidGradlePath)) {
+  let gradle = readFileSync(androidGradlePath, 'utf8');
+  gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "${newVersion}"`);
+  gradle = gradle.replace(/versionCode\s+(\d+)/, (_, code) => `versionCode ${Number(code) + 1}`);
+  writeFileSync(androidGradlePath, gradle, 'utf8');
+}
 
 const brandingPath = path.join(root, 'packages/core/src/branding.ts');
 const branding = readFileSync(brandingPath, 'utf8');

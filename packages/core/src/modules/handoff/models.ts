@@ -457,7 +457,14 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
       }
     }
 
-    if (provider === 'lmstudio' || provider === 'local' || provider === 'openai' || provider === 'llamacpp') {
+    if (
+      provider === 'lmstudio' ||
+      provider === 'local' ||
+      provider === 'openai' ||
+      provider === 'llamacpp' ||
+      provider === 'custom'
+    ) {
+      if (provider === 'custom' && !baseUrl) return [];
       const ep =
         provider === 'lmstudio'
           ? baseUrl || 'http://localhost:1234/v1'
@@ -465,7 +472,9 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
             ? baseUrl || 'http://127.0.0.1:8080/v1'
             : provider === 'local'
               ? baseUrl || 'http://localhost:8000/v1'
-              : baseUrl || 'https://api.openai.com/v1';
+              : provider === 'custom'
+                ? String(baseUrl).replace(/\/+$/, '')
+                : baseUrl || 'https://api.openai.com/v1';
 
       const headers: Record<string, string> = {};
       if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
@@ -477,15 +486,22 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
       if (res.ok) {
         const json = (await res.json()) as { data?: Array<{ id: string }> };
         if (json.data && Array.isArray(json.data) && json.data.length > 0) {
-          const isLocalProvider = ['lmstudio', 'local', 'llamacpp'].includes(provider);
+          const isLocalProvider =
+            ['lmstudio', 'local', 'llamacpp'].includes(provider) ||
+            (provider === 'custom' && /^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:|\/|$)/i.test(ep));
           const list: ModelSpec[] = json.data.map((m) => {
             const pricing = isLocalProvider
               ? localModelPricing()
-              : (catalogPricingFor(provider, m.id) ??
-                makeModelPricing({
-                  source: 'unknown',
-                  note: `${providerDisplayName(provider)} /models does not include pricing and this model has no reviewed catalog entry.`,
-                }));
+              : provider === 'custom'
+                ? makeModelPricing({
+                    source: 'unknown',
+                    note: 'Custom provider /models does not include pricing.',
+                  })
+                : (catalogPricingFor(provider, m.id) ??
+                  makeModelPricing({
+                    source: 'unknown',
+                    note: `${providerDisplayName(provider)} /models does not include pricing and this model has no reviewed catalog entry.`,
+                  }));
             return pricedModel(
               {
                 id: m.id,

@@ -179,6 +179,23 @@ mugil-ide
 
 Mugil IDE probes `http://localhost:11434/v1` for Ollama and `http://localhost:1234/v1` for LM Studio.
 
+### Option 5 — Mugil for Android (standalone app)
+
+The `mobile/` project packages the same agent core, token pipeline and server with an embedded Node 24 runtime and a focused Android UI served at `/m`:
+
+- Chat-first interface with collapsible **Files** and **Changes** panes, a prominent **token counter** with ledger, **skill gallery**, **model browser**, and friendly **API-key** setup. The desktop web UI has the same provider setup: a **Custom provider** (any OpenAI-compatible Base URL, optional key, optional model ID, including LAN endpoints) plus a Base URL override on every built-in provider (official domains/subdomains or a loopback proxy).
+- Multiple projects with a clearly displayed **working directory**. Choose **Limited access** (system file picker, private app storage — no permissions) or **All files access** (optional; projects live directly in `Documents/Mugil` on shared storage).
+- Standalone with your own provider key; Git sync to a PC is planned for a follow-up. Source, releases and issues: <https://github.com/auarunkumar1/mugil-ide>.
+
+```bash
+npm install && npm install --prefix mobile
+npm run android:sync
+npm --prefix mobile run build:debug
+adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+See [`mobile/README.md`](mobile/README.md) for architecture, permission details and device test notes.
+
 ---
 
 ## Feature highlights

@@ -33,15 +33,35 @@ export interface DiffRunner {
   dispose(): void;
 }
 
-const WORKER_URL = new URL('./diffWorker.js', import.meta.url);
+/**
+ * Resolves the worker script URL lazily. Bundled runtimes (Android embedded
+ * Node, single-file Bun executables) have no sibling diffWorker.js and may
+ * not expose import.meta.url; in that case the runner falls back to syncPatch.
+ */
+function resolveWorkerUrl(): URL | null {
+  try {
+    const base = import.meta.url;
+    if (typeof base === 'string' && base.length > 0) {
+      return new URL('./diffWorker.js', base);
+    }
+  } catch {
+    // fall back to the synchronous implementation
+  }
+  return null;
+}
 
 export function createDiffRunner(): DiffRunner {
+  const workerUrl = resolveWorkerUrl();
   let worker: Worker | null = null;
   let seq = 0;
   let failed = false;
   const pending = new Map<
     number,
-    { resolve: (patch: string) => void; reject: (err: Error) => void }
+    {
+      resolve: (patch: string) => void;
+      reject: (err: Error) => void;
+      request: DiffPatchRequest;
+    }
   >();
 
   function rejectAll(err: Error): void {
@@ -61,9 +81,20 @@ export function createDiffRunner(): DiffRunner {
     );
   }
 
-  function ensureWorker(): Worker {
+  /**
+   * Worker unavailable (bundled runtime without diffWorker.js, blocked
+   * worker_threads, crash): settle every in-flight request synchronously so
+   * /api/diffs keeps working instead of returning 500.
+   */
+  function fallbackAll(): void {
+    for (const p of pending.values()) p.resolve(syncPatch(p.request));
+    pending.clear();
+  }
+
+  function ensureWorker(): Worker | null {
     if (worker) return worker;
-    worker = new Worker(WORKER_URL);
+    if (!workerUrl) return null;
+    worker = new Worker(workerUrl);
     // An idle worker must never keep the server (or jest) alive on its own.
     worker.unref();
     worker.on('message', (msg: { id: number; patch?: string; error?: string }) => {
@@ -73,15 +104,16 @@ export function createDiffRunner(): DiffRunner {
       if (msg.error) entry.reject(new Error(msg.error));
       else entry.resolve(msg.patch ?? '');
     });
-    worker.on('error', (err) => {
+    worker.on('error', () => {
       failed = true;
-      rejectAll(err);
+      worker = null;
+      fallbackAll();
     });
     worker.on('exit', (code) => {
       worker = null;
       if (code !== 0) {
         failed = true;
-        rejectAll(new Error(`diff worker exited with code ${code}`));
+        fallbackAll();
       }
     });
     return worker;
@@ -92,9 +124,16 @@ export function createDiffRunner(): DiffRunner {
       if (failed) return Promise.resolve(syncPatch(request));
       const id = ++seq;
       return new Promise<string>((resolve, reject) => {
-        pending.set(id, { resolve, reject });
+        pending.set(id, { resolve, reject, request });
         try {
-          ensureWorker().postMessage({ id, ...request });
+          const activeWorker = ensureWorker();
+          if (!activeWorker) {
+            pending.delete(id);
+            failed = true;
+            resolve(syncPatch(request));
+            return;
+          }
+          activeWorker.postMessage({ id, ...request });
         } catch {
           pending.delete(id);
           failed = true;

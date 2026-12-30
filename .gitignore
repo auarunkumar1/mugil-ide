@@ -20,6 +20,11 @@ test-results/
 vendor/
 artwork/
 docs/superpowers/plans/
+# Android app generated payloads / dependencies (mobile/android native project is tracked)
+mobile/node_modules/
+mobile/www/
+*.jks
+*.keystore
 v*plan*.md
 *release plan*.md
 UI - v*.md

@@ -97,6 +97,25 @@ import {
   StreamMarkdown,
 } from './ansi.js';
 
+/** Structured live events mirroring the terminal stream for rich clients (Android UI). */
+export type AgentLiveEvent =
+  | { type: 'turn_start'; turnId: number; prompt: string }
+  | { type: 'thinking'; text: string }
+  | { type: 'delta'; text: string }
+  | { type: 'tool_call'; name: string; args: Record<string, unknown>; summary: string }
+  | { type: 'tool_result'; name: string; ok: boolean; result: string }
+  | { type: 'compacted'; scope: string; removedCount: number; savedTokens: number }
+  | { type: 'refined'; originalTokens: number; refinedTokens: number; savingsPct: number }
+  | { type: 'turn_error'; message: string; aborted: boolean }
+  | { type: 'turn_stopping' };
+
+/** Tools that need a desktop OS / child processes and are hidden in the mobile profile. */
+export const MOBILE_DISABLED_TOOLS = ['run_command', 'browser', 'lsp'];
+
+export function isMobileProfile(env: NodeJS.ProcessEnv = process.env): boolean {
+  return String(env.MUGIL_IDE_PROFILE || '').toLowerCase() === 'mobile';
+}
+
 export interface ReplIO {
   write: (data: string) => void;
   onLine?: (cb: (line: string) => void) => void;
@@ -104,6 +123,8 @@ export interface ReplIO {
   onTurnComplete?: (turn: SessionTurn) => void;
   onModelChange?: (model: string, provider?: string) => void;
   onWorkspaceChange?: (workspace: string) => void;
+  /** Structured live events for clients that do not parse the ANSI terminal stream. */
+  onAgentEvent?: (event: AgentLiveEvent) => void;
   /** Live screenshot/state from the agent's browser session, for the Browser pane. */
   onBrowserFrame?: (frame: BrowserFrame) => void;
   onBrowserState?: (state: BrowserState) => void;
@@ -2625,6 +2646,7 @@ export class AgentRepl {
     this.io.write(
       `  ${bold(cyan(`Turn #${currentTurnId}`))} ${dim('— Thinking & Planning...')}\r\n`,
     );
+    this.io.onAgentEvent?.({ type: 'turn_start', turnId: currentTurnId, prompt });
 
     try {
       // Wire up workspace tools so model can read, write, edit, and run commands on disk.
@@ -2634,15 +2656,18 @@ export class AgentRepl {
       const ledgerEnabled = process.env.MUGIL_IDE_READ_LEDGER !== '0';
       this.readLedger.setRoot(process.cwd());
       this.readLedger.beginTurn();
+      const mobile = isMobileProfile();
       const workspace = createWorkspaceTools(process.cwd(), {
         handoff: this.engine.handoff,
         readLedger: ledgerEnabled ? this.readLedger : undefined,
-        browserManager: this.ensureBrowserManager(),
+        browserManager: mobile ? undefined : this.ensureBrowserManager(),
         onQuestion: this.options.onQuestion,
         subagentPermission: permission,
         // Ctrl-C must stop a running subagent, not just the parent turn.
         signal: this.turnAbort.signal,
-        diagnostics: diagnosticsEnabledFromEnv(),
+        diagnostics: mobile ? false : diagnosticsEnabledFromEnv(),
+        lspEnabled: mobile ? false : undefined,
+        disabledTools: mobile ? MOBILE_DISABLED_TOOLS : undefined,
         onSubagentTool: (mode, call) => {
           const args = (() => {
             try {
@@ -2656,7 +2681,10 @@ export class AgentRepl {
         },
       });
       // MCP client: merge configured servers' tools into the loop (soft failures).
-      const mcp = await this.getMcpTools();
+      // The mobile profile has no child_process, so stdio MCP servers are skipped.
+      const mcp = mobile
+        ? { tools: [], registry: {}, errors: [], servers: [], close: async () => {} }
+        : await this.getMcpTools();
       const allTools = [...workspace.tools, ...mcp.tools];
       const allRegistry = { ...workspace.toolRegistry, ...mcp.registry };
 
@@ -2758,8 +2786,9 @@ export class AgentRepl {
       const volatileContext = volatileBlocks.join('\n\n');
       const cacheLayoutEnabled = process.env.MUGIL_IDE_CACHE_LAYOUT !== '0';
 
-      // If dispatching with llamacpp or a .gguf local model, ensure llama-server is running
-      if (isLlama) {
+      // If dispatching with llamacpp or a .gguf local model, ensure llama-server is running.
+      // The mobile profile cannot spawn llama-server; cloud/Ollama endpoints still work.
+      if (isLlama && !mobile) {
         try {
           const mgr = llamacpp.LlamaServerManager.instance();
           if (!mgr.isRunning()) {
@@ -2841,7 +2870,19 @@ export class AgentRepl {
             this.io.write(
               `  ${cyan('⚡ Auto-compacted')} ${dim(`${event.scope} (${event.removedCount} older item(s), -${event.savedTokens} tok)`)}\r\n`,
             );
+            this.io.onAgentEvent?.({
+              type: 'compacted',
+              scope: event.scope,
+              removedCount: event.removedCount,
+              savedTokens: event.savedTokens,
+            });
           } else if (event.type === 'refined') {
+            this.io.onAgentEvent?.({
+              type: 'refined',
+              originalTokens: event.refine.originalTokens,
+              refinedTokens: event.refine.refinedTokens,
+              savingsPct: event.refine.savingsPct,
+            });
             if (event.refine.savingsPct > 0) {
               this.io.write(
                 `  ${green('✓')} Token Refinement: ${event.refine.originalTokens} → ${event.refine.refinedTokens} tok ${green(`(-${event.refine.savingsPct}%)`)} [${event.refine.appliedStrategies.join(', ')}]\r\n`,
@@ -2909,6 +2950,12 @@ export class AgentRepl {
                 ? `cmd: "${argsObj.command}"`
                 : JSON.stringify(argsObj).slice(0, 60);
 
+            this.io.onAgentEvent?.({
+              type: 'tool_call',
+              name: event.name,
+              args: argsObj,
+              summary: argSummary,
+            });
             this.io.write(
               `\r\n  ${yellow('⚡ Tool Call:')} ${bold(yellow(event.name))}(${argSummary})\r\n`,
             );
@@ -2918,6 +2965,12 @@ export class AgentRepl {
               last.ok = event.ok;
               last.result = event.result;
             }
+            this.io.onAgentEvent?.({
+              type: 'tool_result',
+              name: last?.name ?? 'tool',
+              ok: event.ok,
+              result: String(event.result ?? ''),
+            });
             if (event.ok) {
               const snippet = event.result ? event.result.split('\n')[0]?.slice(0, 80) : 'success';
               this.io.write(`  ${green('✓')} Tool Result: ${dim(snippet || 'done')}\r\n`);
@@ -2931,6 +2984,7 @@ export class AgentRepl {
                 this.io.write(`\r\n${magenta('💭 Reasoning / Thinking:')}\r\n`);
               }
               streamedThinking += event.text;
+              this.io.onAgentEvent?.({ type: 'thinking', text: event.text });
               this.io.write(dim(event.text.replace(/\r?\n/g, '\r\n')));
             }
           } else if (event.type === 'delta') {
@@ -2948,6 +3002,7 @@ export class AgentRepl {
                 this.io.write(`\r\n${bold(cyan('Assistant:'))}\r\n`);
               }
               streamed += event.text;
+              this.io.onAgentEvent?.({ type: 'delta', text: event.text });
               this.io.write(streamMarkdown.process(event.text));
             }
           }
@@ -3232,6 +3287,14 @@ export class AgentRepl {
           }
           this.io.write('\r\n');
         }
+        this.io.onAgentEvent?.({
+          type: 'turn_error',
+          message: isSecretLeak ? 'Paused: secret detected' : isTimeout ? 'Request timed out' : errMsg,
+          aborted: false,
+        });
+      }
+      if (this.turnAbort?.signal.aborted) {
+        this.io.onAgentEvent?.({ type: 'turn_error', message: 'Turn cancelled', aborted: true });
       }
     } finally {
       this.activeStreamMarkdown = undefined;

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#0b0f14" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <title>Mugil</title>
+    <link rel="stylesheet" href="/vendor/web/katex.min.css" />
+    <link rel="stylesheet" href="/m/app.css" />
+  </head>
+  <body>
+    <div id="app" class="app">
+      <header class="topbar" id="topbar">
+        <button class="brand" id="brand-btn" type="button" aria-label="Open menu">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="8">
+              <defs>
+                <linearGradient id="mbTop" x1="16%" y1="26%" x2="84%" y2="38%"><stop offset="0%" stop-color="#2DD4BF"/><stop offset="45%" stop-color="#86F7E8"/><stop offset="100%" stop-color="#5EEAD4"/></linearGradient>
+                <linearGradient id="mbMid" x1="15%" y1="50%" x2="85%" y2="54%"><stop offset="0%" stop-color="#5EEAD4"/><stop offset="55%" stop-color="#2DD4BF"/><stop offset="100%" stop-color="#14B8A6"/></linearGradient>
+                <linearGradient id="mbBot" x1="15%" y1="68%" x2="85%" y2="72%"><stop offset="0%" stop-color="#14B8A6"/><stop offset="55%" stop-color="#0E8FA3"/><stop offset="100%" stop-color="#0B637A"/></linearGradient>
+              </defs>
+              <path d="M 21 36 C 32 36, 38 23, 51 23 C 64 23, 66 36, 78 33" stroke="url(#mbTop)" />
+              <path d="M 18 52 C 29 43, 39 43, 50 51.5 C 61 60, 71 59.5, 82 50" stroke="url(#mbMid)" />
+              <path d="M 18 68 C 29 59, 39 59, 50 67.5 C 61 76, 71 75.5, 82 66" stroke="url(#mbBot)" />
+            </svg>
+          </span>
+        </button>
+        <div class="context-stack">
+          <button class="context-btn" id="workspace-btn" type="button" title="Working directory">
+            <span class="context-label">Working dir</span>
+            <span class="context-value" id="workspace-name">Loading…</span>
+          </button>
+          <button class="context-btn model-btn" id="model-btn" type="button">
+            <span class="status-dot" id="model-dot"></span>
+            <span class="context-value model-name" id="model-name">No model selected</span>
+          </button>
+        </div>
+        <button class="token-pill" id="token-btn" type="button" aria-label="Token usage">
+          <span class="token-ring" aria-hidden="true">
+            <svg viewBox="0 0 36 36">
+              <circle class="ring-track" cx="18" cy="18" r="15"></circle>
+              <circle class="ring-fill" id="token-ring-fill" cx="18" cy="18" r="15"></circle>
+            </svg>
+          </span>
+          <span class="token-text">
+            <strong id="token-total">0</strong>
+            <small>tokens</small>
+          </span>
+        </button>
+        <button class="icon-btn" id="new-chat-btn" type="button" aria-label="New chat">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </header>
+
+      <div id="conn-banner" class="conn-banner" hidden>
+        <span class="spinner"></span>
+        <span id="conn-banner-text">Reconnecting…</span>
+      </div>
+
+      <main id="chat-scroll" class="chat-scroll">
+        <div id="chat" class="chat" aria-live="polite"></div>
+      </main>
+
+      <button id="jump-btn" class="jump-btn" type="button" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>
+        Latest
+      </button>
+
+      <section id="bottom-panel" class="panel" hidden aria-label="Files and changes">
+        <button class="panel-grip" id="panel-grip" type="button" aria-label="Resize panel">
+          <span></span>
+        </button>
+        <div class="panel-head" id="panel-head"></div>
+        <div class="panel-body" id="panel-body"></div>
+      </section>
+
+      <div class="composer-wrap">
+        <div id="context-rail" class="context-rail">
+          <button class="rail-btn" id="rail-files" type="button" data-open-panel="files">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <span>Files</span>
+          </button>
+          <button class="rail-btn" id="rail-diff" type="button" data-open-panel="diff">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v18M16 3v18M3 8h5M3 16h5M16 12h5M16 16h5"/></svg>
+            <span>Changes</span>
+            <span class="badge" id="rail-diff-count" hidden>0</span>
+          </button>
+          <span class="rail-spacer"></span>
+          <button class="rail-btn icon-only" id="rail-skills" type="button" aria-label="Skills" data-open-sheet="skills">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg>
+            <span>Skills</span>
+          </button>
+        </div>
+
+        <div id="activity-line" class="activity-line" hidden>
+          <span class="spinner"></span>
+          <span id="activity-text">Thinking…</span>
+          <span class="activity-time" id="activity-time">0s</span>
+        </div>
+
+        <div id="composer" class="composer">
+          <div id="attachment-chips" class="attachment-chips" hidden></div>
+          <div class="composer-box">
+            <button class="composer-btn" id="attach-btn" type="button" aria-label="Attach files">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.6l-8.5 8.5a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/></svg>
+            </button>
+            <textarea id="composer-input" class="composer-input" rows="1" placeholder="Ask Mugil to build, fix, or explain…" enterkeyhint="enter" autocapitalize="sentences" autocomplete="off" spellcheck="true"></textarea>
+            <button class="composer-btn primary" id="send-btn" type="button" aria-label="Send">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            </button>
+            <button class="composer-btn stop" id="stop-btn" type="button" aria-label="Stop" hidden>
+              <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="sheet-backdrop" class="backdrop" hidden>
+      <section id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <div class="sheet-grip"><span></span></div>
+        <header class="sheet-head">
+          <button class="icon-btn" id="sheet-back" type="button" aria-label="Back" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
+          <h2 id="sheet-title">Title</h2>
+          <div id="sheet-actions" class="sheet-actions"></div>
+          <button class="icon-btn" id="sheet-close" type="button" aria-label="Close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </header>
+        <div id="sheet-body" class="sheet-body"></div>
+      </section>
+    </div>
+
+    <div id="modal-backdrop" class="backdrop modal-backdrop" hidden>
+      <section id="modal" class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"></section>
+    </div>
+
+    <div id="toast" class="toast" role="status" hidden></div>
+
+    <input type="file" id="composer-files" hidden multiple accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,.txt,.md,.csv,.json,.log,.docx,text/plain,text/markdown" />
+    <input type="file" id="import-files" hidden multiple />
+
+    <script src="/vendor/web/marked.min.js"></script>
+    <script src="/vendor/web/katex.min.js"></script>
+    <script src="/vendor/web/modernView.js"></script>
+    <script src="/m/app.js"></script>
+  </body>
+</html>
