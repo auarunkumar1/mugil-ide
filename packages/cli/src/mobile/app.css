@@ -16,6 +16,9 @@
   --accent-strong: #2dd4bf;
   --accent-ink: #052e2b;
   --accent-soft: rgba(94, 234, 212, 0.12);
+  --yellow: #fbbf24;
+  --yellow-soft: rgba(251, 191, 36, 0.14);
+  --yellow-border: rgba(251, 191, 36, 0.34);
   --blue: #60a5fa;
   --blue-soft: rgba(96, 165, 250, 0.14);
   --green: #34d399;
@@ -57,6 +60,9 @@ html[data-theme="light"] {
   --accent-strong: #0b7f75;
   --accent-ink: #ffffff;
   --accent-soft: rgba(15, 155, 142, 0.1);
+  --yellow: #ca8a04;
+  --yellow-soft: rgba(202, 138, 4, 0.12);
+  --yellow-border: rgba(202, 138, 4, 0.32);
   --blue: #2563eb;
   --blue-soft: rgba(37, 99, 235, 0.09);
   --green: #059669;
@@ -83,6 +89,62 @@ body {
   margin: 0;
   padding: 0;
   overscroll-behavior: none;
+}
+
+/* Yellow accents paired with the Mugil cyan/teal theme */
+.topbar {
+  border-bottom: 1px solid var(--border);
+  box-shadow: inset 0 -1px 0 var(--yellow-border);
+}
+
+.brand-mark {
+  box-shadow: 0 0 0 1px var(--yellow-border);
+}
+
+.context-label {
+  color: var(--yellow);
+}
+
+.token-pill {
+  border-color: var(--yellow-border);
+}
+
+.pill.accent {
+  border: 1px solid var(--yellow-border);
+}
+
+.rail-btn.has-changes {
+  border-color: var(--yellow-border);
+  color: var(--yellow);
+}
+
+.composer-box:focus-within {
+  border-color: var(--yellow) !important;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.26), 0 0 0 3px var(--yellow-soft) !important;
+}
+
+.setup-step.current {
+  border-color: var(--yellow-border);
+}
+
+.setup-step.current .setup-num {
+  background: var(--yellow-soft);
+  color: var(--yellow);
+}
+
+.sheet-head {
+  box-shadow: inset 0 -1px 0 var(--yellow-border);
+}
+
+.section-label::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 999px;
+  background: var(--yellow);
+  vertical-align: middle;
 }
 
 body {
@@ -2319,7 +2381,9 @@ a {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-.field-input-wrap input {
+.field-input-wrap input,
+.field-input-wrap select,
+.field-input-wrap textarea {
   flex: 1 1 auto;
   min-width: 0;
   height: 46px;
@@ -2328,9 +2392,24 @@ a {
   outline: none;
   font-size: 16px;
   color: var(--text);
+  font-family: inherit;
 }
 
-.field-input-wrap input::placeholder {
+.field-input-wrap textarea {
+  height: auto;
+  min-height: 76px;
+  padding: 2px 0;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.field-input-wrap select option {
+  background: var(--bg-elev, var(--bg));
+  color: var(--text);
+}
+
+.field-input-wrap input::placeholder,
+.field-input-wrap textarea::placeholder {
   color: var(--text-faint);
   font-size: 14px;
 }

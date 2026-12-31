@@ -9,6 +9,7 @@ import {
   generateImage,
   IMAGE_PROVIDERS,
 } from '../src/modules/tools/mediaTools.js';
+import { fetchImageModelsFromProvider } from '../src/modules/handoff/models.js';
 import { createWorkspaceTools } from '../src/modules/tools/workspaceTools.js';
 import { defaultPolicyForMode } from '../src/modules/tools/permissions.js';
 
@@ -365,7 +366,7 @@ describe('Media Tools (generateImage, dimensions & providers)', () => {
       }
     });
 
-    it('exports IMAGE_PROVIDERS metadata list with models', () => {
+    it('exports IMAGE_PROVIDERS without hardcoded remote model lists', () => {
       expect(Array.isArray(IMAGE_PROVIDERS)).toBe(true);
       const providerIds = IMAGE_PROVIDERS.map((p) => p.id);
       expect(providerIds).toContain('auto');
@@ -375,6 +376,114 @@ describe('Media Tools (generateImage, dimensions & providers)', () => {
       expect(providerIds).toContain('openrouter');
       expect(providerIds).toContain('vercel');
       expect(providerIds).toContain('mock');
+      for (const provider of IMAGE_PROVIDERS) {
+        if (provider.id === 'mock') continue;
+        expect(provider.models).toEqual([]);
+      }
+    });
+
+    it('discovers image-gen-capable and MoE-tagged models dynamically from provider API catalogs', async () => {
+      const fakeFetch = async (url: string | URL | Request) => {
+        const u = url.toString();
+        if (u.includes('/images/models')) {
+          return {
+            ok: true,
+            json: async () => ({
+              data: [
+                {
+                  id: 'vendor/custom-moe-img',
+                  name: 'Custom MoE Image',
+                  description: 'Sparse mixture-of-experts image generator',
+                },
+              ],
+            }),
+          } as unknown as Response;
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            data: [
+              { id: 'vendor/chat-only', architecture: { output_modalities: ['text'] } },
+              {
+                id: 'vendor/multimodal-img',
+                architecture: { output_modalities: ['text', 'image'] },
+              },
+            ],
+          }),
+        } as unknown as Response;
+      };
+
+      const catalog = await fetchImageModelsFromProvider({
+        provider: 'openrouter',
+        apiKey: 'test-key',
+        fetchFn: fakeFetch as unknown as typeof fetch,
+      });
+      expect(catalog.catalogChecked).toBe(true);
+      expect(catalog.imageModels.map((m) => m.id)).toEqual(
+        expect.arrayContaining(['vendor/custom-moe-img', 'vendor/multimodal-img']),
+      );
+      expect(catalog.imageModels.some((m) => m.id === 'vendor/chat-only')).toBe(false);
+      expect(catalog.imageModels.find((m) => m.id === 'vendor/custom-moe-img')?.isMoe).toBe(true);
+    });
+
+    it('leaves supportsImageGen undefined when a provider catalog omits modality metadata', async () => {
+      const fakeFetch = async () =>
+        ({
+          ok: true,
+          json: async () => ({ data: [{ id: 'some-provider-model' }] }),
+        }) as unknown as Response;
+
+      const catalog = await fetchImageModelsFromProvider({
+        provider: 'openai',
+        apiKey: 'test-key',
+        fetchFn: fakeFetch as unknown as typeof fetch,
+      });
+      expect(catalog.catalogChecked).toBe(true);
+      expect(catalog.imageModels).toEqual([]);
+      expect(catalog.allModels[0]?.id).toBe('some-provider-model');
+      expect(catalog.allModels[0]?.supportsImageGen).toBeUndefined();
+    });
+
+    it('refuses default fallback when requireModel=true and no model is supplied', async () => {
+      const res = await generateImage({
+        prompt: 'No default model allowed',
+        outputPath: 'assets/no-default.png',
+        provider: 'openai',
+        requireModel: true,
+        noFallback: true,
+        workspaceRoot: tempDir,
+      });
+      expect(res.success).toBe(false);
+      expect(res.placeholder).toBeUndefined();
+      expect(res.error).toMatch(/No image generation model selected/i);
+      expect(fs.existsSync(path.join(tempDir, 'assets/no-default.png'))).toBe(false);
+    });
+
+    it('fails honestly without SVG placeholder when noFallback=true on explicit provider failure', async () => {
+      const orig = process.env.OPENAI_API_KEY;
+      process.env.OPENAI_API_KEY = 'test-key';
+      const fakeFetch = async () =>
+        ({ ok: false, status: 500, statusText: 'Server Error' }) as unknown as Response;
+      try {
+        const res = await generateImage({
+          prompt: 'Strict model failure',
+          outputPath: 'assets/strict.png',
+          provider: 'openai',
+          model: 'dall-e-3',
+          requireModel: true,
+          noFallback: true,
+          workspaceRoot: tempDir,
+          fetchFn: fakeFetch as unknown as typeof fetch,
+        });
+        expect(res.success).toBe(false);
+        expect(res.model).toBe('dall-e-3');
+        expect(res.placeholder).toBeUndefined();
+        expect(res.error).toContain('openai: 500 Server Error');
+        expect(fs.existsSync(path.join(tempDir, 'assets/strict.svg'))).toBe(false);
+      } finally {
+        if (orig === undefined) delete process.env.OPENAI_API_KEY;
+        else process.env.OPENAI_API_KEY = orig;
+      }
     });
 
     it('dispatches directly to mock when provider="mock"', async () => {
@@ -494,6 +603,113 @@ describe('Media Tools (generateImage, dimensions & providers)', () => {
       } finally {
         if (origMock === undefined) delete process.env.MUGIL_IDE_MOCK;
         else process.env.MUGIL_IDE_MOCK = origMock;
+      }
+    });
+
+    it('workspace generate_image announces already-advertised API catalog models in tool description and error', async () => {
+      const origMock = process.env.MUGIL_IDE_MOCK;
+      const origProv = process.env.MUGIL_IDE_IMAGE_PROVIDER;
+      const origModel = process.env.MUGIL_IDE_IMAGE_MODEL;
+      delete process.env.MUGIL_IDE_MOCK;
+      delete process.env.MUGIL_IDE_IMAGE_PROVIDER;
+      delete process.env.MUGIL_IDE_IMAGE_MODEL;
+      try {
+        const { tools, toolRegistry } = createWorkspaceTools(tempDir, {
+          availableModels: [
+            {
+              id: 'vendor/advertised-img',
+              name: 'Advertised Image',
+              provider: 'openrouter',
+              supportsImageGen: true,
+              isMoe: true,
+            },
+          ],
+        });
+        const def = tools.find((t) => t.name === 'generate_image');
+        expect(def?.description).toContain('openrouter:vendor/advertised-img [MoE]');
+
+        const result = await toolRegistry.generate_image({
+          id: 'c-img-advertised',
+          name: 'generate_image',
+          arguments: JSON.stringify({ prompt: 'Banner', path: 'assets/banner.png' }),
+        });
+        expect(result).toContain('already advertised by your API catalog');
+        expect(result).toContain('openrouter:vendor/advertised-img [MoE]');
+      } finally {
+        if (origMock !== undefined) process.env.MUGIL_IDE_MOCK = origMock;
+        if (origProv !== undefined) process.env.MUGIL_IDE_IMAGE_PROVIDER = origProv;
+        if (origModel !== undefined) process.env.MUGIL_IDE_IMAGE_MODEL = origModel;
+      }
+    });
+
+    it('workspace generate_image returns an error when no image provider/model is selected outside mock mode', async () => {
+      const origMock = process.env.MUGIL_IDE_MOCK;
+      const origProv = process.env.MUGIL_IDE_IMAGE_PROVIDER;
+      const origModel = process.env.MUGIL_IDE_IMAGE_MODEL;
+      delete process.env.MUGIL_IDE_MOCK;
+      delete process.env.MUGIL_IDE_IMAGE_PROVIDER;
+      delete process.env.MUGIL_IDE_IMAGE_MODEL;
+      try {
+        const { toolRegistry } = createWorkspaceTools(tempDir);
+        const result = await toolRegistry.generate_image({
+          id: 'c-img-unselected',
+          name: 'generate_image',
+          arguments: JSON.stringify({
+            prompt: 'App icon vector',
+            path: 'icons/app.png',
+          }),
+        });
+        expect(result).toContain('Error: No image generation provider and model selected');
+      } finally {
+        if (origMock !== undefined) process.env.MUGIL_IDE_MOCK = origMock;
+        if (origProv !== undefined) process.env.MUGIL_IDE_IMAGE_PROVIDER = origProv;
+        if (origModel !== undefined) process.env.MUGIL_IDE_IMAGE_MODEL = origModel;
+      }
+    });
+
+    it('workspace generate_image advises catalog image models and prompts for confirmation when unverified', async () => {
+      const origMock = process.env.MUGIL_IDE_MOCK;
+      delete process.env.MUGIL_IDE_MOCK;
+      try {
+        const { toolRegistry } = createWorkspaceTools(tempDir, {
+          defaultImageProvider: 'openrouter',
+          defaultImageModel: 'vendor/chat-only',
+          lookupImageCatalog: async () => ({
+            provider: 'openrouter',
+            imageModels: [
+              { id: 'vendor/img-gen', name: 'Img Gen', supportsImageGen: true, isMoe: true, source: 'catalog' },
+            ],
+            allModels: [],
+            catalogChecked: true,
+          }),
+        });
+        const advised = await toolRegistry.generate_image({
+          id: 'c-img-advise',
+          name: 'generate_image',
+          arguments: JSON.stringify({ prompt: 'Logo', path: 'icons/logo.png' }),
+        });
+        expect(advised).toContain('Confirmation required');
+        expect(advised).toContain('vendor/img-gen [MoE]');
+
+        const { toolRegistry: unknownReg } = createWorkspaceTools(tempDir, {
+          defaultImageProvider: 'openai',
+          defaultImageModel: 'custom-model-x',
+          lookupImageCatalog: async () => ({
+            provider: 'openai',
+            imageModels: [],
+            allModels: [{ id: 'custom-model-x', name: 'custom-model-x', source: 'catalog' }],
+            catalogChecked: true,
+          }),
+        });
+        const askConfirm = await unknownReg.generate_image({
+          id: 'c-img-unknown',
+          name: 'generate_image',
+          arguments: JSON.stringify({ prompt: 'Logo', path: 'icons/logo.png' }),
+        });
+        expect(askConfirm).toContain('Confirmation required');
+        expect(askConfirm).toContain('capable of image generation');
+      } finally {
+        if (origMock !== undefined) process.env.MUGIL_IDE_MOCK = origMock;
       }
     });
 

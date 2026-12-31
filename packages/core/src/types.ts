@@ -114,6 +114,12 @@ export interface ModelSpec {
   supportsTools?: boolean;
   /** Whether the model accepts image content parts/blocks. */
   supportsImages?: boolean;
+  /** Output modalities reported by the provider catalog (e.g. ["text"], ["image"]). */
+  outputModalities?: string[];
+  /** Whether the provider catalog reports this model as capable of generating images. */
+  supportsImageGen?: boolean;
+  /** Whether live catalog metadata or identifier indicates a Mixture-of-Experts architecture. */
+  isMoe?: boolean;
   /** Company that developed the underlying model (not the gateway serving it). */
   developer?: string;
   provider?: string;

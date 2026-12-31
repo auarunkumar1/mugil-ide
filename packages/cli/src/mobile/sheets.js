@@ -182,6 +182,17 @@ function renderSheet() {
       if (body) body.innerHTML = aboutHtml();
       bindAbout();
       break;
+    case 'imagegen':
+      if (title) title.textContent = 'Generate image';
+      if (body) body.innerHTML = imageGenHtml();
+      bindImageGen();
+      if (actionsEl) {
+        actionsEl.innerHTML = `<button class="icon-btn" type="button" data-sheet-act="refresh-imagegen" aria-label="Refresh image providers">${icon('refresh')}</button>`;
+        actionsEl.querySelector('[data-sheet-act="refresh-imagegen"]').addEventListener('click', () => {
+          void ensureImageModels(true);
+        });
+      }
+      break;
     default:
       if (body) body.innerHTML = '<div class="empty-note">Nothing here yet.</div>';
   }
@@ -221,6 +232,9 @@ async function onSheetOpened(name, params, opts = {}) {
     } else if (name === 'storage') {
       await ensureStorage();
       if (activeSheet()?.name === 'storage') renderSheet();
+    } else if (name === 'imagegen') {
+      await ensureImageModels(Boolean(opts.force));
+      if (activeSheet()?.name === 'imagegen') renderSheet();
     }
   } catch (err) {
     toast(err.message || 'Could not load', 'err');
@@ -410,6 +424,11 @@ function menuHtml() {
         <span class="list-main"><span class="list-title">Model browser</span><span class="list-sub">${state.model ? compactModelName(state.model) : 'Choose a model'}</span></span>
         ${icon('chevronRight', 'list-chevron')}
       </button>
+      <button class="list-row" type="button" data-menu="imagegen">
+        <span class="list-icon purple">${icon('image')}</span>
+        <span class="list-main"><span class="list-title">Generate image</span><span class="list-sub">${state.imageGen.selectedModel ? esc(`${state.imageGen.selectedProvider} · ${compactModelName(state.imageGen.selectedModel)}`) : 'Pick a model (no default fallback)'}</span></span>
+        ${icon('chevronRight', 'list-chevron')}
+      </button>
       <button class="list-row" type="button" data-menu="tokens">
         <span class="list-icon green">${icon('barChart')}</span>
         <span class="list-main"><span class="list-title">Token usage</span><span class="list-sub">${fmtInt(state.stats.totalTokens)} tokens used this chat</span></span>
@@ -493,6 +512,11 @@ function settingsHtml() {
       <button class="list-row" type="button" data-settings="models">
         <span class="list-icon blue">${icon('cpu')}</span>
         <span class="list-main"><span class="list-title">Model browser</span><span class="list-sub">${esc(compactModelName(state.model))}</span></span>
+        ${icon('chevronRight', 'list-chevron')}
+      </button>
+      <button class="list-row" type="button" data-settings="imagegen">
+        <span class="list-icon purple">${icon('image')}</span>
+        <span class="list-main"><span class="list-title">Image generation</span><span class="list-sub">${state.imageGen.selectedModel ? esc(`${state.imageGen.selectedProvider} · ${compactModelName(state.imageGen.selectedModel)}`) : 'No image model selected'}</span></span>
         ${icon('chevronRight', 'list-chevron')}
       </button>
       <button class="list-row" type="button" data-settings="keys">
@@ -1501,6 +1525,536 @@ async function handleSkillDetailAction(act, detail) {
   } catch (err) {
     toast(err.message || 'Action failed', 'err');
   }
+}
+
+// ------------------------------------------------------- image generation
+
+function findMobileImageProvider(id) {
+  return state.imageGen.providers.find((p) => p.id === id) || null;
+}
+
+function isMobileModelVerified(prov, modelId) {
+  if (!prov || !modelId) return false;
+  if (prov.id === 'mock') return true;
+  return (prov.imageModels || []).some((m) => m.id === modelId);
+}
+
+async function ensureImageModels(force = false) {
+  const ig = state.imageGen;
+  if (ig.loading) return;
+  if (ig.loaded && !force) return;
+  ig.loading = true;
+  ig.error = '';
+  try {
+    const res = await api('/api/image-models');
+    ig.providers = Array.isArray(res.providers) ? res.providers : [];
+    ig.advertisedImageModels = Array.isArray(res.advertisedImageModels)
+      ? res.advertisedImageModels
+      : [];
+    ig.selectedProvider = String(res.selected?.provider || '');
+    ig.selectedModel = String(res.selected?.model || '');
+    ig.activeChatModel = String(res.activeChatModel || state.model || '');
+    ig.activeChatProvider = String(res.activeChatProvider || state.provider || '');
+    if (!ig.draftProvider) {
+      if (ig.selectedProvider) {
+        ig.draftProvider = ig.selectedProvider;
+      } else {
+        const withImg = ig.providers.find(
+          (p) => p.id !== 'mock' && p.configured && (p.imageModels || []).length > 0,
+        );
+        const activeProv = ig.providers.find(
+          (p) => p.id === ig.activeChatProvider.toLowerCase() && p.configured,
+        );
+        const withAny = ig.providers.find(
+          (p) => p.id !== 'mock' && p.configured && (p.allModels || []).length > 0,
+        );
+        ig.draftProvider = (withImg || activeProv || withAny)?.id || '';
+      }
+    }
+    if (force && ig.selectedProvider) ig.draftProvider = ig.selectedProvider;
+    if (ig.draftProvider) {
+      const prov = findMobileImageProvider(ig.draftProvider);
+      const targetModel = ig.draftModel || ig.draftCustomModel || ig.selectedModel || '';
+      const allKnown = [
+        ...((prov && prov.imageModels) || []),
+        ...((prov && prov.allModels) || []),
+      ];
+      if (prov && targetModel) {
+        if (allKnown.some((m) => m.id === targetModel)) {
+          ig.draftModel = targetModel;
+          ig.draftCustomModel = '';
+        } else if (prov.id !== 'mock') {
+          ig.draftModel = '__custom__';
+          ig.draftCustomModel = targetModel;
+        }
+      } else if (prov && prov.id === 'mock') {
+        ig.draftModel = 'mock-svg';
+        ig.draftCustomModel = '';
+      }
+    }
+    ig.loaded = true;
+  } catch (err) {
+    ig.error = err.message || 'Could not load image generation providers';
+  } finally {
+    ig.loading = false;
+  }
+  if (activeSheet()?.name === 'imagegen') renderSheet();
+}
+
+async function refreshMobileImageProvider(provId) {
+  if (!provId || provId === 'mock') return;
+  try {
+    const res = await api(`/api/image-models?provider=${encodeURIComponent(provId)}`);
+    const updated = (res.providers || []).find((p) => p.id === provId);
+    if (!updated) return;
+    const idx = state.imageGen.providers.findIndex((p) => p.id === provId);
+    if (idx >= 0) state.imageGen.providers[idx] = updated;
+    else state.imageGen.providers.push(updated);
+    if (activeSheet()?.name === 'imagegen') renderSheet();
+  } catch {
+    // non-blocking
+  }
+}
+
+function currentImageModelValue() {
+  const ig = state.imageGen;
+  if (ig.draftProvider === 'mock') return ig.draftModel || 'mock-svg';
+  if (ig.draftModel === '__custom__') return String(ig.draftCustomModel || '').trim();
+  return String(ig.draftModel || '').trim();
+}
+
+function imageGenHtml() {
+  const ig = state.imageGen;
+  if (ig.loading && !ig.loaded) {
+    return '<div class="empty-note"><span class="spinner"></span><br />Checking provider catalogs…</div>';
+  }
+  if (ig.error && !ig.loaded) {
+    return `<div class="empty-note"><strong>Couldn’t load image providers</strong>${esc(ig.error)}<br /><br /><button class="btn soft small" type="button" data-ig-retry>${icon('refresh')} Try again</button></div>`;
+  }
+  const prov = findMobileImageProvider(ig.draftProvider);
+  const imgModels = (prov && prov.imageModels) || [];
+  const imgIds = new Set(imgModels.map((m) => m.id));
+  const otherModels = ((prov && prov.allModels) || []).filter((m) => !imgIds.has(m.id));
+  const modelVal = currentImageModelValue();
+  const verified = isMobileModelVerified(prov, modelVal);
+
+  const provStatusText = !prov
+    ? 'No default fallback — choose a provider explicitly.'
+    : prov.id === 'mock'
+      ? 'Generates a local offline vector SVG.'
+      : prov.id === 'pollinations'
+        ? 'Free keyless endpoint — live model list queried from Pollinations.'
+        : prov.configured
+          ? imgModels.length > 0
+            ? `${imgModels.length} image-gen capable model(s) listed by live catalog.`
+            : 'API key configured. Live catalog did not flag image-gen models.'
+          : `Missing ${prov.requiresKey || 'API key'} — add it in API keys.`;
+
+  let modelOptions = '';
+  if (!prov) {
+    modelOptions = '<option value="">Select a provider first…</option>';
+  } else {
+    if (prov.id !== 'mock') {
+      modelOptions += `<option value="" ${!ig.draftModel ? 'selected' : ''}>Select a model…</option>`;
+    }
+    if (imgModels.length > 0) {
+      modelOptions += `<optgroup label="${prov.id === 'mock' ? 'Offline' : 'Image-generation capable (catalog)'}">${imgModels
+        .map(
+          (m) =>
+            `<option value="${esc(m.id)}" ${ig.draftModel === m.id ? 'selected' : ''}>${esc(
+              `${m.name || m.id}${m.isMoe ? ' [MoE]' : ''}`,
+            )}</option>`,
+        )
+        .join('')}</optgroup>`;
+    }
+    if (otherModels.length > 0) {
+      modelOptions += `<optgroup label="Other provider models (confirm image gen)">${otherModels
+        .slice(0, 100)
+        .map(
+          (m) =>
+            `<option value="${esc(m.id)}" ${ig.draftModel === m.id ? 'selected' : ''}>${esc(
+              m.name || m.id,
+            )}</option>`,
+        )
+        .join('')}</optgroup>`;
+    }
+    if (prov.id !== 'mock') {
+      modelOptions += `<option value="__custom__" ${ig.draftModel === '__custom__' ? 'selected' : ''}>Custom model ID…</option>`;
+    }
+  }
+
+  const statusTone =
+    ig.statusKind === 'error'
+      ? 'border-color:color-mix(in srgb,var(--red) 45%,var(--border));color:var(--red)'
+      : ig.statusKind === 'success'
+        ? 'border-color:color-mix(in srgb,var(--green) 45%,var(--border));color:var(--green)'
+        : ig.statusKind === 'warn'
+          ? 'border-color:color-mix(in srgb,var(--amber) 45%,var(--border));color:var(--amber)'
+          : 'border-color:color-mix(in srgb,var(--accent) 40%,var(--border));color:var(--accent)';
+  const savedLabel =
+    ig.selectedProvider && (ig.selectedModel || ig.selectedProvider === 'mock')
+      ? `Saved: ${ig.selectedProvider} · ${ig.selectedModel || 'mock-svg'}`
+      : 'No saved image model — automatic default fallback is disabled.';
+
+  let adviceBlock = '';
+  if (!prov && ig.advertisedImageModels.length > 0) {
+    adviceBlock = `<div class="card card-pad mb-12">
+      <div class="text-xs" style="font-weight:600;color:var(--accent);margin-bottom:8px">Image-generation capable models already advertised by your API catalog (${ig.advertisedImageModels.length}):</div>
+      <div class="row wrap" style="gap:6px">
+        ${ig.advertisedImageModels
+          .slice(0, 16)
+          .map(
+            (m) =>
+              `<button class="btn soft small" type="button" data-ig-pick-provider-model="${esc(m.provider)}" data-ig-pick-model="${esc(m.id)}">${esc(
+                `${m.provider} · ${m.id}${m.isMoe ? ' [MoE]' : ''}`,
+              )}</button>`,
+          )
+          .join('')}
+      </div>
+    </div>`;
+  } else if (prov && prov.id !== 'mock') {
+    if (imgModels.length > 0) {
+      adviceBlock = `<div class="card card-pad mb-12">
+        <div class="text-xs" style="font-weight:600;color:var(--accent);margin-bottom:8px">${esc(prov.name)} catalog lists ${imgModels.length} image-generation capable model(s):</div>
+        <div class="row wrap" style="gap:6px">
+          ${imgModels
+            .slice(0, 16)
+            .map(
+              (m) =>
+                `<button class="btn ${m.id === modelVal ? 'primary' : 'soft'} small" type="button" data-ig-pick-model="${esc(m.id)}">${esc(
+                  `${m.id}${m.isMoe ? ' [MoE]' : ''}`,
+                )}</button>`,
+            )
+            .join('')}
+        </div>
+      </div>`;
+    } else {
+      adviceBlock = `<div class="info-note mb-12" style="border-color:color-mix(in srgb,var(--amber) 45%,var(--border));color:var(--amber)">${icon('info')}<span>${esc(
+        !prov.catalogChecked && prov.catalogError
+          ? `Could not inspect ${prov.name}'s live catalog (${prov.catalogError}). Ensure your selected model supports image generation before running.`
+          : `${prov.name}'s catalog does not advertise image-generation capabilities. Ensure your selected model is capable of image generation before running.`,
+      )}</span></div>`;
+    }
+  }
+
+  const confirmBlock =
+    prov && prov.id !== 'mock' && modelVal && !verified
+      ? `<label class="info-note mb-12" style="border-color:color-mix(in srgb,var(--amber) 45%,var(--border));cursor:pointer;align-items:flex-start">
+          <input id="ig-confirm-checkbox" type="checkbox" ${ig.confirmed ? 'checked' : ''} style="margin-top:2px" />
+          <span>${esc(
+            imgModels.length > 0
+              ? `"${modelVal}" is not marked image-generation capable in ${prov.name}'s catalog. I confirm it supports image generation.`
+              : `I confirm "${modelVal}" is capable of image generation on ${prov.name}.`,
+          )}</span>
+        </label>`
+      : '';
+
+  return `
+    <div class="info-note mb-12">${icon('info')}<span>Checks each configured provider’s <strong>live API catalog</strong> for image-generation models (no hardcoded model list). If none are advertised, confirm your selected model supports image generation to run.</span></div>
+
+    <div class="card card-pad mb-12">
+      <div class="field">
+        <label for="ig-prompt">Prompt *</label>
+        <div class="field-input-wrap" style="padding:8px 10px">
+          <textarea id="ig-prompt" rows="3" placeholder="e.g. Modern geometric logo, dark background, teal accent">${esc(ig.prompt)}</textarea>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="ig-provider">Provider *</label>
+        <div class="field-input-wrap">
+          <select id="ig-provider">
+            <option value="" ${!ig.draftProvider ? 'selected' : ''}>Select a provider…</option>
+            ${ig.providers
+              .map((p) => {
+                const count = (p.imageModels || []).length;
+                const tag =
+                  p.id === 'mock'
+                    ? ' [Offline]'
+                    : p.id === 'pollinations'
+                      ? ' [Free]'
+                      : p.configured
+                        ? count > 0
+                          ? ` [${count} image model(s)]`
+                          : ' [Ready]'
+                        : ' [Key needed]';
+                return `<option value="${esc(p.id)}" ${ig.draftProvider === p.id ? 'selected' : ''}>${esc(p.name + tag)}</option>`;
+              })
+              .join('')}
+          </select>
+        </div>
+        <div class="field-hint">${esc(provStatusText)}</div>
+      </div>
+
+      <div class="field">
+        <label for="ig-model">Model *</label>
+        <div class="field-input-wrap">
+          <select id="ig-model">${modelOptions}</select>
+        </div>
+      </div>
+
+      ${
+        ig.draftModel === '__custom__' && prov && prov.id !== 'mock'
+          ? `<div class="field">
+              <label for="ig-custom-model">Custom model ID *</label>
+              <div class="field-input-wrap">
+                <input id="ig-custom-model" type="text" class="mono" placeholder="Enter exact model ID" value="${esc(ig.draftCustomModel)}" autocomplete="off" autocapitalize="off" spellcheck="false" />
+              </div>
+            </div>`
+          : ''
+      }
+
+      <div class="text-xs muted mb-8">${esc(savedLabel)}</div>
+      <div class="row wrap mb-12" style="gap:8px">
+        <button class="btn soft small" type="button" data-ig-use-chat>Use active chat model</button>
+        <button class="btn soft small" type="button" data-ig-save>Save selection</button>
+      </div>
+
+      <div class="field">
+        <label for="ig-path">Output path (relative to project)</label>
+        <div class="field-input-wrap">
+          <input id="ig-path" type="text" class="mono" value="${esc(ig.path)}" placeholder="assets/generated.png" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        </div>
+      </div>
+
+      <div class="row" style="gap:10px">
+        <div class="field grow">
+          <label for="ig-size">Dimensions</label>
+          <div class="field-input-wrap">
+            <select id="ig-size">
+              ${['1024x1024', '1792x1024', '1024x1792', '512x512', '1280x720']
+                .map((s) => `<option value="${s}" ${ig.size === s ? 'selected' : ''}>${s}</option>`)
+                .join('')}
+            </select>
+          </div>
+        </div>
+        <div class="field grow">
+          <label for="ig-style">Style</label>
+          <div class="field-input-wrap">
+            <select id="ig-style">
+              <option value="" ${!ig.style ? 'selected' : ''}>None / from prompt</option>
+              <option value="vector icon, clean SVG style" ${ig.style === 'vector icon, clean SVG style' ? 'selected' : ''}>Vector icon</option>
+              <option value="photorealistic, 8k resolution, cinematic lighting" ${ig.style === 'photorealistic, 8k resolution, cinematic lighting' ? 'selected' : ''}>Photorealistic</option>
+              <option value="flat illustration, modern minimal design" ${ig.style === 'flat illustration, modern minimal design' ? 'selected' : ''}>Flat illustration</option>
+              <option value="pixel art, 16-bit retro style" ${ig.style === 'pixel art, 16-bit retro style' ? 'selected' : ''}>Pixel art</option>
+              <option value="cyberpunk, futuristic neon lighting" ${ig.style === 'cyberpunk, futuristic neon lighting' ? 'selected' : ''}>Cyberpunk</option>
+              <option value="minimalist line art" ${ig.style === 'minimalist line art' ? 'selected' : ''}>Minimalist line art</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      ${adviceBlock}
+      ${confirmBlock}
+
+      <div class="row mt-12">
+        <button class="btn primary grow" type="button" data-ig-generate ${ig.busy ? 'disabled' : ''}>${ig.busy ? 'Generating…' : `${icon('sparkles')} Generate image`}</button>
+      </div>
+    </div>
+
+    ${ig.status ? `<div class="info-note mb-12" style="${statusTone};white-space:pre-wrap"><span>${esc(ig.status)}</span></div>` : ''}
+
+    ${
+      ig.previewUrl
+        ? `<div class="card card-pad mb-12" style="text-align:center">
+            <img src="${esc(ig.previewUrl)}" alt="Generated image preview" style="max-width:100%;max-height:240px;object-fit:contain;border-radius:8px;margin-bottom:10px" />
+            <div class="row wrap" style="justify-content:center;gap:8px">
+              <button class="btn soft small" type="button" data-ig-open-file>${icon('fileCode')} Open in Files</button>
+            </div>
+          </div>`
+        : ''
+    }
+  `;
+}
+
+function bindImageGen() {
+  const body = sheetBody();
+  if (!body) return;
+  const ig = state.imageGen;
+  body.querySelector('[data-ig-retry]')?.addEventListener('click', () => void ensureImageModels(true));
+  body.querySelector('#ig-prompt')?.addEventListener('input', (ev) => {
+    ig.prompt = ev.target.value;
+  });
+  body.querySelector('#ig-path')?.addEventListener('input', (ev) => {
+    ig.path = ev.target.value;
+  });
+  body.querySelector('#ig-size')?.addEventListener('change', (ev) => {
+    ig.size = ev.target.value;
+  });
+  body.querySelector('#ig-style')?.addEventListener('change', (ev) => {
+    ig.style = ev.target.value;
+  });
+  body.querySelector('#ig-confirm-checkbox')?.addEventListener('change', (ev) => {
+    ig.confirmed = Boolean(ev.target.checked);
+  });
+  body.querySelector('#ig-provider')?.addEventListener('change', (ev) => {
+    ig.draftProvider = ev.target.value;
+    ig.draftModel = ig.draftProvider === 'mock' ? 'mock-svg' : '';
+    ig.draftCustomModel = '';
+    ig.confirmed = false;
+    renderSheet();
+    const prov = findMobileImageProvider(ig.draftProvider);
+    if (prov && prov.configured && !prov.catalogChecked) {
+      void refreshMobileImageProvider(prov.id);
+    }
+  });
+  body.querySelector('#ig-model')?.addEventListener('change', (ev) => {
+    ig.draftModel = ev.target.value;
+    if (ig.draftModel !== '__custom__') ig.draftCustomModel = '';
+    ig.confirmed = false;
+    renderSheet();
+  });
+  body.querySelector('#ig-custom-model')?.addEventListener('input', (ev) => {
+    ig.draftCustomModel = ev.target.value;
+    ig.confirmed = false;
+  });
+  body.querySelectorAll('[data-ig-pick-model]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const provAttr = btn.getAttribute('data-ig-pick-provider-model') || '';
+      const modelId = btn.getAttribute('data-ig-pick-model') || '';
+      if (provAttr) ig.draftProvider = provAttr;
+      ig.draftModel = modelId;
+      ig.draftCustomModel = '';
+      ig.confirmed = false;
+      ig.status = `Selected ${ig.draftProvider} · ${modelId}. Save selection or tap Generate image.`;
+      ig.statusKind = 'info';
+      renderSheet();
+    });
+  });
+  body.querySelector('[data-ig-use-chat]')?.addEventListener('click', () => {
+    const chatModel = String(ig.activeChatModel || state.model || '').trim();
+    const chatProv = String(ig.activeChatProvider || state.provider || '').trim().toLowerCase();
+    if (!chatModel) {
+      ig.status = 'No active chat model is currently selected.';
+      ig.statusKind = 'warn';
+      renderSheet();
+      return;
+    }
+    const matchProv = findMobileImageProvider(chatProv);
+    if (matchProv) {
+      ig.draftProvider = matchProv.id;
+      const allKnown = [...(matchProv.imageModels || []), ...(matchProv.allModels || [])];
+      if (allKnown.some((m) => m.id === chatModel)) {
+        ig.draftModel = chatModel;
+        ig.draftCustomModel = '';
+      } else {
+        ig.draftModel = '__custom__';
+        ig.draftCustomModel = chatModel;
+      }
+      ig.confirmed = false;
+      ig.status = `Prefilled active chat model: ${matchProv.id} · ${chatModel}.`;
+      ig.statusKind = 'info';
+    } else if (ig.draftProvider && ig.draftProvider !== 'mock') {
+      ig.draftModel = '__custom__';
+      ig.draftCustomModel = chatModel;
+      ig.confirmed = false;
+      ig.status = `Prefilled model ID: ${chatModel}.`;
+      ig.statusKind = 'info';
+    } else {
+      ig.status = `Active chat provider "${chatProv || 'unknown'}" is not an image provider. Pick a provider first, then use ${chatModel}.`;
+      ig.statusKind = 'warn';
+    }
+    renderSheet();
+  });
+  body.querySelector('[data-ig-save]')?.addEventListener('click', () => void saveImageGenSelection());
+  body.querySelector('[data-ig-generate]')?.addEventListener('click', () => void runMobileImageGen());
+  body.querySelector('[data-ig-open-file]')?.addEventListener('click', () => {
+    if (ig.previewPath) {
+      closeSheet();
+      actions.openFile?.(ig.previewPath);
+    }
+  });
+}
+
+async function saveImageGenSelection() {
+  const ig = state.imageGen;
+  const provider = String(ig.draftProvider || '').trim();
+  const model = currentImageModelValue();
+  if (!provider || (provider !== 'mock' && !model)) {
+    ig.status = 'Select both a provider and a model before saving.';
+    ig.statusKind = 'error';
+    renderSheet();
+    return;
+  }
+  try {
+    const res = await api('/api/image-config', {
+      method: 'POST',
+      body: { provider, model: model || 'mock-svg' },
+    });
+    ig.selectedProvider = res.selected.provider;
+    ig.selectedModel = res.selected.model;
+    ig.status = `Saved image model: ${res.selected.provider} · ${res.selected.model}`;
+    ig.statusKind = 'success';
+    toast('Image model saved');
+  } catch (err) {
+    ig.status = err.message || 'Could not save image model';
+    ig.statusKind = 'error';
+  }
+  if (activeSheet()?.name === 'imagegen') renderSheet();
+}
+
+async function runMobileImageGen() {
+  const ig = state.imageGen;
+  const prompt = String(ig.prompt || '').trim();
+  const provider = String(ig.draftProvider || '').trim();
+  const model = currentImageModelValue();
+  const prov = findMobileImageProvider(provider);
+  const verified = isMobileModelVerified(prov, model);
+  if (!prompt) {
+    ig.status = 'Enter a prompt description first.';
+    ig.statusKind = 'error';
+    renderSheet();
+    return;
+  }
+  if (!provider || (provider !== 'mock' && !model)) {
+    ig.status = 'Select both a provider and a model. Automatic default fallback is disabled.';
+    ig.statusKind = 'error';
+    renderSheet();
+    return;
+  }
+  if (provider !== 'mock' && !verified && !ig.confirmed) {
+    ig.status = `Confirm "${model}" is capable of image generation above, or select a catalog-listed image model.`;
+    ig.statusKind = 'warn';
+    renderSheet();
+    return;
+  }
+  ig.busy = true;
+  ig.status = `Generating with ${provider} · ${model || 'mock-svg'}…`;
+  ig.statusKind = 'info';
+  ig.previewUrl = '';
+  ig.previewPath = '';
+  renderSheet();
+  try {
+    const res = await api('/api/generate-image', {
+      method: 'POST',
+      body: {
+        prompt,
+        path: String(ig.path || '').trim() || undefined,
+        size: ig.size || '1024x1024',
+        style: ig.style || undefined,
+        provider,
+        model: model || 'mock-svg',
+        persist: true,
+        confirmed: verified || ig.confirmed,
+      },
+    });
+    const result = res.result || {};
+    ig.selectedProvider = provider;
+    ig.selectedModel = model || 'mock-svg';
+    ig.previewUrl = `${res.fileUrl}${res.fileUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
+    ig.previewPath = result.path || '';
+    ig.status = `Generated via ${result.provider}${result.model ? ` · ${result.model}` : ''} (${result.width}x${result.height}, ${result.format}, ${result.sizeBytes} bytes)`;
+    ig.statusKind = 'success';
+    void refreshFiles({ silent: true });
+    toast('Image generated');
+  } catch (err) {
+    ig.status = err.message || 'Image generation failed';
+    ig.statusKind = 'warn';
+    if (prov && provider !== 'mock') void refreshMobileImageProvider(provider);
+  } finally {
+    ig.busy = false;
+  }
+  if (activeSheet()?.name === 'imagegen') renderSheet();
 }
 
 // ------------------------------------------------------- storage & file access

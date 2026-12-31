@@ -31,6 +31,9 @@ export function getWebUiHtml(): string {
       --text-dim: #93a1b5;
       --accent: #5eead4;
       --accent-ink: #042f2e;
+      --accent-warm: #fbbf24;
+      --accent-warm-soft: rgba(251, 191, 36, 0.14);
+      --accent-warm-border: rgba(251, 191, 36, 0.34);
       --green: #34d399;
       --magenta: #a78bfa;
       --yellow: #fbbf24;
@@ -41,29 +44,60 @@ export function getWebUiHtml(): string {
       --diff-del-text: #fca5a5;
       --font-scale: 1;
     }
+    [data-theme="mugil-teal"] .header {
+      border-bottom: 1px solid var(--border);
+      box-shadow: inset 0 -1px 0 rgba(251, 191, 36, 0.28);
+    }
     [data-theme="mugil-teal"] .logo-badge {
-      background: rgba(94, 234, 212, 0.14);
-      border-color: rgba(94, 234, 212, 0.32);
+      background: linear-gradient(135deg, rgba(94, 234, 212, 0.16), rgba(251, 191, 36, 0.12));
+      border-color: rgba(251, 191, 36, 0.36);
     }
     [data-theme="mugil-teal"] .shimmer-logo {
-      background: linear-gradient(90deg, #5eead4, #86f7e8, #2dd4bf, #0ea5b7, #5eead4);
+      background: linear-gradient(90deg, #5eead4, #86f7e8, #fbbf24, #2dd4bf, #5eead4);
       background-size: 260% 100%;
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
       background-clip: text;
     }
     [data-theme="mugil-teal"] #header-engine-btn {
-      border-color: rgba(94, 234, 212, 0.32) !important;
-      background: rgba(94, 234, 212, 0.08) !important;
+      border-color: rgba(251, 191, 36, 0.38) !important;
+      background: linear-gradient(135deg, rgba(94, 234, 212, 0.09), rgba(251, 191, 36, 0.08)) !important;
+    }
+    [data-theme="mugil-teal"] .modal-title-bar {
+      border-bottom: 1px solid var(--accent-warm-border);
+      box-shadow: inset 3px 0 0 var(--accent-warm);
+    }
+    [data-theme="mugil-teal"] .modal-item-card.active {
+      border-color: var(--accent-warm);
+      box-shadow: 0 0 0 1px var(--accent-warm-border);
+    }
+    [data-theme="mugil-teal"] .tab-btn.active,
+    [data-theme="mugil-teal"] .view-toggle-btn.active {
+      border-bottom-color: var(--accent-warm) !important;
+      color: var(--accent) !important;
     }
     [data-theme="mugil-teal"] .btn-primary {
       background: var(--accent);
       border-color: var(--accent);
       color: var(--accent-ink);
+      box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.28);
     }
     [data-theme="mugil-teal"] .btn-primary:hover {
       background: #2dd4bf;
-      border-color: #2dd4bf;
+      border-color: var(--accent-warm);
+    }
+    [data-theme="mugil-teal"] .search-input:focus,
+    [data-theme="mugil-teal"] textarea:focus,
+    [data-theme="mugil-teal"] select:focus {
+      border-color: var(--accent-warm) !important;
+      box-shadow: 0 0 0 2px var(--accent-warm-soft);
+      outline: none;
+    }
+    [data-theme="mugil-teal"] .chip.active,
+    [data-theme="mugil-teal"] .turn-chip.active {
+      background: var(--accent-warm-soft) !important;
+      border-color: var(--accent-warm-border) !important;
+      color: var(--accent-warm) !important;
     }
     /* Theme Palettes */
     [data-theme="github-dark"] {
@@ -4150,38 +4184,40 @@ export function getWebUiHtml(): string {
 
   <!-- Image Generation Modal -->
   <div class="modal-overlay" id="image-gen-modal">
-    <div class="modal-dialog" style="max-width:580px;">
+    <div class="modal-dialog" style="max-width:620px; max-height:90vh; display:flex; flex-direction:column;">
       <div class="modal-title-bar">
         <span>🖼️ Generate Image & Visual Asset</span>
         <button class="btn" onclick="closeImageGenModal()">✕</button>
       </div>
-      <div class="modal-body" style="padding:16px 20px; display:flex; flex-direction:column; gap:14px;">
+      <div class="modal-body" style="padding:16px 20px; display:flex; flex-direction:column; gap:14px; overflow-y:auto;">
         <div style="font-size:12px; color:var(--text-dim); line-height:1.5;">
-          Generate images with multi-tier dispatch across <b>Vercel AI Gateway</b>, <b>OpenRouter</b>, <b>OpenAI DALL-E</b>, <b>Together Flux</b>, and free <b>Pollinations AI</b>. Saved assets can be reverted with <code>/undo</code>.
+          Uses your <b>explicitly selected provider and model</b> for image generation — automatic fallback to default models or other providers is disabled. Saved assets can be reverted with <code>/undo</code>.
         </div>
         <div>
           <label style="font-size:12px; font-weight:600; display:block; margin-bottom:4px;">Prompt Description *</label>
           <textarea id="imagegen-prompt" rows="3" class="search-input" style="width:100%; resize:vertical; padding:8px 10px; font-family:inherit; font-size:13px;" placeholder="e.g. Modern geometric logo for a fast AI terminal, gradient neon blue and purple"></textarea>
         </div>
-        <div style="display:flex; gap:12px;">
-          <div style="flex:1;">
-            <label style="font-size:12px; font-weight:600; display:block; margin-bottom:4px;">Provider</label>
+        <div style="display:flex; gap:12px; flex-wrap:wrap;">
+          <div style="flex:1; min-width:210px;">
+            <label style="font-size:12px; font-weight:600; display:block; margin-bottom:4px;">Provider *</label>
             <select id="imagegen-provider" class="search-input" style="width:100%; padding:6px 8px; font-size:12px;" onchange="onImageGenProviderChange()">
-              <option value="auto">Auto (Cascade across configured providers)</option>
-              <option value="pollinations">Pollinations AI (Free, No API key)</option>
-              <option value="openai">OpenAI (DALL-E & GPT Image)</option>
-              <option value="together">Together AI (FLUX & SDXL)</option>
-              <option value="openrouter">OpenRouter</option>
-              <option value="vercel">Vercel AI Gateway</option>
-              <option value="mock">Offline Mock (SVG)</option>
+              <option value="">Select a provider...</option>
             </select>
+            <div id="imagegen-provider-note" style="font-size:11px; color:var(--text-dim); margin-top:4px;"></div>
           </div>
-          <div style="flex:1;">
-            <label style="font-size:12px; font-weight:600; display:block; margin-bottom:4px;">Model</label>
+          <div style="flex:1; min-width:210px;">
+            <label style="font-size:12px; font-weight:600; display:block; margin-bottom:4px;">Model *</label>
             <select id="imagegen-model" class="search-input" style="width:100%; padding:6px 8px; font-size:12px;" onchange="onImageGenModelChange()">
-              <option value="">Default (Provider cascade default)</option>
+              <option value="">Select a provider first...</option>
             </select>
-            <input type="text" id="imagegen-custom-model" class="search-input" style="display:none; width:100%; margin-top:6px; padding:6px 10px; font-family:monospace; font-size:12px;" placeholder="Custom model ID (e.g. dall-e-3)" />
+            <input type="text" id="imagegen-custom-model" class="search-input" style="display:none; width:100%; margin-top:6px; padding:6px 10px; font-family:monospace; font-size:12px;" placeholder="Exact model ID (e.g. tencent/hy-image-v3.5-preview)" />
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <span id="imagegen-saved-label" style="font-size:11px; color:var(--text-dim);">No saved image model selected.</span>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn" id="imagegen-use-active-btn" style="font-size:11px; padding:3px 8px;" onclick="useActiveChatModelForImageGen()">Use active chat model ID</button>
+            <button type="button" class="btn" style="font-size:11px; padding:3px 8px;" onclick="saveImageGenPreference()">Save Selection</button>
           </div>
         </div>
         <div style="display:flex; gap:12px;">
@@ -4212,6 +4248,11 @@ export function getWebUiHtml(): string {
             <option value="minimalist line art">Minimalist Line Art</option>
           </select>
         </div>
+        <div id="imagegen-catalog-advice" style="display:none; border:1px solid var(--border); border-radius:6px; background:var(--bg-card); padding:10px 12px; font-size:11.5px; line-height:1.45;"></div>
+        <label id="imagegen-confirm-wrap" style="display:none; align-items:flex-start; gap:8px; padding:10px 12px; border:1px solid var(--yellow, #d29922); border-radius:6px; background:rgba(210, 153, 34, 0.12); font-size:12px; cursor:pointer;">
+          <input type="checkbox" id="imagegen-confirm-checkbox" style="margin-top:2px;" />
+          <span id="imagegen-confirm-text">I confirm the selected model is capable of image generation.</span>
+        </label>
         <div id="imagegen-status" style="display:none; padding:10px 12px; border-radius:6px; font-size:12px;"></div>
         <div id="imagegen-preview" style="display:none; text-align:center; padding:12px; border:1px solid var(--border); border-radius:6px; background:var(--bg-card);">
           <img id="imagegen-preview-img" src="" alt="Generated Preview" style="max-width:100%; max-height:220px; object-fit:contain; border-radius:4px; display:block; margin:0 auto 10px;" />
@@ -5571,67 +5612,293 @@ export function getWebUiHtml(): string {
 
     let lastGeneratedFileUrl = "";
     let lastGeneratedFilePath = "";
+    let imageGenCatalog = { providers: [], advertisedImageModels: [], selected: { provider: "", model: "" }, activeChatModel: "", activeChatProvider: "" };
 
-    const IMAGE_PROVIDER_MODELS = {
-      auto: [
-        { value: "", label: "Default (Provider cascade default)" },
-      ],
-      pollinations: [
-        { value: "", label: "Default (Flux)" },
-        { value: "flux", label: "Flux" },
-        { value: "flux-realism", label: "Flux Realism" },
-        { value: "turbo", label: "Turbo" },
-        { value: "__custom__", label: "Custom model..." },
-      ],
-      openai: [
-        { value: "", label: "Default (gpt-image-1)" },
-        { value: "gpt-image-1", label: "GPT Image 1" },
-        { value: "dall-e-3", label: "DALL-E 3" },
-        { value: "dall-e-2", label: "DALL-E 2" },
-        { value: "__custom__", label: "Custom model..." },
-      ],
-      together: [
-        { value: "", label: "Default (FLUX.1-schnell)" },
-        { value: "black-forest-labs/FLUX.1-schnell", label: "FLUX.1 Schnell" },
-        { value: "black-forest-labs/FLUX.1-dev", label: "FLUX.1 Dev" },
-        { value: "stabilityai/stable-diffusion-xl-base-1.0", label: "SDXL 1.0" },
-        { value: "__custom__", label: "Custom model..." },
-      ],
-      openrouter: [
-        { value: "", label: "Default (flux-3-image-klein)" },
-        { value: "black-forest-labs/flux-3-image-klein", label: "Flux 3 Image Klein" },
-        { value: "google/imagen-3", label: "Google Imagen 3" },
-        { value: "stabilityai/stable-diffusion-3-medium", label: "SD 3 Medium" },
-        { value: "__custom__", label: "Custom model..." },
-      ],
-      vercel: [
-        { value: "", label: "Default (flux-2-klein-4b)" },
-        { value: "bfl/flux-2-klein-4b", label: "Flux 2 Klein 4B" },
-        { value: "__custom__", label: "Custom model..." },
-      ],
-      mock: [
-        { value: "", label: "Default (Vector SVG)" },
-      ],
-    };
+    function setImageGenStatus(text, kind) {
+      const statusEl = document.getElementById("imagegen-status");
+      if (!statusEl) return;
+      statusEl.style.display = "block";
+      statusEl.style.whiteSpace = "pre-wrap";
+      if (kind === "error") {
+        statusEl.style.background = "rgba(248, 81, 73, 0.15)";
+        statusEl.style.color = "var(--red, #f85149)";
+      } else if (kind === "success") {
+        statusEl.style.background = "rgba(46, 160, 67, 0.15)";
+        statusEl.style.color = "var(--green, #3fb950)";
+      } else if (kind === "warn") {
+        statusEl.style.background = "rgba(210, 153, 34, 0.15)";
+        statusEl.style.color = "var(--yellow, #d29922)";
+      } else {
+        statusEl.style.background = "rgba(88, 166, 255, 0.15)";
+        statusEl.style.color = "var(--accent, #58a6ff)";
+      }
+      statusEl.textContent = text;
+    }
 
-    function onImageGenProviderChange() {
+    function getSelectedImageGenModel() {
+      const modelSelectVal = document.getElementById("imagegen-model")?.value || "";
+      if (modelSelectVal === "__custom__") {
+        return (document.getElementById("imagegen-custom-model")?.value || "").trim();
+      }
+      return modelSelectVal.trim();
+    }
+
+    function updateImageGenSavedLabel() {
+      const el = document.getElementById("imagegen-saved-label");
+      if (!el) return;
+      const sel = imageGenCatalog.selected || {};
+      if (sel.provider && sel.model) {
+        el.textContent = "Saved: " + sel.provider + " · " + sel.model;
+      } else if (sel.provider === "mock") {
+        el.textContent = "Saved: mock · mock-svg";
+      } else {
+        el.textContent = "No saved image model — select a provider and model below.";
+      }
+    }
+
+    function findImageGenProvider(id) {
+      return (imageGenCatalog.providers || []).find(p => p.id === id) || null;
+    }
+
+    function isModelVerifiedInCatalog(prov, modelId) {
+      if (!prov || !modelId) return false;
+      if (prov.id === "mock") return true;
+      return (prov.imageModels || []).some(m => m.id === modelId);
+    }
+
+    function updateImageGenCatalogAdvice() {
+      const adviceEl = document.getElementById("imagegen-catalog-advice");
+      const confirmWrap = document.getElementById("imagegen-confirm-wrap");
+      const confirmText = document.getElementById("imagegen-confirm-text");
+      const confirmBox = document.getElementById("imagegen-confirm-checkbox");
+      const provId = (document.getElementById("imagegen-provider")?.value || "").trim();
+      const modelId = getSelectedImageGenModel();
+      const prov = findImageGenProvider(provId);
+
+      if (adviceEl) {
+        adviceEl.innerHTML = "";
+        const globalAdv = imageGenCatalog.advertisedImageModels || [];
+        if (!prov) {
+          if (globalAdv.length > 0) {
+            adviceEl.style.display = "block";
+            const heading = document.createElement("div");
+            heading.style.cssText = "font-weight:600; color:var(--accent); margin-bottom:6px;";
+            heading.textContent = "Image-generation capable models already advertised by your API catalog (" + globalAdv.length + "):";
+            adviceEl.appendChild(heading);
+            const chipWrap = document.createElement("div");
+            chipWrap.style.cssText = "display:flex; flex-wrap:wrap; gap:6px;";
+            globalAdv.slice(0, 16).forEach(m => {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "btn";
+              btn.style.cssText = "font-size:11px; padding:2px 8px;";
+              btn.textContent = m.provider + " · " + m.id + (m.isMoe ? " [MoE]" : "");
+              btn.onclick = () => selectImageGenProviderAndModel(m.provider, m.id);
+              chipWrap.appendChild(btn);
+            });
+            adviceEl.appendChild(chipWrap);
+          } else {
+            adviceEl.style.display = "none";
+          }
+        } else if (prov.id === "mock") {
+          adviceEl.style.display = "none";
+        } else {
+          const imgModels = prov.imageModels || [];
+          adviceEl.style.display = "block";
+          if (imgModels.length > 0) {
+            const heading = document.createElement("div");
+            heading.style.cssText = "font-weight:600; color:var(--accent); margin-bottom:6px;";
+            heading.textContent = prov.name + " catalog lists " + imgModels.length + " image-generation capable model(s):";
+            adviceEl.appendChild(heading);
+            const chipWrap = document.createElement("div");
+            chipWrap.style.cssText = "display:flex; flex-wrap:wrap; gap:6px;";
+            imgModels.slice(0, 16).forEach(m => {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "btn";
+              btn.style.cssText = "font-size:11px; padding:2px 8px;";
+              btn.textContent = m.id + (m.isMoe ? " [MoE]" : "");
+              if (m.id === modelId) btn.classList.add("btn-primary");
+              btn.onclick = () => selectImageGenProviderAndModel(prov.id, m.id);
+              chipWrap.appendChild(btn);
+            });
+            adviceEl.appendChild(chipWrap);
+          } else {
+            const msg = document.createElement("div");
+            msg.style.color = "var(--yellow, #d29922)";
+            if (!prov.catalogChecked && prov.catalogError) {
+              msg.textContent = "Could not inspect " + prov.name + "'s live model catalog (" + prov.catalogError + "). Please ensure your selected model is capable of image generation before running.";
+            } else {
+              msg.textContent = prov.name + "'s catalog does not advertise image-generation capabilities. Please ensure your selected model is capable of image generation before running.";
+            }
+            adviceEl.appendChild(msg);
+          }
+        }
+      }
+
+      if (confirmWrap && confirmText && confirmBox) {
+        if (!prov || prov.id === "mock" || !modelId) {
+          confirmWrap.style.display = "none";
+          confirmBox.checked = false;
+        } else if (isModelVerifiedInCatalog(prov, modelId)) {
+          confirmWrap.style.display = "none";
+          confirmBox.checked = false;
+        } else {
+          confirmWrap.style.display = "flex";
+          const imgModels = prov.imageModels || [];
+          confirmText.textContent = imgModels.length > 0
+            ? '"' + modelId + '" is not marked image-generation capable in ' + prov.name + "'s catalog. I confirm it supports image generation."
+            : 'I confirm "' + modelId + '" is capable of image generation on ' + prov.name + '.';
+        }
+      }
+    }
+
+    function renderImageGenProviders() {
+      const provSelect = document.getElementById("imagegen-provider");
+      if (!provSelect) return;
+      const list = imageGenCatalog.providers || [];
+      let current = provSelect.value || imageGenCatalog.selected?.provider || "";
+      if (!current) {
+        const withImg = list.find(p => p.id !== "mock" && p.configured && (p.imageModels || []).length > 0);
+        const activeProv = list.find(p => p.id === (imageGenCatalog.activeChatProvider || "").toLowerCase() && p.configured);
+        const withAny = list.find(p => p.id !== "mock" && p.configured && (p.allModels || []).length > 0);
+        current = (withImg || activeProv || withAny)?.id || "";
+      }
+      provSelect.innerHTML = "";
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "Select a provider...";
+      provSelect.appendChild(placeholder);
+      list.forEach(p => {
+        const opt = document.createElement("option");
+        opt.value = p.id;
+        const imgCount = (p.imageModels || []).length;
+        const allCount = (p.allModels || []).length;
+        const statusTag = p.id === "mock"
+          ? " [Offline]"
+          : p.id === "pollinations"
+            ? " [Free]"
+            : p.configured
+              ? (imgCount > 0 ? " [" + imgCount + " image model(s)]" : allCount > 0 ? " [" + allCount + " model(s)]" : " [Ready]")
+              : " [Key needed]";
+        opt.textContent = p.name + statusTag;
+        provSelect.appendChild(opt);
+      });
+      provSelect.value = list.some(p => p.id === current) ? current : "";
+      onImageGenProviderChange(imageGenCatalog.selected?.model || "", true);
+    }
+
+    async function refreshImageGenProviderCatalog(provId) {
+      if (!provId || provId === "mock") return;
+      try {
+        const res = await fetch("/api/image-models?provider=" + encodeURIComponent(provId));
+        if (!res.ok) return;
+        const data = await res.json();
+        const updated = (data.providers || []).find(p => p.id === provId);
+        if (!updated) return;
+        const idx = (imageGenCatalog.providers || []).findIndex(p => p.id === provId);
+        if (idx >= 0) imageGenCatalog.providers[idx] = updated;
+        else imageGenCatalog.providers.push(updated);
+        const currentModel = getSelectedImageGenModel();
+        onImageGenProviderChange(currentModel, true);
+      } catch (_) {
+        // non-blocking
+      }
+    }
+
+    function onImageGenProviderChange(preferredModel, skipRefresh) {
       const provSelect = document.getElementById("imagegen-provider");
       const modelSelect = document.getElementById("imagegen-model");
       const customInput = document.getElementById("imagegen-custom-model");
+      const noteEl = document.getElementById("imagegen-provider-note");
       if (!provSelect || !modelSelect) return;
-      const prov = provSelect.value || "auto";
-      const models = IMAGE_PROVIDER_MODELS[prov] || [{ value: "", label: "Default (Provider default)" }];
+      const provId = (provSelect.value || "").trim();
+      const prov = findImageGenProvider(provId);
+      if (noteEl) {
+        if (!prov) {
+          noteEl.textContent = "No default fallback — pick a provider explicitly.";
+        } else if (prov.id === "mock") {
+          noteEl.textContent = "Generates a local offline vector SVG.";
+        } else if (prov.id === "pollinations") {
+          noteEl.textContent = "Free keyless endpoint — live model list queried from Pollinations.";
+        } else if (prov.configured) {
+          noteEl.textContent = (prov.imageModels || []).length > 0
+            ? (prov.imageModels || []).length + " image-gen capable model(s) listed by live catalog."
+            : "API key configured. Live catalog did not flag image-gen models.";
+        } else {
+          noteEl.textContent = "Missing " + (prov.requiresKey || "API key") + " — add it in Accounts & Keys.";
+        }
+      }
       modelSelect.innerHTML = "";
-      models.forEach(m => {
+      if (!prov) {
         const opt = document.createElement("option");
-        opt.value = m.value;
-        opt.textContent = m.label;
+        opt.value = "";
+        opt.textContent = "Select a provider first...";
         modelSelect.appendChild(opt);
-      });
-      modelSelect.value = models[0] ? models[0].value : "";
-      if (customInput) {
-        customInput.value = "";
-        customInput.style.display = "none";
+        if (customInput) {
+          customInput.value = "";
+          customInput.style.display = "none";
+        }
+        updateImageGenCatalogAdvice();
+        return;
+      }
+      if (prov.id !== "mock") {
+        const pickOpt = document.createElement("option");
+        pickOpt.value = "";
+        pickOpt.textContent = "Select a model...";
+        modelSelect.appendChild(pickOpt);
+      }
+      const imgModels = prov.imageModels || [];
+      const imgIds = new Set(imgModels.map(m => m.id));
+      const otherModels = (prov.allModels || []).filter(m => !imgIds.has(m.id));
+      if (imgModels.length > 0) {
+        const grp = document.createElement("optgroup");
+        grp.label = prov.id === "mock" ? "Offline" : "Image-generation capable (catalog)";
+        imgModels.forEach(m => {
+          const opt = document.createElement("option");
+          opt.value = m.id;
+          opt.textContent = (m.name || m.id) + (m.isMoe ? " [MoE]" : "");
+          grp.appendChild(opt);
+        });
+        modelSelect.appendChild(grp);
+      }
+      if (otherModels.length > 0) {
+        const grp = document.createElement("optgroup");
+        grp.label = "Other provider models (confirm image gen)";
+        otherModels.slice(0, 100).forEach(m => {
+          const opt = document.createElement("option");
+          opt.value = m.id;
+          opt.textContent = m.name || m.id;
+          grp.appendChild(opt);
+        });
+        modelSelect.appendChild(grp);
+      }
+      if (prov.id !== "mock") {
+        const customOpt = document.createElement("option");
+        customOpt.value = "__custom__";
+        customOpt.textContent = "Custom model ID...";
+        modelSelect.appendChild(customOpt);
+      }
+      const allKnownIds = new Set([...imgModels, ...otherModels].map(m => m.id));
+      const targetModel = typeof preferredModel === "string" ? preferredModel.trim() : "";
+      if (targetModel) {
+        if (allKnownIds.has(targetModel)) {
+          modelSelect.value = targetModel;
+          if (customInput) { customInput.value = ""; customInput.style.display = "none"; }
+        } else if (prov.id !== "mock") {
+          modelSelect.value = "__custom__";
+          if (customInput) { customInput.value = targetModel; customInput.style.display = "block"; }
+        }
+      } else if (prov.id === "mock" && imgModels[0]) {
+        modelSelect.value = imgModels[0].id;
+        if (customInput) { customInput.value = ""; customInput.style.display = "none"; }
+      } else {
+        modelSelect.value = "";
+        if (customInput) { customInput.value = ""; customInput.style.display = "none"; }
+      }
+      updateImageGenCatalogAdvice();
+      if (!skipRefresh && prov.configured && !prov.catalogChecked) {
+        void refreshImageGenProviderCatalog(prov.id);
       }
     }
 
@@ -5645,10 +5912,96 @@ export function getWebUiHtml(): string {
       } else {
         customInput.style.display = "none";
       }
+      const confirmBox = document.getElementById("imagegen-confirm-checkbox");
+      if (confirmBox) confirmBox.checked = false;
+      updateImageGenCatalogAdvice();
+    }
+
+    function selectImageGenProviderAndModel(providerId, modelId) {
+      const provSelect = document.getElementById("imagegen-provider");
+      if (!provSelect) return;
+      provSelect.value = providerId;
+      onImageGenProviderChange(modelId, true);
+      setImageGenStatus("Selected " + providerId + " · " + modelId + ". Click Save Selection or Generate Image.", "info");
+    }
+
+    function useActiveChatModelForImageGen() {
+      const chatModel = (imageGenCatalog.activeChatModel || activeModelId || "").trim();
+      const chatProv = (imageGenCatalog.activeChatProvider || "").trim().toLowerCase();
+      if (!chatModel) {
+        setImageGenStatus("No active chat model is currently selected.", "warn");
+        return;
+      }
+      const matchProv = findImageGenProvider(chatProv);
+      const provSelect = document.getElementById("imagegen-provider");
+      if (matchProv && provSelect) {
+        provSelect.value = matchProv.id;
+        onImageGenProviderChange(chatModel, true);
+        setImageGenStatus("Prefilled active chat model: " + matchProv.id + " · " + chatModel + ".", "info");
+      } else {
+        const modelSelect = document.getElementById("imagegen-model");
+        const customInput = document.getElementById("imagegen-custom-model");
+        if (provSelect && !provSelect.value) {
+          setImageGenStatus('Active chat provider "' + (chatProv || 'unknown') + '" is not an image provider. Pick a provider first, then paste model ID: ' + chatModel, "warn");
+          return;
+        }
+        if (modelSelect) modelSelect.value = "__custom__";
+        if (customInput) {
+          customInput.style.display = "block";
+          customInput.value = chatModel;
+        }
+        updateImageGenCatalogAdvice();
+        setImageGenStatus("Prefilled model ID: " + chatModel + ".", "info");
+      }
+    }
+
+    async function loadImageGenCatalog() {
+      try {
+        const res = await fetch("/api/image-models");
+        if (!res.ok) throw new Error("Failed to load image model catalog");
+        const data = await res.json();
+        imageGenCatalog = data;
+        renderImageGenProviders();
+        updateImageGenSavedLabel();
+      } catch (err) {
+        setImageGenStatus("Error loading image model list: " + err.message, "error");
+      }
+    }
+
+    async function saveImageGenPreference() {
+      const providerVal = (document.getElementById("imagegen-provider")?.value || "").trim();
+      const modelVal = getSelectedImageGenModel();
+      if (!providerVal || (providerVal !== "mock" && !modelVal)) {
+        setImageGenStatus("Select both a provider and a model before saving.", "error");
+        return;
+      }
+      try {
+        const res = await fetch("/api/image-config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider: providerVal, model: modelVal || "mock-svg" }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Failed to save selection");
+        imageGenCatalog.selected = data.selected;
+        updateImageGenSavedLabel();
+        setImageGenStatus("✓ Saved image generation model: " + data.selected.provider + " · " + data.selected.model, "success");
+      } catch (err) {
+        setImageGenStatus("Error: " + err.message, "error");
+      }
     }
 
     function openImageGenModal() {
       document.getElementById("image-gen-modal").classList.add("open");
+      const customInput = document.getElementById("imagegen-custom-model");
+      if (customInput) {
+        customInput.oninput = () => {
+          const confirmBox = document.getElementById("imagegen-confirm-checkbox");
+          if (confirmBox) confirmBox.checked = false;
+          updateImageGenCatalogAdvice();
+        };
+      }
+      void loadImageGenCatalog();
       const input = document.getElementById("imagegen-prompt");
       if (input) setTimeout(() => input.focus(), 50);
     }
@@ -5662,29 +6015,30 @@ export function getWebUiHtml(): string {
       const pathVal = document.getElementById("imagegen-path").value.trim();
       const sizeVal = document.getElementById("imagegen-size").value;
       const styleVal = document.getElementById("imagegen-style").value;
-      const providerVal = (document.getElementById("imagegen-provider")?.value || "auto").trim();
-      const modelSelectVal = document.getElementById("imagegen-model")?.value || "";
-      let modelVal = modelSelectVal;
-      if (modelSelectVal === "__custom__") {
-        modelVal = (document.getElementById("imagegen-custom-model")?.value || "").trim();
-      }
-      const statusEl = document.getElementById("imagegen-status");
+      const providerVal = (document.getElementById("imagegen-provider")?.value || "").trim();
+      const modelVal = getSelectedImageGenModel();
+      const prov = findImageGenProvider(providerVal);
+      const verified = isModelVerifiedInCatalog(prov, modelVal);
+      const confirmed = Boolean(document.getElementById("imagegen-confirm-checkbox")?.checked);
       const submitBtn = document.getElementById("imagegen-submit-btn");
       const previewEl = document.getElementById("imagegen-preview");
       const previewImg = document.getElementById("imagegen-preview-img");
 
       if (!prompt) {
-        statusEl.style.display = "block";
-        statusEl.style.background = "rgba(248, 81, 73, 0.15)";
-        statusEl.style.color = "var(--red, #f85149)";
-        statusEl.textContent = "Please enter a prompt description.";
+        setImageGenStatus("Please enter a prompt description.", "error");
+        return;
+      }
+      if (!providerVal || (providerVal !== "mock" && !modelVal)) {
+        setImageGenStatus("Please select both a provider and a model. Automatic default fallback is disabled.", "error");
+        return;
+      }
+      if (providerVal !== "mock" && !verified && !confirmed) {
+        updateImageGenCatalogAdvice();
+        setImageGenStatus('Please check the confirmation box above to confirm "' + modelVal + '" supports image generation, or pick one of the catalog-advised models.', "warn");
         return;
       }
 
-      statusEl.style.display = "block";
-      statusEl.style.background = "rgba(88, 166, 255, 0.15)";
-      statusEl.style.color = "var(--accent, #58a6ff)";
-      statusEl.textContent = "⏳ Generating image asset across dispatch chain...";
+      setImageGenStatus("⏳ Generating image with " + providerVal + " · " + (modelVal || "mock-svg") + "...", "info");
       submitBtn.disabled = true;
       previewEl.style.display = "none";
 
@@ -5697,30 +6051,35 @@ export function getWebUiHtml(): string {
             path: pathVal || undefined,
             size: sizeVal,
             style: styleVal || undefined,
-            provider: providerVal !== "auto" ? providerVal : undefined,
-            model: modelVal || undefined,
+            provider: providerVal,
+            model: modelVal || (providerVal === "mock" ? "mock-svg" : undefined),
+            persist: true,
+            confirmed: verified || confirmed,
           }),
         });
         const data = await res.json();
+        if (res.status === 409 && data.needsConfirmation) {
+          if (prov && Array.isArray(data.advisedModels)) {
+            prov.imageModels = data.advisedModels;
+          }
+          updateImageGenCatalogAdvice();
+          setImageGenStatus(data.error || "Please confirm this model supports image generation.", "warn");
+          return;
+        }
         if (!res.ok || !data.ok) {
           throw new Error(data.error || "Failed to generate image");
         }
 
         const result = data.result;
+        imageGenCatalog.selected = { provider: providerVal, model: modelVal || "mock-svg" };
+        updateImageGenSavedLabel();
         lastGeneratedFileUrl = data.fileUrl;
         lastGeneratedFilePath = result.path;
 
-        if (result.placeholder) {
-          statusEl.style.background = "rgba(210, 153, 34, 0.15)";
-          statusEl.style.color = "var(--yellow, #d29922)";
-          statusEl.textContent = "⚠ No image provider succeeded — saved a vector placeholder (" + result.width + "x" + result.height + ", " + result.sizeBytes + " bytes)" + (result.fallbackReasons && result.fallbackReasons.length ? "\\n" + result.fallbackReasons.join("; ") : "");
-        } else {
-          statusEl.style.background = "rgba(46, 160, 67, 0.15)";
-          statusEl.style.color = "var(--green, #3fb950)";
-          statusEl.textContent = "✓ Generated successfully via " + result.provider + " (" + result.width + "x" + result.height + ", " + result.format + ", " + result.sizeBytes + " bytes)";
-        }
-        statusEl.style.whiteSpace = "pre-wrap";
-        if (data.undoNote) statusEl.textContent += "\\n(" + data.undoNote + ")";
+        const usedModel = result.model ? " · " + result.model : "";
+        let msg = "✓ Generated successfully via " + result.provider + usedModel + " (" + result.width + "x" + result.height + ", " + result.format + ", " + result.sizeBytes + " bytes)";
+        if (data.undoNote) msg += "\\n(" + data.undoNote + ")";
+        setImageGenStatus(msg, "success");
 
         previewImg.src = data.fileUrl + "&t=" + Date.now();
         document.getElementById("imagegen-download-link").href = data.fileUrl;
@@ -5729,9 +6088,7 @@ export function getWebUiHtml(): string {
 
         if (typeof loadFiles === "function") loadFiles();
       } catch (err) {
-        statusEl.style.background = "rgba(248, 81, 73, 0.15)";
-        statusEl.style.color = "var(--red, #f85149)";
-        statusEl.textContent = "Error: " + err.message;
+        setImageGenStatus("Error: " + err.message, "error");
       } finally {
         submitBtn.disabled = false;
       }

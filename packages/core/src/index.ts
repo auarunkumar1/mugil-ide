@@ -142,6 +142,12 @@ export type {
   ImageProviderOption,
   ImageModelOption,
 } from './modules/tools/mediaTools.js';
+export { fetchImageModelsFromProvider } from './modules/handoff/models.js';
+export type {
+  DiscoveredImageModel,
+  ProviderImageCatalog,
+  FetchImageModelsOptions,
+} from './modules/handoff/models.js';
 export { resolveInsideWorkspace } from './modules/tools/paths.js';
 export {
   BrowserSessionManager,

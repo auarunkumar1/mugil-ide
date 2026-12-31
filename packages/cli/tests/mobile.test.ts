@@ -62,6 +62,9 @@ describe('mobile profile + Android UI server support', () => {
       'MUGIL_IDE_MOBILE_HOME',
       'MUGIL_IDE_LOCAL_ONLY',
       'MUGIL_IDE_MODEL',
+      'MUGIL_IDE_IMAGE_PROVIDER',
+      'MUGIL_IDE_IMAGE_MODEL',
+      'MUGIL_IDE_MOCK',
       'AI_PROVIDER',
       'CUSTOM_API_KEY',
       'CUSTOM_BASE_URL',
@@ -440,6 +443,45 @@ describe('mobile profile + Android UI server support', () => {
     });
     expect(badUrl.res.status).toBe(400);
     expect(String(badUrl.body.error)).toMatch(/Base URL/i);
+  });
+
+  test('image generation endpoints discover dynamically and require confirmation in mobile profile', async () => {
+    delete process.env.MUGIL_IDE_MOCK;
+    delete process.env.MUGIL_IDE_IMAGE_PROVIDER;
+    delete process.env.MUGIL_IDE_IMAGE_MODEL;
+
+    const catalog = await json('/api/image-models');
+    expect(catalog.res.status).toBe(200);
+    expect(Array.isArray(catalog.body.providers)).toBe(true);
+    expect(catalog.body.providers.some((p: { id: string }) => p.id === 'auto')).toBe(false);
+    expect(catalog.body.moeModels).toBeUndefined();
+    for (const p of catalog.body.providers as Array<{ id: string; models: unknown[] }>) {
+      if (p.id === 'mock') continue;
+      expect(p.models).toEqual([]);
+    }
+
+    const rejected = await json('/api/generate-image', {
+      method: 'POST',
+      body: JSON.stringify({ prompt: 'Logo', path: 'logo.png' }),
+    });
+    expect(rejected.res.status).toBe(400);
+
+    const saved = await json('/api/image-config', {
+      method: 'POST',
+      body: JSON.stringify({ provider: 'openrouter', model: 'vendor/custom-image' }),
+    });
+    expect(saved.res.status).toBe(200);
+    expect(saved.body.selected).toEqual({
+      provider: 'openrouter',
+      model: 'vendor/custom-image',
+    });
+
+    const unconfirmed = await json('/api/generate-image', {
+      method: 'POST',
+      body: JSON.stringify({ prompt: 'Logo', path: 'logo.png' }),
+    });
+    expect(unconfirmed.res.status).toBe(409);
+    expect(unconfirmed.body.needsConfirmation).toBe(true);
   });
 
   test('WebSocket announces a mobile_session snapshot with version and profile', async () => {

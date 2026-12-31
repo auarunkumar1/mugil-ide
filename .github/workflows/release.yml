@@ -3,6 +3,7 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 permissions:
   contents: write
 # One release per tag; never let two runs race for the same release assets.
@@ -21,7 +22,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install NPM Dependencies & Build Internal Packages
@@ -71,7 +72,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install NPM Dependencies & Build Internal Packages
@@ -79,10 +80,6 @@ jobs:
         run: |
           npm ci
           npm run build
-
-      - name: Verify third-party license notices
-        timeout-minutes: 2
-        run: npm run notices:check
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2

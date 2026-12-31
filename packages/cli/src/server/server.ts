@@ -2591,6 +2591,265 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       return;
     }
 
+    if (url.pathname === '/api/image-models' && req.method === 'GET') {
+      try {
+        const { IMAGE_PROVIDERS, fetchImageModelsFromProvider } = await import('@mugil-ide/core');
+        const env = readUserEnv();
+        const requestedProvider = (url.searchParams.get('provider') || '').trim().toLowerCase();
+        const forceRefresh = url.searchParams.get('refresh') === '1';
+        const keyByProvider: Record<string, string | undefined> = {
+          openai:
+            process.env.OPENAI_API_KEY || env.OPENAI_API_KEY || engine.config.openaiApiKey,
+          together:
+            process.env.TOGETHER_API_KEY || env.TOGETHER_API_KEY || engine.config.togetherApiKey,
+          openrouter:
+            process.env.OPENROUTER_API_KEY ||
+            env.OPENROUTER_API_KEY ||
+            engine.config.openRouterApiKey,
+          vercel:
+            process.env.VERCEL_API_KEY ||
+            process.env.AI_GATEWAY_API_KEY ||
+            env.VERCEL_API_KEY ||
+            env.AI_GATEWAY_API_KEY ||
+            engine.config.vercelApiKey,
+          opencode:
+            process.env.OPENCODE_API_KEY || env.OPENCODE_API_KEY || engine.config.opencodeApiKey,
+          cloudflare:
+            process.env.CLOUDFLARE_API_KEY ||
+            env.CLOUDFLARE_API_KEY ||
+            engine.config.cloudflareApiKey,
+          custom:
+            process.env.CUSTOM_API_KEY || env.CUSTOM_API_KEY || engine.config.customApiKey,
+        };
+        const baseByProvider: Record<string, string | undefined> = {
+          openai: engine.config.openaiBaseUrl,
+          together: engine.config.togetherBaseUrl,
+          openrouter: engine.config.openRouterBaseUrl,
+          vercel: engine.config.vercelBaseUrl,
+          opencode: engine.config.opencodeBaseUrl,
+          cloudflare: engine.config.cloudflareBaseUrl,
+          custom:
+            process.env.CUSTOM_BASE_URL || env.CUSTOM_BASE_URL || engine.config.customBaseUrl,
+        };
+        const cloudflareAccountId =
+          process.env.CLOUDFLARE_ACCOUNT_ID ||
+          env.CLOUDFLARE_ACCOUNT_ID ||
+          engine.config.cloudflareAccountId;
+        const configuredMap: Record<string, boolean> = {
+          pollinations: true,
+          mock: true,
+          openai: Boolean(keyByProvider.openai),
+          together: Boolean(keyByProvider.together),
+          openrouter: Boolean(keyByProvider.openrouter),
+          vercel: Boolean(keyByProvider.vercel),
+          opencode: Boolean(keyByProvider.opencode),
+          cloudflare: Boolean(keyByProvider.cloudflare && cloudflareAccountId),
+          custom: Boolean(baseByProvider.custom),
+        };
+        const mergeCatalogEntries = (
+          cached: Array<any>,
+          live: Array<any>,
+        ): Array<any> => {
+          const map = new Map<string, any>();
+          for (const m of cached) {
+            if (!m || !m.id) continue;
+            map.set(m.id, {
+              id: m.id,
+              name: m.name || m.id,
+              outputModalities: m.outputModalities,
+              supportsImageGen: m.supportsImageGen,
+              isMoe: m.isMoe,
+              source: 'catalog',
+            });
+          }
+          for (const m of live) {
+            if (!m || !m.id) continue;
+            const existing = map.get(m.id);
+            map.set(m.id, {
+              id: m.id,
+              name: m.name || existing?.name || m.id,
+              outputModalities: m.outputModalities || existing?.outputModalities,
+              supportsImageGen:
+                m.supportsImageGen !== undefined ? m.supportsImageGen : existing?.supportsImageGen,
+              isMoe: m.isMoe || existing?.isMoe,
+              source: 'catalog',
+            });
+          }
+          return Array.from(map.values());
+        };
+        const candidates = IMAGE_PROVIDERS.filter((p) => p.id !== 'auto');
+        const newlyDiscovered: Array<any> = [];
+        const providers = await Promise.all(
+          candidates.map(async (p) => {
+            const configured = Boolean(configuredMap[p.id]);
+            if (p.id === 'mock') {
+              return {
+                ...p,
+                configured: true,
+                imageModels: p.models,
+                allModels: p.models,
+                catalogChecked: true,
+              };
+            }
+            const cachedForProv = probedModelsCache.filter(
+              (m) => String(m?.provider || '').toLowerCase() === p.id,
+            );
+            const shouldProbe =
+              configured &&
+              (requestedProvider
+                ? requestedProvider === p.id
+                : p.id !== 'pollinations' && (forceRefresh || cachedForProv.length === 0 || p.id === 'openrouter'));
+            let liveAll: Array<any> = [];
+            let liveImg: Array<any> = [];
+            let catalogChecked = cachedForProv.length > 0;
+            let catalogError: string | undefined;
+            if (shouldProbe) {
+              const catalog = await fetchImageModelsFromProvider({
+                provider: p.id,
+                apiKey: keyByProvider[p.id],
+                baseUrl: baseByProvider[p.id],
+                accountId: p.id === 'cloudflare' ? cloudflareAccountId : undefined,
+                timeoutMs: 4000,
+              });
+              liveAll = catalog.allModels;
+              liveImg = catalog.imageModels;
+              catalogChecked = catalogChecked || catalog.catalogChecked;
+              catalogError = catalog.catalogError;
+              for (const entry of liveImg) {
+                if (!probedModelsCache.some((m) => m.provider === p.id && m.id === entry.id)) {
+                  newlyDiscovered.push({
+                    ...entry,
+                    provider: p.id,
+                    providerLabel: p.name,
+                    isLocal: false,
+                    configured: true,
+                    contextWindow: 128000,
+                  });
+                }
+              }
+            }
+            const allModels = mergeCatalogEntries(cachedForProv, liveAll);
+            const imageModels = mergeCatalogEntries(
+              cachedForProv.filter((m) => m.supportsImageGen === true),
+              liveImg,
+            );
+            return {
+              ...p,
+              configured,
+              imageModels,
+              allModels,
+              catalogChecked,
+              ...(catalogError && !catalogChecked ? { catalogError } : {}),
+            };
+          }),
+        );
+        if (newlyDiscovered.length > 0) {
+          probedModelsCache = [...probedModelsCache, ...newlyDiscovered];
+          if (activeRepl) activeRepl.setAvailableModels(probedModelsCache);
+        }
+        const advertisedImageModels = providers
+          .filter((p) => p.id !== 'mock')
+          .flatMap((p) =>
+            (p.imageModels || []).map((m: any) => ({
+              ...m,
+              provider: p.id,
+              providerName: p.name,
+            })),
+          );
+        const selectedProvider = (
+          process.env.MUGIL_IDE_IMAGE_PROVIDER ||
+          env.MUGIL_IDE_IMAGE_PROVIDER ||
+          ''
+        ).trim();
+        const selectedModel = (
+          process.env.MUGIL_IDE_IMAGE_MODEL ||
+          env.MUGIL_IDE_IMAGE_MODEL ||
+          ''
+        ).trim();
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            providers,
+            advertisedImageModels,
+            selected: {
+              provider: selectedProvider,
+              model: selectedModel,
+            },
+            activeChatModel: activeModel,
+            activeChatProvider: engine.config.provider,
+          }),
+        );
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      }
+      return;
+    }
+
+    if (url.pathname === '/api/image-config' && req.method === 'POST') {
+      try {
+        const { deleteUserEnvKeys, IMAGE_PROVIDERS } = await import('@mugil-ide/core');
+        const payload = (await readJsonBody(req)) as {
+          provider?: string;
+          model?: string;
+        };
+        const provider = String(payload.provider || '').trim().toLowerCase();
+        const model = String(payload.model || '').trim();
+        const validProviders = new Set(
+          IMAGE_PROVIDERS.filter((p) => p.id !== 'auto').map((p) => p.id),
+        );
+        if (provider && !validProviders.has(provider)) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: `Invalid image provider "${provider}". Automatic default fallback is disabled.`,
+            }),
+          );
+          return;
+        }
+        if (provider && provider !== 'mock' && !model) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: 'Please select or enter an explicit image generation model ID.',
+            }),
+          );
+          return;
+        }
+        const toSave: Record<string, string> = {};
+        const toDelete: string[] = [];
+        if (provider) {
+          toSave.MUGIL_IDE_IMAGE_PROVIDER = provider;
+          process.env.MUGIL_IDE_IMAGE_PROVIDER = provider;
+        } else {
+          toDelete.push('MUGIL_IDE_IMAGE_PROVIDER');
+          delete process.env.MUGIL_IDE_IMAGE_PROVIDER;
+        }
+        if (model) {
+          toSave.MUGIL_IDE_IMAGE_MODEL = model;
+          process.env.MUGIL_IDE_IMAGE_MODEL = model;
+        } else {
+          toDelete.push('MUGIL_IDE_IMAGE_MODEL');
+          delete process.env.MUGIL_IDE_IMAGE_MODEL;
+        }
+        if (Object.keys(toSave).length > 0) writeUserEnv(toSave);
+        if (toDelete.length > 0) deleteUserEnvKeys(toDelete);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            selected: { provider, model },
+          }),
+        );
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
+      }
+      return;
+    }
+
     if (url.pathname === '/api/generate-image' && req.method === 'POST') {
       try {
         const payload = (await readJsonBody(req)) as {
@@ -2600,22 +2859,156 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           style?: string;
           provider?: string;
           model?: string;
+          persist?: boolean;
+          confirmed?: boolean;
         };
         if (!payload.prompt) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'prompt parameter is required' }));
+          res.end(JSON.stringify({ ok: false, error: 'prompt parameter is required' }));
           return;
         }
+        const env = readUserEnv();
+        const isEnvMock = process.env.MUGIL_IDE_MOCK === '1';
+        const resolvedProvider = (
+          payload.provider ||
+          process.env.MUGIL_IDE_IMAGE_PROVIDER ||
+          env.MUGIL_IDE_IMAGE_PROVIDER ||
+          ''
+        )
+          .trim()
+          .toLowerCase();
+        const resolvedModel = (
+          payload.model ||
+          process.env.MUGIL_IDE_IMAGE_MODEL ||
+          env.MUGIL_IDE_IMAGE_MODEL ||
+          ''
+        ).trim();
+
+        if (!isEnvMock && resolvedProvider !== 'mock') {
+          if (!resolvedProvider || resolvedProvider === 'auto' || !resolvedModel) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(
+              JSON.stringify({
+                ok: false,
+                error:
+                  'Please select an image generation provider and model first. Automatic default fallback is disabled.',
+              }),
+            );
+            return;
+          }
+        }
+
+        const {
+          resolveInsideWorkspace,
+          generateImage,
+          captureFile,
+          pushEdit,
+          fetchImageModelsFromProvider,
+        } = await import('@mugil-ide/core');
+
+        const keyByProvider: Record<string, string | undefined> = {
+          openai:
+            process.env.OPENAI_API_KEY || env.OPENAI_API_KEY || engine.config.openaiApiKey,
+          together:
+            process.env.TOGETHER_API_KEY || env.TOGETHER_API_KEY || engine.config.togetherApiKey,
+          openrouter:
+            process.env.OPENROUTER_API_KEY ||
+            env.OPENROUTER_API_KEY ||
+            engine.config.openRouterApiKey,
+          vercel:
+            process.env.VERCEL_API_KEY ||
+            process.env.AI_GATEWAY_API_KEY ||
+            env.VERCEL_API_KEY ||
+            env.AI_GATEWAY_API_KEY ||
+            engine.config.vercelApiKey,
+          opencode:
+            process.env.OPENCODE_API_KEY || env.OPENCODE_API_KEY || engine.config.opencodeApiKey,
+          cloudflare:
+            process.env.CLOUDFLARE_API_KEY ||
+            env.CLOUDFLARE_API_KEY ||
+            engine.config.cloudflareApiKey,
+          custom:
+            process.env.CUSTOM_API_KEY || env.CUSTOM_API_KEY || engine.config.customApiKey,
+        };
+        const baseByProvider: Record<string, string | undefined> = {
+          openai: engine.config.openaiBaseUrl,
+          together: engine.config.togetherBaseUrl,
+          openrouter: engine.config.openRouterBaseUrl,
+          vercel: engine.config.vercelBaseUrl,
+          opencode: engine.config.opencodeBaseUrl,
+          cloudflare: engine.config.cloudflareBaseUrl,
+          custom:
+            process.env.CUSTOM_BASE_URL || env.CUSTOM_BASE_URL || engine.config.customBaseUrl,
+        };
+        const cloudflareAccountId =
+          process.env.CLOUDFLARE_ACCOUNT_ID ||
+          env.CLOUDFLARE_ACCOUNT_ID ||
+          engine.config.cloudflareAccountId;
+
+        // Verify capability against the cached/live provider catalog unless mock or user already confirmed.
+        if (!isEnvMock && resolvedProvider !== 'mock' && payload.confirmed !== true) {
+          const cachedForProv = probedModelsCache
+            .filter((m) => String(m?.provider || '').toLowerCase() === resolvedProvider)
+            .map((m) => ({
+              id: m.id,
+              name: m.name || m.id,
+              outputModalities: m.outputModalities,
+              supportsImageGen: m.supportsImageGen,
+              isMoe: m.isMoe,
+              source: 'catalog' as const,
+            }));
+          const cachedImg = cachedForProv.filter((m) => m.supportsImageGen === true);
+          let verified = cachedImg.some((m) => m.id === resolvedModel);
+          let advisedModels: Array<any> = cachedImg;
+          if (!verified) {
+            const catalog = await fetchImageModelsFromProvider({
+              provider: resolvedProvider,
+              apiKey: keyByProvider[resolvedProvider],
+              baseUrl: baseByProvider[resolvedProvider],
+              accountId: resolvedProvider === 'cloudflare' ? cloudflareAccountId : undefined,
+              timeoutMs: 3500,
+            });
+            verified = catalog.imageModels.some((m) => m.id === resolvedModel);
+            advisedModels = catalog.imageModels.length > 0 ? catalog.imageModels : cachedImg;
+          }
+          if (!verified) {
+            const hasAdvised = advisedModels.length > 0;
+            res.writeHead(409, { 'Content-Type': 'application/json' });
+            res.end(
+              JSON.stringify({
+                ok: false,
+                needsConfirmation: true,
+                reason: hasAdvised ? 'not_in_image_catalog' : 'capability_unknown',
+                advisedModels,
+                error: hasAdvised
+                  ? `"${resolvedModel}" is not listed as image-generation capable in ${resolvedProvider}'s API catalog. Consider using one of the advised models below, or confirm to run with "${resolvedModel}".`
+                  : `${resolvedProvider}'s catalog does not confirm whether "${resolvedModel}" supports image generation. Please confirm it is capable of image generation before running.`,
+              }),
+            );
+            return;
+          }
+        }
+
         const defaultPath = `assets/generated-${Date.now()}.png`;
         const targetPath = payload.path || defaultPath;
         const root = path.resolve(process.cwd());
-        const { resolveInsideWorkspace, generateImage, captureFile, pushEdit } =
-          await import('@mugil-ide/core');
         const { target: resolved, error } = resolveInsideWorkspace(root, targetPath);
         if (error) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: error.replace(/^Error: /, '') }));
           return;
+        }
+
+        if (payload.persist && resolvedProvider && (resolvedProvider === 'mock' || resolvedModel)) {
+          const toSave: Record<string, string> = {
+            MUGIL_IDE_IMAGE_PROVIDER: resolvedProvider,
+          };
+          process.env.MUGIL_IDE_IMAGE_PROVIDER = resolvedProvider;
+          if (resolvedModel) {
+            toSave.MUGIL_IDE_IMAGE_MODEL = resolvedModel;
+            process.env.MUGIL_IDE_IMAGE_MODEL = resolvedModel;
+          }
+          writeUserEnv(toSave);
         }
 
         // The generator may adjust the extension to match the bytes it writes,
@@ -2639,10 +3032,29 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           outputPath: resolved,
           size: payload.size,
           style: payload.style,
-          provider: payload.provider,
-          model: payload.model,
+          provider: isEnvMock ? resolvedProvider || 'mock' : resolvedProvider,
+          model: resolvedModel || undefined,
+          apiKey: keyByProvider[resolvedProvider],
+          baseUrl: baseByProvider[resolvedProvider],
+          noFallback: !isEnvMock && resolvedProvider !== 'mock',
+          requireModel: !isEnvMock && resolvedProvider !== 'mock',
           workspaceRoot: root,
         });
+
+        if (!result.success) {
+          res.writeHead(502, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error:
+                result.error ||
+                result.fallbackReasons?.join('; ') ||
+                'Image generation failed for the selected provider and model.',
+              result,
+            }),
+          );
+          return;
+        }
 
         const written = path.resolve(root, result.path);
         const isSvg = result.format === 'svg';

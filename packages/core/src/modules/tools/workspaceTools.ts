@@ -45,6 +45,7 @@ import { getLspClient, type LspClient } from '../lsp/index.js';
 import { globalBlobStore } from './blobStore.js';
 import { countTokens } from '../../token/tokenizer.js';
 import { generateImage } from './mediaTools.js';
+import type { ProviderImageCatalog } from '../handoff/models.js';
 import { resolveInsideWorkspace } from './paths.js';
 import { findSymbolInContent } from './symbolReader.js';
 import { globalSecretVault } from '../security/secretVault.js';
@@ -419,7 +420,7 @@ export const WORKSPACE_TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'generate_image',
     description:
-      'Generate an image or visual asset from a prompt and save it to the workspace. Dispatches across configured providers (Vercel AI Gateway, OpenRouter, OpenAI, Together, then the keyless Pollinations generator). The returned path may differ from the requested one when the provider returns a different format (the extension always matches the bytes). If no provider succeeds, a vector placeholder is written and the result is flagged with a warning — treat that as a failure, not an image.',
+      'Generate an image or visual asset from a prompt and save it to the workspace using the user-selected provider and model (no silent fallback to default models or other providers). If the provider catalog lists image-generation-capable models, advise the user to pick one; otherwise ask the user to confirm the selected model supports image generation before running with confirmed: true. The returned path may differ from the requested one when the provider returns a different format (the extension always matches the bytes).',
     parameters: {
       type: 'object',
       properties: {
@@ -445,12 +446,17 @@ export const WORKSPACE_TOOL_DEFINITIONS: ToolDefinition[] = [
         provider: {
           type: 'string',
           description:
-            'Optional explicit provider ("auto", "pollinations", "openai", "together", "openrouter", "vercel", "mock"). Defaults to "auto".',
+            'Optional explicit provider ("pollinations", "openai", "together", "openrouter", "vercel", "mock"). Defaults to the user-selected image provider.',
         },
         model: {
           type: 'string',
           description:
-            'Optional specific model identifier for the chosen provider (e.g. "dall-e-3", "flux", "turbo").',
+            'Optional explicit model identifier for the chosen provider. Defaults to the user-selected image model.',
+        },
+        confirmed: {
+          type: 'boolean',
+          description:
+            'Set true only after the user confirms that the selected model is capable of image generation (when not verified in the provider catalog).',
         },
       },
       required: ['prompt', 'path'],
@@ -719,6 +725,21 @@ export interface WorkspaceToolsOptions {
   subagentPermission?: PermissionCheck;
   /** Model for subagent completions (defaults to the handoff ladder). */
   subagentModel?: string;
+  /** User-selected image generation provider (no silent fallback to auto/defaults). */
+  defaultImageProvider?: string;
+  /** User-selected image generation model ID (no silent fallback to hardcoded defaults). */
+  defaultImageModel?: string;
+  /** Already-fetched models from the user's configured API catalog, announced in generate_image. */
+  availableModels?: Array<{
+    id: string;
+    name?: string;
+    provider?: string;
+    isLocal?: boolean;
+    supportsImageGen?: boolean;
+    isMoe?: boolean;
+  }>;
+  /** Optional live provider catalog lookup to advise on image-capable models before running. */
+  lookupImageCatalog?: (provider: string) => Promise<ProviderImageCatalog>;
   /** Subagent loop bound. Defaults to unlimited (Infinity). */
   subagentMaxIterations?: number;
   /** Cancels subagent loops (the user pressed Ctrl-C mid-turn). */
@@ -1482,10 +1503,106 @@ export function createWorkspaceTools(
         style?: string;
         provider?: string;
         model?: string;
+        confirmed?: boolean;
       };
       if (!args.prompt || !args.path) return 'Error: prompt and path parameters are required.';
       const { target, error } = resolveInWorkspace(args.path);
       if (error) return error;
+
+      const isEnvMock = process.env.MUGIL_IDE_MOCK === '1';
+      const resolvedProvider = (
+        args.provider ||
+        options.defaultImageProvider ||
+        process.env.MUGIL_IDE_IMAGE_PROVIDER ||
+        ''
+      )
+        .trim()
+        .toLowerCase();
+      const resolvedModel = (
+        args.model ||
+        options.defaultImageModel ||
+        process.env.MUGIL_IDE_IMAGE_MODEL ||
+        ''
+      ).trim();
+
+      if (!isEnvMock && resolvedProvider !== 'mock') {
+        const cachedCloud = (options.availableModels || []).filter((m) => !m.isLocal);
+        const advertisedImg = cachedCloud.filter((m) => m.supportsImageGen === true);
+        if (!resolvedProvider || resolvedProvider === 'auto' || !resolvedModel) {
+          const lines = [
+            'Error: No image generation provider and model selected. Automatic default fallback is disabled.',
+          ];
+          if (advertisedImg.length > 0) {
+            lines.push(
+              `Image-generation capable models already advertised by your API catalog: ${advertisedImg
+                .slice(0, 15)
+                .map((m) => `${m.provider ? `${m.provider}:` : ''}${m.id}${m.isMoe ? ' [MoE]' : ''}`)
+                .join(', ')}.`,
+            );
+          } else if (cachedCloud.length > 0) {
+            const providersSeen = Array.from(
+              new Set(cachedCloud.map((m) => m.provider).filter(Boolean)),
+            ).join(', ');
+            lines.push(
+              `Your API catalog (${providersSeen || 'configured provider'}) currently lists ${cachedCloud.length} model(s), none explicitly flagged for image output. Open Generate Image to pick one and confirm capability, or pass explicit provider and model.`,
+            );
+          } else {
+            lines.push(
+              'Select a provider and model in Generate Image settings (Desktop: Menu → Generate Image; Android: Menu → Generate image), or pass explicit provider and model arguments.',
+            );
+          }
+          return lines.join('\n');
+        }
+
+        const cachedForProvider = cachedCloud.filter(
+          (m) => !m.provider || m.provider.toLowerCase() === resolvedProvider,
+        );
+        const cachedImgForProvider = cachedForProvider.filter((m) => m.supportsImageGen === true);
+        const verifiedInCache = cachedImgForProvider.some((m) => m.id === resolvedModel);
+
+        if (!verifiedInCache && options.lookupImageCatalog && args.confirmed !== true) {
+          try {
+            const catalog = await options.lookupImageCatalog(resolvedProvider);
+            const verified =
+              catalog.imageModels.some((m) => m.id === resolvedModel) || verifiedInCache;
+            const mergedAdvised =
+              catalog.imageModels.length > 0 ? catalog.imageModels : cachedImgForProvider;
+            if (!verified) {
+              if (mergedAdvised.length > 0) {
+                const advised = mergedAdvised
+                  .slice(0, 12)
+                  .map((m) => `${m.id}${m.isMoe ? ' [MoE]' : ''}`)
+                  .join(', ');
+                return (
+                  `Confirmation required: "${resolvedModel}" is not listed as image-generation capable in ${resolvedProvider}'s API catalog.\n` +
+                  `Advised image-generation capable models already advertised by ${resolvedProvider}: ${advised}.\n` +
+                  `Ask the user to switch to one of those models, or confirm "${resolvedModel}" supports image generation and retry with confirmed: true.`
+                );
+              }
+              return (
+                `Confirmation required: ${resolvedProvider}'s API catalog does not indicate whether "${resolvedModel}" supports image generation.\n` +
+                `Please ask the user to ensure "${resolvedModel}" is capable of image generation, then retry with confirmed: true.`
+              );
+            }
+          } catch {
+            if (cachedImgForProvider.length > 0) {
+              const advised = cachedImgForProvider
+                .slice(0, 12)
+                .map((m) => `${m.id}${m.isMoe ? ' [MoE]' : ''}`)
+                .join(', ');
+              return (
+                `Confirmation required: "${resolvedModel}" is not listed as image-generation capable in ${resolvedProvider}'s cached API catalog.\n` +
+                `Advised image-generation capable models: ${advised}.\n` +
+                `Ask the user to switch to one of those models, or confirm "${resolvedModel}" supports image generation and retry with confirmed: true.`
+              );
+            }
+            return (
+              `Confirmation required: Could not inspect ${resolvedProvider}'s live catalog for "${resolvedModel}".\n` +
+              `Please ask the user to ensure "${resolvedModel}" is capable of image generation, then retry with confirmed: true.`
+            );
+          }
+        }
+      }
 
       // The generator may rewrite the extension to match the bytes it wrote, so
       // snapshot the pre-write state of every path it could land on.
@@ -1509,10 +1626,17 @@ export function createWorkspaceTools(
           outputPath: target,
           size: args.size,
           style: args.style,
-          provider: args.provider,
-          model: args.model,
+          provider: isEnvMock ? resolvedProvider || 'mock' : resolvedProvider,
+          model: resolvedModel || undefined,
+          noFallback: !isEnvMock && resolvedProvider !== 'mock',
+          requireModel: !isEnvMock && resolvedProvider !== 'mock',
           workspaceRoot: root,
         });
+        if (!result.success) {
+          const details =
+            result.error || result.fallbackReasons?.join('; ') || 'unknown image generation error';
+          return `Error: image generation failed for ${result.provider}${resolvedModel ? ` (${resolvedModel})` : ''}: ${details}`;
+        }
         invalidateCache();
         const written = path.resolve(root, result.path);
         const before = beforeByPath.get(written) ?? { content: '', existed: false };
@@ -1528,10 +1652,11 @@ export function createWorkspaceTools(
           },
         });
         const rel = result.path;
+        const modelTag = result.model ? `, model: ${result.model}` : '';
         const warning = result.placeholder
           ? `\n⚠ No image provider produced an image — wrote a vector placeholder instead.${result.fallbackReasons?.length ? ` Tried: ${result.fallbackReasons.join('; ')}` : ''}`
           : '';
-        return `✓ Generated image asset saved to ${rel} (${result.width}x${result.height}, ${result.format}, ${result.sizeBytes} bytes, provider: ${result.provider})${undoNote ? ` (${undoNote})` : ''}${warning}\nPreview available in file viewer: /api/file?path=${encodeURIComponent(rel)}`;
+        return `✓ Generated image asset saved to ${rel} (${result.width}x${result.height}, ${result.format}, ${result.sizeBytes} bytes, provider: ${result.provider}${modelTag})${undoNote ? ` (${undoNote})` : ''}${warning}\nPreview available in file viewer: /api/file?path=${encodeURIComponent(rel)}`;
       } catch (err) {
         return `Error: failed to generate image: ${err instanceof Error ? err.message : String(err)}`;
       }
@@ -2137,24 +2262,35 @@ export function createWorkspaceTools(
     },
   };
 
+  const baseTools =
+    disabledTools.size === 0 && websearchEnabled && lspEnabled && webfetchEnabled
+      ? WORKSPACE_TOOL_DEFINITIONS
+      : WORKSPACE_TOOL_DEFINITIONS.filter(
+          (t) =>
+            !disabledTools.has(t.name) &&
+            (webfetchEnabled || t.name !== 'webfetch') &&
+            (websearchEnabled || t.name !== 'websearch') &&
+            (lspEnabled || t.name !== 'lsp'),
+        );
+  const advertisedImgModels = (options.availableModels || []).filter(
+    (m) => !m.isLocal && m.supportsImageGen === true,
+  );
+  const tools =
+    advertisedImgModels.length > 0
+      ? baseTools.map((t) => {
+          if (t.name !== 'generate_image') return t;
+          const summary = advertisedImgModels
+            .slice(0, 12)
+            .map((m) => `${m.provider ? `${m.provider}:` : ''}${m.id}${m.isMoe ? ' [MoE]' : ''}`)
+            .join(', ');
+          return {
+            ...t,
+            description: `${t.description} Image-generation capable models already advertised by the user's API catalog: ${summary}.`,
+          };
+        })
+      : baseTools;
   return {
-    // websearch is env-gated (MUGIL_IDE_ENABLE_EXA) so it is only offered to
-    // the model when actually usable — a model without it wastes no tokens on
-    // tool requests that would be denied.
-    // websearch is env-gated (MUGIL_IDE_ENABLE_EXA) so it is only offered to
-    // the model when actually usable — a model without it wastes no tokens on
-    // tool requests that would be denied. Keep the original array identity when
-    // nothing is filtered (existing tests and callers rely on it).
-    tools:
-      disabledTools.size === 0 && websearchEnabled && lspEnabled && webfetchEnabled
-        ? WORKSPACE_TOOL_DEFINITIONS
-        : WORKSPACE_TOOL_DEFINITIONS.filter(
-            (t) =>
-              !disabledTools.has(t.name) &&
-              (webfetchEnabled || t.name !== 'webfetch') &&
-              (websearchEnabled || t.name !== 'websearch') &&
-              (lspEnabled || t.name !== 'lsp'),
-          ),
+    tools,
     toolRegistry: registry,
   };
 }

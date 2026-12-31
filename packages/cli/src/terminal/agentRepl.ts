@@ -19,6 +19,7 @@ import type {
 } from '@mugil-ide/core';
 import {
   fetchProviderModels,
+  fetchImageModelsFromProvider,
   buildRuntimeIdentityPrompt,
   inferModelDeveloper,
   providerDisplayName,
@@ -2657,12 +2658,102 @@ export class AgentRepl {
       this.readLedger.setRoot(process.cwd());
       this.readLedger.beginTurn();
       const mobile = isMobileProfile();
+      const savedUserEnv = readUserEnv();
       const workspace = createWorkspaceTools(process.cwd(), {
         handoff: this.engine.handoff,
         readLedger: ledgerEnabled ? this.readLedger : undefined,
         browserManager: mobile ? undefined : this.ensureBrowserManager(),
         onQuestion: this.options.onQuestion,
         subagentPermission: permission,
+        defaultImageProvider:
+          process.env.MUGIL_IDE_IMAGE_PROVIDER || savedUserEnv.MUGIL_IDE_IMAGE_PROVIDER || undefined,
+        defaultImageModel:
+          process.env.MUGIL_IDE_IMAGE_MODEL || savedUserEnv.MUGIL_IDE_IMAGE_MODEL || undefined,
+        availableModels: this.lastListedModels,
+        lookupImageCatalog: async (providerId: string) => {
+          const envNow = readUserEnv();
+          const keyByProvider: Record<string, string | undefined> = {
+            openrouter:
+              process.env.OPENROUTER_API_KEY ||
+              envNow.OPENROUTER_API_KEY ||
+              this.engine.config.openRouterApiKey,
+            openai:
+              process.env.OPENAI_API_KEY ||
+              envNow.OPENAI_API_KEY ||
+              this.engine.config.openaiApiKey,
+            together:
+              process.env.TOGETHER_API_KEY ||
+              envNow.TOGETHER_API_KEY ||
+              this.engine.config.togetherApiKey,
+            vercel:
+              process.env.VERCEL_API_KEY ||
+              process.env.AI_GATEWAY_API_KEY ||
+              envNow.VERCEL_API_KEY ||
+              envNow.AI_GATEWAY_API_KEY ||
+              this.engine.config.vercelApiKey,
+            opencode:
+              process.env.OPENCODE_API_KEY ||
+              envNow.OPENCODE_API_KEY ||
+              this.engine.config.opencodeApiKey,
+            cloudflare:
+              process.env.CLOUDFLARE_API_KEY ||
+              envNow.CLOUDFLARE_API_KEY ||
+              this.engine.config.cloudflareApiKey,
+            custom:
+              process.env.CUSTOM_API_KEY ||
+              envNow.CUSTOM_API_KEY ||
+              this.engine.config.customApiKey,
+          };
+          const baseByProvider: Record<string, string | undefined> = {
+            openrouter: this.engine.config.openRouterBaseUrl,
+            openai: this.engine.config.openaiBaseUrl,
+            together: this.engine.config.togetherBaseUrl,
+            vercel: this.engine.config.vercelBaseUrl,
+            opencode: this.engine.config.opencodeBaseUrl,
+            cloudflare: this.engine.config.cloudflareBaseUrl,
+            custom:
+              process.env.CUSTOM_BASE_URL ||
+              envNow.CUSTOM_BASE_URL ||
+              this.engine.config.customBaseUrl,
+          };
+          const accountId =
+            process.env.CLOUDFLARE_ACCOUNT_ID ||
+            envNow.CLOUDFLARE_ACCOUNT_ID ||
+            this.engine.config.cloudflareAccountId;
+          const cachedForProv = this.lastListedModels
+            .filter((m) => String(m.provider || '').toLowerCase() === providerId)
+            .map((m) => ({
+              id: m.id,
+              name: m.name || m.id,
+              outputModalities: m.outputModalities,
+              supportsImageGen: m.supportsImageGen,
+              isMoe: m.isMoe,
+              source: 'catalog' as const,
+            }));
+          const cachedImg = cachedForProv.filter((m) => m.supportsImageGen === true);
+          if (cachedImg.length > 0) {
+            return {
+              provider: providerId,
+              imageModels: cachedImg,
+              allModels: cachedForProv,
+              catalogChecked: true,
+            };
+          }
+          const fetched = await fetchImageModelsFromProvider({
+            provider: providerId,
+            apiKey: keyByProvider[providerId],
+            baseUrl: baseByProvider[providerId],
+            accountId,
+          });
+          if (fetched.allModels.length > 0) return fetched;
+          return {
+            provider: providerId,
+            imageModels: cachedImg,
+            allModels: cachedForProv,
+            catalogChecked: fetched.catalogChecked || cachedForProv.length > 0,
+            catalogError: fetched.catalogError,
+          };
+        },
         // Ctrl-C must stop a running subagent, not just the parent turn.
         signal: this.turnAbort.signal,
         diagnostics: mobile ? false : diagnosticsEnabledFromEnv(),

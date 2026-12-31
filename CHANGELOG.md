@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.3] - 2026-12-31
+
+### Added
+
+- **Android Generate Image Sheet (`packages/cli/src/mobile/`):** Added a dedicated **Generate image** sheet accessible from **Menu → Generate image** and **Settings → Image generation**, with live provider catalog discovery, confirmation prompts for unverified models, inline preview, **Open in Files**, and persistent model selection via `/api/image-config`.
+- **Dynamic Image Model Catalog & API Endpoints:** Added `GET /api/image-models` and `POST /api/image-config` plus `fetchImageModelsFromProvider()` in `@mugil-ide/core` covering OpenRouter (`/images/models` + `output_modalities`), Vercel AI Gateway, Together AI, OpenAI, OpenCode, Cloudflare Workers AI, Custom endpoints, and Pollinations. Reuses already-fetched `probedModelsCache` / `lastListedModels` instead of querying afresh, and surfaces `[MoE]` hints strictly from live provider metadata.
+
+### Changed
+
+- **No Silent Image Model Fallback:** Removed hardcoded remote model lists and static MoE arrays from `IMAGE_PROVIDERS` and the UIs. Image generation (`generateImage()`, `POST /api/generate-image`, and the `generate_image` workspace tool) now uses the user's explicitly selected provider and model (`requireModel`, `noFallback`), announces models already advertised by the user's API catalog, and prompts for confirmation (`409` / `confirmed: true`) when the catalog does not verify image-generation capability instead of falling back to defaults or writing a placeholder SVG.
+- **Mugil Teal Theme Yellow Accents (Desktop & Android):** Added warm yellow/amber accent highlights (`#fbbf24` on dark, `#ca8a04` on Android light) paired with Mugil cyan/teal across headers, active indicators, focus rings, pills, chips, and onboarding highlights.
+- **Streamlined GitHub Actions CI/CD:** Consolidated `ci.yml` to a single Node 22 job with `paths-ignore` for docs/assets-only pushes (removing duplicate Node 20 matrix runs); standardized desktop/Windows release jobs to Node 22, added `workflow_dispatch`, and removed the redundant `notices:check` step in `release.yml`.
+
 ## [0.11.2] - 2026-12-30
 
 ### Added
@@ -960,3 +973,5 @@ a browser-based autonomous AI IDE (there is no TUI / terminal CLI).
 [0.11.1]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.1
 
 [0.11.2]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.2
+
+[0.11.3]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.3

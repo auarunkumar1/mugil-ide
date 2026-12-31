@@ -114,6 +114,79 @@ export async function detectOpenCodeSubscription(
   }
 }
 
+export interface DiscoveredImageModel {
+  id: string;
+  name: string;
+  outputModalities?: string[];
+  supportsImageGen?: boolean;
+  isMoe?: boolean;
+  source: 'catalog';
+}
+
+export interface ProviderImageCatalog {
+  provider: string;
+  /** Models explicitly advertised by the provider catalog as image-generation capable. */
+  imageModels: DiscoveredImageModel[];
+  /** All models returned by the provider endpoint (used when modality metadata is absent). */
+  allModels: DiscoveredImageModel[];
+  /** True if at least one live catalog endpoint responded successfully. */
+  catalogChecked: boolean;
+  /** Optional error/note if the provider catalog could not be queried. */
+  catalogError?: string;
+}
+
+function extractOutputModalities(raw: Record<string, unknown>): string[] | undefined {
+  const arch = raw.architecture as Record<string, unknown> | undefined;
+  const candidate = Array.isArray(raw.output_modalities)
+    ? raw.output_modalities
+    : Array.isArray(arch?.output_modalities)
+      ? arch.output_modalities
+      : undefined;
+  if (!candidate) return undefined;
+  const cleaned = candidate.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+  return cleaned.length > 0 ? cleaned.map((v) => v.toLowerCase().trim()) : undefined;
+}
+
+/**
+ * Checks only explicit catalog metadata reported by the provider API.
+ * Returns `true` when the catalog advertises image generation, or `undefined`
+ * when the provider does not expose modality metadata (so the UI prompts the
+ * user to confirm capability rather than relying on a hardcoded model list).
+ */
+function detectImageGenFromCatalog(raw: Record<string, unknown>): boolean | undefined {
+  const outMods = extractOutputModalities(raw);
+  if (outMods) return outMods.includes('image');
+  const rawType = typeof raw.type === 'string' ? raw.type.toLowerCase() : '';
+  if (rawType === 'image' || rawType === 'image_generation' || rawType === 'image-generation') {
+    return true;
+  }
+  const caps = raw.capabilities as Record<string, unknown> | undefined;
+  const imgGenCap = caps?.image_generation as Record<string, unknown> | undefined;
+  if (typeof imgGenCap?.supported === 'boolean') return imgGenCap.supported;
+  if (typeof caps?.image_generation === 'boolean') return caps.image_generation;
+  const task = raw.task as Record<string, unknown> | undefined;
+  const taskName = typeof task?.name === 'string' ? task.name : '';
+  if (/text[-_ ]to[-_ ]image|image[-_ ]gen/i.test(taskName)) return true;
+  return undefined;
+}
+
+/** Detects MoE architecture hints solely from live catalog metadata/identifier. */
+function detectMoeFromCatalog(raw: Record<string, unknown>): boolean | undefined {
+  const arch = raw.architecture as Record<string, unknown> | undefined;
+  const hay = [
+    typeof raw.id === 'string' ? raw.id : '',
+    typeof raw.name === 'string' ? raw.name : '',
+    typeof raw.description === 'string' ? raw.description : '',
+    typeof arch?.modality === 'string' ? arch.modality : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  if (/\bmoe\b|mixture[-_ ]of[-_ ](?:experts|transformers)|\b\d+b[-_ ]?a\d+b\b/i.test(hay)) {
+    return true;
+  }
+  return undefined;
+}
+
 export function clearModelsCache(): void {
   modelsCache.clear();
 }
@@ -161,7 +234,8 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
               is_moderated?: boolean;
             };
             supported_parameters?: string[];
-            architecture?: { input_modalities?: string[] };
+            architecture?: { input_modalities?: string[]; output_modalities?: string[]; modality?: string };
+            description?: string;
           }>;
         };
         if (json.data && Array.isArray(json.data) && json.data.length > 0) {
@@ -191,6 +265,8 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
               (m.supported_parameters.includes('reasoning') ||
                 m.supported_parameters.includes('include_reasoning'));
             const modalities = m.architecture?.input_modalities;
+            const rawMeta = m as unknown as Record<string, unknown>;
+            const outputModalities = extractOutputModalities(rawMeta);
             return pricedModel(
               {
                 id: m.id,
@@ -205,6 +281,9 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
                 supportsImages: Array.isArray(modalities)
                   ? modalities.includes('image')
                   : modelSupportsImagesByFamily(m.id),
+                outputModalities,
+                supportsImageGen: detectImageGenFromCatalog(rawMeta),
+                isMoe: detectMoeFromCatalog(rawMeta),
                 developer: inferModelDeveloper(m.id),
               },
               'openrouter',
@@ -327,6 +406,7 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
                 }
               }
 
+              const rawMeta = m as unknown as Record<string, unknown>;
               return pricedModel(
                 {
                   id: m.id,
@@ -343,6 +423,9 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
                     m.capabilities?.tools?.supported !== undefined
                       ? m.capabilities.tools.supported
                       : modelSupportsTools(m.id),
+                  outputModalities: extractOutputModalities(rawMeta),
+                  supportsImageGen: detectImageGenFromCatalog(rawMeta),
+                  isMoe: detectMoeFromCatalog(rawMeta),
                   developer: inferModelDeveloper(m.id),
                   isGo,
                 },
@@ -484,7 +567,7 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (res.ok) {
-        const json = (await res.json()) as { data?: Array<{ id: string }> };
+        const json = (await res.json()) as { data?: Array<Record<string, unknown> & { id: string }> };
         if (json.data && Array.isArray(json.data) && json.data.length > 0) {
           const isLocalProvider =
             ['lmstudio', 'local', 'llamacpp'].includes(provider) ||
@@ -515,6 +598,9 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
                 supportsThinking: modelSupportsThinking(m.id),
                 supportsTools: modelSupportsTools(m.id),
                 supportsImages: modelSupportsImagesByFamily(m.id),
+                outputModalities: extractOutputModalities(m),
+                supportsImageGen: detectImageGenFromCatalog(m),
+                isMoe: detectMoeFromCatalog(m),
                 developer: inferModelDeveloper(m.id),
               },
               provider,
@@ -586,12 +672,14 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
           });
           if (res.ok) {
             const json = (await res.json()) as {
-              data?: Array<{
-                id: string;
-                context_window?: number;
-                supported_parameters?: string[];
-                pricing?: { input?: string; output?: string };
-              }>;
+              data?: Array<
+                Record<string, unknown> & {
+                  id: string;
+                  context_window?: number;
+                  supported_parameters?: string[];
+                  pricing?: { input?: string; output?: string };
+                }
+              >;
             };
             if (json.data && Array.isArray(json.data) && json.data.length > 0) {
               // The catalog prices per token in decimal strings — convert to per-MTok.
@@ -618,6 +706,9 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
                       (m.supported_parameters ?? []).includes('reasoning'),
                     supportsTools: modelSupportsTools(m.id),
                     supportsImages: modelSupportsImagesByFamily(m.id),
+                    outputModalities: extractOutputModalities(m),
+                    supportsImageGen: detectImageGenFromCatalog(m),
+                    isMoe: detectMoeFromCatalog(m),
                     developer: inferModelDeveloper(m.id),
                   },
                   'vercel',
@@ -652,7 +743,9 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
             signal: AbortSignal.timeout(timeoutMs),
           });
           if (res.ok) {
-            const json = (await res.json()) as { result?: Array<{ id: string; name?: string }> };
+            const json = (await res.json()) as {
+              result?: Array<Record<string, unknown> & { id: string; name?: string }>;
+            };
             if (json.result && Array.isArray(json.result) && json.result.length > 0) {
               const list: ModelSpec[] = json.result.map((m) =>
                 pricedModel(
@@ -663,6 +756,9 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
                     contextWindow: 128000,
                     supportsThinking: modelSupportsThinking(m.id),
                     supportsTools: modelSupportsTools(m.id),
+                    outputModalities: extractOutputModalities(m),
+                    supportsImageGen: detectImageGenFromCatalog(m),
+                    isMoe: detectMoeFromCatalog(m),
                     developer: inferModelDeveloper(m.id),
                   },
                   'cloudflare',
@@ -694,7 +790,7 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
           });
           if (res.ok) {
             const json = (await res.json()) as {
-              data?: Array<{ id: string; display_name?: string }>;
+              data?: Array<Record<string, unknown> & { id: string; display_name?: string }>;
             };
             if (json.data && Array.isArray(json.data) && json.data.length > 0) {
               const list: ModelSpec[] = json.data.map((m) =>
@@ -711,6 +807,9 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
                     contextWindow: 128000,
                     supportsThinking: modelSupportsThinking(m.id),
                     supportsTools: modelSupportsTools(m.id),
+                    outputModalities: extractOutputModalities(m),
+                    supportsImageGen: detectImageGenFromCatalog(m),
+                    isMoe: detectMoeFromCatalog(m),
                     developer: inferModelDeveloper(m.id),
                   },
                   'together',
@@ -735,4 +834,258 @@ export async function fetchProviderModels(options: FetchModelsOptions): Promise<
   }
 
   return [];
+}
+
+export interface FetchImageModelsOptions {
+  provider: string;
+  apiKey?: string;
+  baseUrl?: string;
+  accountId?: string;
+  timeoutMs?: number;
+  fetchFn?: typeof fetch;
+}
+
+/**
+ * Dynamically inspects a provider's live API model catalog for image-generation
+ * capability without relying on any hardcoded list of model IDs.
+ */
+export async function fetchImageModelsFromProvider(
+  options: FetchImageModelsOptions,
+): Promise<ProviderImageCatalog> {
+  const provider = options.provider.trim().toLowerCase();
+  const timeoutMs = options.timeoutMs ?? 4500;
+  const fetchImpl = options.fetchFn ?? globalThis.fetch;
+
+  if (provider === 'mock') {
+    const mockModel: DiscoveredImageModel = {
+      id: 'mock-svg',
+      name: 'Vector SVG Generator',
+      outputModalities: ['image'],
+      supportsImageGen: true,
+      source: 'catalog',
+    };
+    return {
+      provider,
+      imageModels: [mockModel],
+      allModels: [mockModel],
+      catalogChecked: true,
+    };
+  }
+
+  const imageMap = new Map<string, DiscoveredImageModel>();
+  const allMap = new Map<string, DiscoveredImageModel>();
+  let catalogChecked = false;
+  let lastError = '';
+
+  const record = (raw: Record<string, unknown>, forceImageCapable = false) => {
+    const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+    if (!id) return;
+    const name =
+      (typeof raw.name === 'string' && raw.name.trim()) ||
+      (typeof raw.display_name === 'string' && raw.display_name.trim()) ||
+      id;
+    const outputModalities = extractOutputModalities(raw);
+    const supportsImageGen = forceImageCapable ? true : detectImageGenFromCatalog(raw);
+    const isMoe = detectMoeFromCatalog(raw);
+    const entry: DiscoveredImageModel = {
+      id,
+      name,
+      ...(outputModalities ? { outputModalities } : {}),
+      ...(supportsImageGen !== undefined ? { supportsImageGen } : {}),
+      ...(isMoe ? { isMoe } : {}),
+      source: 'catalog',
+    };
+    const existing = allMap.get(id);
+    if (!existing || (entry.supportsImageGen && !existing.supportsImageGen)) {
+      allMap.set(id, entry);
+    }
+    if (entry.supportsImageGen === true) {
+      const imgExisting = imageMap.get(id);
+      if (!imgExisting || (entry.isMoe && !imgExisting.isMoe)) {
+        imageMap.set(id, entry);
+      }
+    }
+  };
+
+  try {
+    if (provider === 'pollinations') {
+      const url = options.baseUrl || 'https://image.pollinations.ai/models';
+      const res = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
+      if (res.ok) {
+        catalogChecked = true;
+        const json = await res.json();
+        const items = Array.isArray(json)
+          ? json
+          : Array.isArray((json as Record<string, unknown>)?.data)
+            ? ((json as Record<string, unknown>).data as unknown[])
+            : [];
+        for (const item of items) {
+          if (typeof item === 'string' && item.trim()) {
+            record({ id: item.trim(), name: item.trim() }, true);
+          } else if (item && typeof item === 'object') {
+            record(item as Record<string, unknown>, true);
+          }
+        }
+      } else {
+        lastError = `HTTP ${res.status} ${res.statusText}`.trim();
+      }
+    } else if (provider === 'openrouter') {
+      if (!options.apiKey) {
+        return {
+          provider,
+          imageModels: [],
+          allModels: [],
+          catalogChecked: false,
+          catalogError: 'OPENROUTER_API_KEY is not set',
+        };
+      }
+      const base = (options.baseUrl || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
+      const headers = { Authorization: `Bearer ${options.apiKey}` };
+      const [imgRes, modelsRes] = await Promise.allSettled([
+        fetchImpl(`${base}/images/models`, { headers, signal: AbortSignal.timeout(timeoutMs) }),
+        fetchImpl(`${base}/models`, { headers, signal: AbortSignal.timeout(timeoutMs) }),
+      ]);
+      if (imgRes.status === 'fulfilled' && imgRes.value.ok) {
+        catalogChecked = true;
+        const json = (await imgRes.value.json()) as { data?: Array<Record<string, unknown>> };
+        if (Array.isArray(json.data)) {
+          for (const m of json.data) record(m, true);
+        }
+      } else if (imgRes.status === 'fulfilled' && !imgRes.value.ok) {
+        lastError = `images/models HTTP ${imgRes.value.status}`;
+      }
+      if (modelsRes.status === 'fulfilled' && modelsRes.value.ok) {
+        catalogChecked = true;
+        const json = (await modelsRes.value.json()) as { data?: Array<Record<string, unknown>> };
+        if (Array.isArray(json.data)) {
+          for (const m of json.data) record(m, false);
+        }
+      } else if (modelsRes.status === 'fulfilled' && !modelsRes.value.ok && !catalogChecked) {
+        lastError = `models HTTP ${modelsRes.value.status}`;
+      }
+    } else if (provider === 'openai' || provider === 'together' || provider === 'vercel' || provider === 'custom') {
+      if (provider !== 'custom' && !options.apiKey) {
+        return {
+          provider,
+          imageModels: [],
+          allModels: [],
+          catalogChecked: false,
+          catalogError: `${provider.toUpperCase()} API key is not set`,
+        };
+      }
+      if (provider === 'custom' && !options.baseUrl) {
+        return {
+          provider,
+          imageModels: [],
+          allModels: [],
+          catalogChecked: false,
+          catalogError: 'CUSTOM_BASE_URL is not set',
+        };
+      }
+      const defaultBase =
+        provider === 'openai'
+          ? 'https://api.openai.com/v1'
+          : provider === 'together'
+            ? 'https://api.together.xyz/v1'
+            : 'https://ai-gateway.vercel.sh/v1';
+      const base = (options.baseUrl || defaultBase).replace(/\/+$/, '');
+      const headers: Record<string, string> = {};
+      if (options.apiKey) headers.Authorization = `Bearer ${options.apiKey}`;
+      const res = await fetchImpl(`${base}/models`, {
+        headers,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (res.ok) {
+        catalogChecked = true;
+        const json = (await res.json()) as { data?: Array<Record<string, unknown>> };
+        const items = Array.isArray(json)
+          ? (json as Array<Record<string, unknown>>)
+          : Array.isArray(json?.data)
+            ? json.data
+            : [];
+        for (const m of items) {
+          if (m && typeof m === 'object') record(m, false);
+        }
+      } else {
+        lastError = `HTTP ${res.status} ${res.statusText}`.trim();
+      }
+    } else if (provider === 'opencode') {
+      if (!options.apiKey) {
+        return {
+          provider,
+          imageModels: [],
+          allModels: [],
+          catalogChecked: false,
+          catalogError: 'OPENCODE_API_KEY is not set',
+        };
+      }
+      const isExplicitGo = /\/inference\/go$/.test((options.baseUrl || '').replace(/\/+$/, ''));
+      const isExplicitZen =
+        Boolean(options.baseUrl) &&
+        !isExplicitGo &&
+        (options.baseUrl!.includes('/zen') ||
+          (options.baseUrl!.includes('/inference') && !options.baseUrl!.includes('/go')));
+      let isGo = isExplicitGo;
+      if (!isExplicitGo && !isExplicitZen && !options.fetchFn) {
+        isGo = await detectOpenCodeSubscription(options.apiKey, Math.min(timeoutMs, 2000));
+      }
+      const url = isGo
+        ? 'https://opencode.ai/inference/go/v1/models'
+        : opencodeBaseUrls(options.baseUrl).models;
+      const isConsoleOrGo =
+        isGo || /\/inference(\/go)?$/.test((options.baseUrl || '').replace(/\/+$/, ''));
+      const res = await fetchImpl(url, {
+        headers: {
+          'User-Agent': isConsoleOrGo ? `mugil-ide/${VERSION}` : OPENCODE_USER_AGENT,
+          Authorization: `Bearer ${options.apiKey}`,
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (res.ok) {
+        catalogChecked = true;
+        const json = (await res.json()) as { data?: Array<Record<string, unknown>> };
+        if (Array.isArray(json.data)) {
+          for (const m of json.data) record(m, false);
+        }
+      } else {
+        lastError = `HTTP ${res.status} ${res.statusText}`.trim();
+      }
+    } else if (provider === 'cloudflare') {
+      const accountId =
+        options.accountId ?? options.baseUrl?.match(/accounts\/([^/]+)/)?.[1];
+      if (!options.apiKey || !accountId) {
+        return {
+          provider,
+          imageModels: [],
+          allModels: [],
+          catalogChecked: false,
+          catalogError: 'CLOUDFLARE_API_KEY or CLOUDFLARE_ACCOUNT_ID is not set',
+        };
+      }
+      const ep = (options.baseUrl || 'https://api.cloudflare.com/client/v4').replace(/\/+$/, '');
+      const res = await fetchImpl(`${ep}/accounts/${accountId}/ai/models/search`, {
+        headers: { Authorization: `Bearer ${options.apiKey}` },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (res.ok) {
+        catalogChecked = true;
+        const json = (await res.json()) as { result?: Array<Record<string, unknown>> };
+        if (Array.isArray(json.result)) {
+          for (const m of json.result) record(m, false);
+        }
+      } else {
+        lastError = `HTTP ${res.status} ${res.statusText}`.trim();
+      }
+    }
+  } catch (err) {
+    lastError = err instanceof Error ? err.message : String(err);
+  }
+
+  return {
+    provider,
+    imageModels: Array.from(imageMap.values()),
+    allModels: Array.from(allMap.values()),
+    catalogChecked,
+    ...(lastError && !catalogChecked ? { catalogError: lastError } : {}),
+  };
 }

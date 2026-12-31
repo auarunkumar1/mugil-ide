@@ -624,6 +624,82 @@ describe('Mugil IDE PTY + xterm.js Web Server', () => {
     }
   });
 
+  it('serves dynamic /api/image-models without hardcoded lists and enforces selection + confirmation', async () => {
+    const origMock = process.env.MUGIL_IDE_MOCK;
+    const origProv = process.env.MUGIL_IDE_IMAGE_PROVIDER;
+    const origModel = process.env.MUGIL_IDE_IMAGE_MODEL;
+    delete process.env.MUGIL_IDE_MOCK;
+    delete process.env.MUGIL_IDE_IMAGE_PROVIDER;
+    delete process.env.MUGIL_IDE_IMAGE_MODEL;
+    const engine = createEngine(loadConfig());
+    const server = await startIdeServer({ engine });
+    try {
+      const catRes = await fetch(`${server.url}/api/image-models`);
+      expect(catRes.status).toBe(200);
+      const cat = (await catRes.json()) as {
+        providers: Array<{ id: string; models: Array<{ id: string }>; imageModels: Array<{ id: string }> }>;
+        selected: { provider: string; model: string };
+        moeModels?: unknown;
+      };
+      expect(cat.providers.some((p) => p.id === 'auto')).toBe(false);
+      expect(cat.moeModels).toBeUndefined();
+      for (const p of cat.providers) {
+        if (p.id === 'mock') continue;
+        expect(p.models).toEqual([]);
+      }
+
+      const genRes = await fetch(`${server.url}/api/generate-image`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: 'Logo without model', path: 'assets/no-model.png' }),
+      });
+      expect(genRes.status).toBe(400);
+      const genJson = (await genRes.json()) as { ok: boolean; error: string };
+      expect(genJson.ok).toBe(false);
+      expect(genJson.error).toMatch(/Automatic default fallback is disabled/i);
+
+      const cfgRes = await fetch(`${server.url}/api/image-config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'openrouter', model: 'vendor/custom-image' }),
+      });
+      expect(cfgRes.status).toBe(200);
+      const cfgJson = (await cfgRes.json()) as {
+        ok: boolean;
+        selected: { provider: string; model: string };
+      };
+      expect(cfgJson.selected).toEqual({
+        provider: 'openrouter',
+        model: 'vendor/custom-image',
+      });
+
+      const unconfirmedRes = await fetch(`${server.url}/api/generate-image`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: 'Logo', path: 'assets/unconfirmed.png' }),
+      });
+      expect(unconfirmedRes.status).toBe(409);
+      const unconfirmedJson = (await unconfirmedRes.json()) as { needsConfirmation: boolean };
+      expect(unconfirmedJson.needsConfirmation).toBe(true);
+
+      const catRes2 = await fetch(`${server.url}/api/image-models`);
+      const cat2 = (await catRes2.json()) as { selected: { provider: string; model: string } };
+      expect(cat2.selected).toEqual({
+        provider: 'openrouter',
+        model: 'vendor/custom-image',
+      });
+    } finally {
+      if (origMock === undefined) delete process.env.MUGIL_IDE_MOCK;
+      else process.env.MUGIL_IDE_MOCK = origMock;
+      if (origProv === undefined) delete process.env.MUGIL_IDE_IMAGE_PROVIDER;
+      else process.env.MUGIL_IDE_IMAGE_PROVIDER = origProv;
+      if (origModel === undefined) delete process.env.MUGIL_IDE_IMAGE_MODEL;
+      else process.env.MUGIL_IDE_IMAGE_MODEL = origModel;
+      await server.close();
+      await engine.backend.close();
+    }
+  });
+
   it('generates image assets via POST /api/generate-image with provider and model options', async () => {
     const engine = createEngine(loadConfig());
     const server = await startIdeServer({ engine });

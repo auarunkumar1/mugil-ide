@@ -34,6 +34,14 @@ export interface GenerateImageOptions {
   provider?: string;
   /** Explicit model override for the chosen provider (e.g. 'dall-e-3', 'flux', 'turbo'). */
   model?: string;
+  /** When true, fail instead of cascading across providers or writing a placeholder SVG. */
+  noFallback?: boolean;
+  /** When true, require an explicit model (except for mock mode) instead of falling back to a hardcoded default. */
+  requireModel?: boolean;
+  /** Optional API key override for OpenAI-compatible providers (e.g. custom, opencode, cloudflare). */
+  apiKey?: string;
+  /** Optional base URL override for OpenAI-compatible providers (e.g. custom, opencode, cloudflare). */
+  baseUrl?: string;
   /** Custom fetch implementation (for testing). */
   fetchFn?: typeof fetch;
 }
@@ -41,83 +49,83 @@ export interface GenerateImageOptions {
 export interface ImageModelOption {
   id: string;
   name: string;
+  /** Output modalities reported by the provider API, when available. */
+  outputModalities?: string[];
+  /** True when the live catalog metadata/name indicates a Mixture-of-Experts architecture. */
+  isMoe?: boolean;
+  /** Short capability or routing note reported by the provider catalog. */
+  note?: string;
 }
 
 export interface ImageProviderOption {
   id: string;
   name: string;
   requiresKey?: string;
-  defaultModel?: string;
+  /** Always empty by default; populated dynamically from each provider's live API catalog. */
   models: ImageModelOption[];
 }
 
+/**
+ * Provider registry metadata only — model lists are never hardcoded here and
+ * are discovered dynamically from each configured provider's live API catalog.
+ */
 export const IMAGE_PROVIDERS: readonly ImageProviderOption[] = [
   {
     id: 'auto',
-    name: 'Auto (Cascade across configured providers)',
-    models: [{ id: '', name: 'Provider default' }],
+    name: 'Auto (Legacy programmatic cascade)',
+    models: [],
   },
   {
     id: 'pollinations',
     name: 'Pollinations AI (Free, No API key)',
-    defaultModel: 'flux',
-    models: [
-      { id: '', name: 'Default (Flux)' },
-      { id: 'flux', name: 'Flux' },
-      { id: 'flux-realism', name: 'Flux Realism' },
-      { id: 'turbo', name: 'Turbo' },
-    ],
+    models: [],
   },
   {
     id: 'openai',
-    name: 'OpenAI (DALL-E & GPT Image)',
+    name: 'OpenAI',
     requiresKey: 'OPENAI_API_KEY',
-    defaultModel: 'gpt-image-1',
-    models: [
-      { id: '', name: 'Default (gpt-image-1)' },
-      { id: 'gpt-image-1', name: 'GPT Image 1' },
-      { id: 'dall-e-3', name: 'DALL-E 3' },
-      { id: 'dall-e-2', name: 'DALL-E 2' },
-    ],
+    models: [],
   },
   {
     id: 'together',
-    name: 'Together AI (FLUX & SDXL)',
+    name: 'Together AI',
     requiresKey: 'TOGETHER_API_KEY',
-    defaultModel: 'black-forest-labs/FLUX.1-schnell',
-    models: [
-      { id: '', name: 'Default (FLUX.1-schnell)' },
-      { id: 'black-forest-labs/FLUX.1-schnell', name: 'FLUX.1 Schnell' },
-      { id: 'black-forest-labs/FLUX.1-dev', name: 'FLUX.1 Dev' },
-      { id: 'stabilityai/stable-diffusion-xl-base-1.0', name: 'SDXL 1.0' },
-    ],
+    models: [],
   },
   {
     id: 'openrouter',
     name: 'OpenRouter',
     requiresKey: 'OPENROUTER_API_KEY',
-    defaultModel: 'black-forest-labs/flux-3-image-klein',
-    models: [
-      { id: '', name: 'Default (flux-3-image-klein)' },
-      { id: 'black-forest-labs/flux-3-image-klein', name: 'Flux 3 Image Klein' },
-      { id: 'google/imagen-3', name: 'Google Imagen 3' },
-      { id: 'stabilityai/stable-diffusion-3-medium', name: 'SD 3 Medium' },
-    ],
+    models: [],
   },
   {
     id: 'vercel',
     name: 'Vercel AI Gateway',
     requiresKey: 'VERCEL_API_KEY',
-    defaultModel: 'bfl/flux-2-klein-4b',
-    models: [
-      { id: '', name: 'Default (flux-2-klein-4b)' },
-      { id: 'bfl/flux-2-klein-4b', name: 'Flux 2 Klein 4B' },
-    ],
+    models: [],
+  },
+  {
+    id: 'opencode',
+    name: 'OpenCode',
+    requiresKey: 'OPENCODE_API_KEY',
+    models: [],
+  },
+  {
+    id: 'cloudflare',
+    name: 'Cloudflare Workers AI',
+    requiresKey: 'CLOUDFLARE_API_KEY',
+    models: [],
+  },
+  {
+    id: 'custom',
+    name: 'Custom Provider',
+    requiresKey: 'CUSTOM_BASE_URL',
+    models: [],
   },
   {
     id: 'mock',
     name: 'Offline Mock (SVG)',
-    models: [{ id: '', name: 'Vector SVG Generator' }],
+    models: [{ id: 'mock-svg', name: 'Vector SVG Generator' }],
   },
 ];
 
@@ -131,6 +139,8 @@ export interface GenerateImageResult {
   width: number;
   height: number;
   provider: string;
+  /** Model identifier actually used for generation, when known. */
+  model?: string;
   fallbackReasons?: string[];
   /** True when no provider produced an image and a vector placeholder was written. */
   placeholder?: boolean;
@@ -346,7 +356,7 @@ export async function generateImage(options: GenerateImageOptions): Promise<Gene
   const fetchImpl = options.fetchFn ?? globalThis.fetch;
   const fallbackReasons: string[] = [];
 
-  const succeed = (provider: string, buf: Buffer): GenerateImageResult => {
+  const succeed = (provider: string, buf: Buffer, model?: string): GenerateImageResult => {
     const written = writeAsset(requestedPath, buf, wantSvg, width, height);
     return {
       success: true,
@@ -356,10 +366,25 @@ export async function generateImage(options: GenerateImageOptions): Promise<Gene
       width,
       height,
       provider,
+      ...(model ? { model } : {}),
       fallbackReasons: fallbackReasons.length > 0 ? fallbackReasons : undefined,
     };
   };
 
+  const fail = (providerName: string, error: string, model?: string): GenerateImageResult => ({
+    success: false,
+    path: '',
+    format: '',
+    sizeBytes: 0,
+    width,
+    height,
+    provider: providerName,
+    ...(model ? { model } : {}),
+    fallbackReasons: fallbackReasons.length > 0 ? fallbackReasons : undefined,
+    error,
+  });
+
+  const explicitModel = (options.model || '').trim() || undefined;
   const rawProvider = (options.provider || 'auto').trim().toLowerCase();
   const provider =
     rawProvider === 'vercel-ai-gateway'
@@ -378,7 +403,19 @@ export async function generateImage(options: GenerateImageOptions): Promise<Gene
 
   // 1. Explicit mock or offline requested
   if (provider === 'mock' || options.mock || process.env.MUGIL_IDE_MOCK === '1') {
-    return succeed('mock-offline', generateMockSvg(options.prompt, width, height, options.style));
+    return succeed(
+      'mock-offline',
+      generateMockSvg(options.prompt, width, height, options.style),
+      explicitModel || 'mock-svg',
+    );
+  }
+
+  // Enforce explicit model selection when requested (no default fallback).
+  if (options.requireModel && !explicitModel) {
+    const msg =
+      'No image generation model selected. Please choose a provider and model instead of falling back to a default.';
+    fallbackReasons.push(msg);
+    return fail(provider, msg);
   }
 
   const tryVercel = async (modelOverride?: string): Promise<GenerateImageResult | null> => {
@@ -387,10 +424,16 @@ export async function generateImage(options: GenerateImageOptions): Promise<Gene
       fallbackReasons.push('vercel: VERCEL_API_KEY or AI_GATEWAY_API_KEY is not set');
       return null;
     }
+    const model =
+      modelOverride ||
+      (options.requireModel ? '' : process.env.MUGIL_IDE_IMAGE_MODEL || 'bfl/flux-2-klein-4b');
+    if (!model) {
+      fallbackReasons.push('vercel: no model selected');
+      return null;
+    }
     try {
       const gatewayUrl =
         process.env.VERCEL_AI_GATEWAY_URL || 'https://ai-gateway.vercel.sh/v1/images/generations';
-      const model = modelOverride || process.env.MUGIL_IDE_IMAGE_MODEL || 'bfl/flux-2-klein-4b';
       const res = await fetchImpl(gatewayUrl, {
         method: 'POST',
         headers: {
@@ -407,7 +450,7 @@ export async function generateImage(options: GenerateImageOptions): Promise<Gene
       });
       if (res.ok) {
         const buf = await extractImageBuffer(await res.json(), fetchImpl);
-        if (buf) return succeed('vercel-ai-gateway', buf);
+        if (buf) return succeed('vercel-ai-gateway', buf, model);
         fallbackReasons.push('vercel: empty response');
       } else {
         fallbackReasons.push(`vercel: ${res.status} ${res.statusText}`.trim());
@@ -424,11 +467,17 @@ export async function generateImage(options: GenerateImageOptions): Promise<Gene
       fallbackReasons.push('openrouter: OPENROUTER_API_KEY is not set');
       return null;
     }
+    const model =
+      modelOverride ||
+      (options.requireModel
+        ? ''
+        : process.env.MUGIL_IDE_OPENROUTER_IMAGE_MODEL ||
+          'black-forest-labs/flux-3-image-klein');
+    if (!model) {
+      fallbackReasons.push('openrouter: no model selected');
+      return null;
+    }
     try {
-      const model =
-        modelOverride ||
-        process.env.MUGIL_IDE_OPENROUTER_IMAGE_MODEL ||
-        'black-forest-labs/flux-3-image-klein';
       const res = await fetchImpl('https://openrouter.ai/api/v1/images', {
         method: 'POST',
         headers: {
@@ -445,7 +494,7 @@ export async function generateImage(options: GenerateImageOptions): Promise<Gene
       });
       if (res.ok) {
         const buf = await extractImageBuffer(await res.json(), fetchImpl);
-        if (buf) return succeed('openrouter-flux', buf);
+        if (buf) return succeed('openrouter-flux', buf, model);
         fallbackReasons.push('openrouter: empty response');
       } else {
         fallbackReasons.push(`openrouter: ${res.status} ${res.statusText}`.trim());
@@ -462,8 +511,14 @@ export async function generateImage(options: GenerateImageOptions): Promise<Gene
       fallbackReasons.push('openai: OPENAI_API_KEY is not set');
       return null;
     }
+    const model =
+      modelOverride ||
+      (options.requireModel ? '' : process.env.MUGIL_IDE_OPENAI_IMAGE_MODEL || 'gpt-image-1');
+    if (!model) {
+      fallbackReasons.push('openai: no model selected');
+      return null;
+    }
     try {
-      const model = modelOverride || process.env.MUGIL_IDE_OPENAI_IMAGE_MODEL || 'gpt-image-1';
       const isDalle = model.startsWith('dall-e');
       const body: Record<string, unknown> = {
         prompt: fullPrompt,
@@ -483,7 +538,7 @@ export async function generateImage(options: GenerateImageOptions): Promise<Gene
       });
       if (res.ok) {
         const buf = await extractImageBuffer(await res.json(), fetchImpl);
-        if (buf) return succeed(isDalle ? 'openai-dalle3' : 'openai-gpt-image', buf);
+        if (buf) return succeed(isDalle ? 'openai-dalle3' : 'openai-gpt-image', buf, model);
         fallbackReasons.push('openai: empty response');
       } else {
         fallbackReasons.push(`openai: ${res.status} ${res.statusText}`.trim());
@@ -500,11 +555,16 @@ export async function generateImage(options: GenerateImageOptions): Promise<Gene
       fallbackReasons.push('together: TOGETHER_API_KEY is not set');
       return null;
     }
+    const model =
+      modelOverride ||
+      (options.requireModel
+        ? ''
+        : process.env.MUGIL_IDE_TOGETHER_IMAGE_MODEL || 'black-forest-labs/FLUX.1-schnell');
+    if (!model) {
+      fallbackReasons.push('together: no model selected');
+      return null;
+    }
     try {
-      const model =
-        modelOverride ||
-        process.env.MUGIL_IDE_TOGETHER_IMAGE_MODEL ||
-        'black-forest-labs/FLUX.1-schnell';
       const res = await fetchImpl('https://api.together.xyz/v1/images/generations', {
         method: 'POST',
         headers: {
@@ -522,7 +582,7 @@ export async function generateImage(options: GenerateImageOptions): Promise<Gene
       });
       if (res.ok) {
         const buf = await extractImageBuffer(await res.json(), fetchImpl);
-        if (buf) return succeed('together-flux', buf);
+        if (buf) return succeed('together-flux', buf, model);
         fallbackReasons.push('together: empty response');
       } else {
         fallbackReasons.push(`together: ${res.status} ${res.statusText}`.trim());
@@ -534,6 +594,10 @@ export async function generateImage(options: GenerateImageOptions): Promise<Gene
   };
 
   const tryPollinations = async (modelOverride?: string): Promise<GenerateImageResult | null> => {
+    if (options.requireModel && !modelOverride) {
+      fallbackReasons.push('pollinations: no model selected');
+      return null;
+    }
     const modelParam = modelOverride ? `&model=${encodeURIComponent(modelOverride)}` : '';
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -541,7 +605,9 @@ export async function generateImage(options: GenerateImageOptions): Promise<Gene
         const res = await fetchImpl(url, { signal: AbortSignal.timeout(30000) });
         if (res.ok) {
           const buf = Buffer.from(await res.arrayBuffer());
-          if (buf.length > 500) return succeed('pollinations-flux', buf);
+          if (buf.length > 500) {
+            return succeed('pollinations-flux', buf, modelOverride || 'pollinations-default');
+          }
           fallbackReasons.push('pollinations: response too small');
           break;
         }
@@ -556,65 +622,158 @@ export async function generateImage(options: GenerateImageOptions): Promise<Gene
     return null;
   };
 
+  const tryOpenAICompatible = async (
+    provName: string,
+    endpointUrl: string,
+    apiKey: string | undefined,
+    modelOverride?: string,
+  ): Promise<GenerateImageResult | null> => {
+    const model = modelOverride || '';
+    if (!model) {
+      fallbackReasons.push(`${provName}: no model selected`);
+      return null;
+    }
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+      const res = await fetchImpl(endpointUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          prompt: fullPrompt,
+          model,
+          size: `${width}x${height}`,
+          n: 1,
+        }),
+        signal: AbortSignal.timeout(60000),
+      });
+      if (res.ok) {
+        const buf = await extractImageBuffer(await res.json(), fetchImpl);
+        if (buf) return succeed(provName, buf, model);
+        fallbackReasons.push(`${provName}: empty response`);
+      } else {
+        fallbackReasons.push(`${provName}: ${res.status} ${res.statusText}`.trim());
+      }
+    } catch (err) {
+      fallbackReasons.push(`${provName}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return null;
+  };
+
   // Explicit provider selected (not auto)
   if (provider !== 'auto') {
     let specificRes: GenerateImageResult | null = null;
     if (provider === 'vercel') {
-      specificRes = await tryVercel(options.model);
+      specificRes = await tryVercel(explicitModel);
     } else if (provider === 'openrouter') {
-      specificRes = await tryOpenRouter(options.model);
+      specificRes = await tryOpenRouter(explicitModel);
     } else if (provider === 'openai') {
-      specificRes = await tryOpenAI(options.model);
+      specificRes = await tryOpenAI(explicitModel);
     } else if (provider === 'together') {
-      specificRes = await tryTogether(options.model);
+      specificRes = await tryTogether(explicitModel);
     } else if (provider === 'pollinations') {
-      specificRes = await tryPollinations(options.model);
+      specificRes = await tryPollinations(explicitModel);
+    } else if (provider === 'opencode') {
+      const key = options.apiKey || process.env.OPENCODE_API_KEY;
+      const base = (options.baseUrl || process.env.OPENCODE_BASE_URL || 'https://opencode.ai/zen/v1').replace(/\/+$/, '');
+      if (!key) {
+        fallbackReasons.push('opencode: OPENCODE_API_KEY is not set');
+      } else {
+        specificRes = await tryOpenAICompatible(
+          'opencode',
+          `${base}/images/generations`,
+          key,
+          explicitModel,
+        );
+      }
+    } else if (provider === 'custom') {
+      const key = options.apiKey || process.env.CUSTOM_API_KEY;
+      const base = (options.baseUrl || process.env.CUSTOM_BASE_URL || '').replace(/\/+$/, '');
+      if (!base) {
+        fallbackReasons.push('custom: CUSTOM_BASE_URL is not set');
+      } else {
+        specificRes = await tryOpenAICompatible(
+          'custom',
+          `${base}/images/generations`,
+          key,
+          explicitModel,
+        );
+      }
+    } else if (provider === 'cloudflare') {
+      const key = options.apiKey || process.env.CLOUDFLARE_API_KEY;
+      const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || options.baseUrl?.match(/accounts\/([^/]+)/)?.[1];
+      const base = (options.baseUrl || process.env.CLOUDFLARE_BASE_URL || 'https://api.cloudflare.com/client/v4').replace(/\/+$/, '');
+      if (!key || !accountId) {
+        fallbackReasons.push('cloudflare: CLOUDFLARE_API_KEY or CLOUDFLARE_ACCOUNT_ID is not set');
+      } else {
+        specificRes = await tryOpenAICompatible(
+          'cloudflare',
+          `${base}/accounts/${accountId}/ai/v1/images/generations`,
+          key,
+          explicitModel,
+        );
+      }
     } else {
       fallbackReasons.push(`unknown provider "${options.provider}"`);
     }
 
     if (specificRes) return specificRes;
 
+    if (options.noFallback) {
+      const reason = fallbackReasons.join('; ') || `provider "${provider}" failed to generate an image`;
+      return fail(provider, reason, explicitModel);
+    }
+
     const result = succeed(
       'offline-svg-fallback',
       generateMockSvg(options.prompt, width, height, options.style),
+      explicitModel,
     );
     return { ...result, placeholder: true };
   }
 
-  // Auto multi-tier waterfall dispatch:
+  // When noFallback is enabled in auto mode, refuse to cascade silently across providers.
+  if (options.noFallback) {
+    const msg =
+      'No image generation provider selected. Please select a provider and model explicitly.';
+    fallbackReasons.push(msg);
+    return fail('auto', msg, explicitModel);
+  }
+
+  // Auto multi-tier waterfall dispatch (legacy programmatic callers without noFallback):
   // Vercel -> OpenRouter -> OpenAI -> Together -> Pollinations -> Offline SVG fallback
   const vercelKey = process.env.VERCEL_API_KEY || process.env.AI_GATEWAY_API_KEY;
   if (vercelKey) {
-    const res = await tryVercel(options.model);
+    const res = await tryVercel(explicitModel);
     if (res) return res;
   }
 
   const openRouterKey = process.env.OPENROUTER_API_KEY;
   if (openRouterKey) {
-    const res = await tryOpenRouter(options.model);
+    const res = await tryOpenRouter(explicitModel);
     if (res) return res;
   }
 
   const openaiKey = process.env.OPENAI_API_KEY;
   if (openaiKey) {
-    const res = await tryOpenAI(options.model);
+    const res = await tryOpenAI(explicitModel);
     if (res) return res;
   }
 
   const togetherKey = process.env.TOGETHER_API_KEY;
   if (togetherKey) {
-    const res = await tryTogether(options.model);
+    const res = await tryTogether(explicitModel);
     if (res) return res;
   }
 
-  const pollRes = await tryPollinations(options.model);
+  const pollRes = await tryPollinations(explicitModel);
   if (pollRes) return pollRes;
 
   // Final Fallback: offline vector placeholder — reported as a placeholder.
   const result = succeed(
     'offline-svg-fallback',
     generateMockSvg(options.prompt, width, height, options.style),
+    explicitModel,
   );
   return { ...result, placeholder: true };
 }
