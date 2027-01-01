@@ -3173,7 +3173,7 @@ export function getWebUiHtml(): string {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-8.49 8.49a5.5 5.5 0 0 1-7.78-7.78l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.49a1.5 1.5 0 0 1-2.12-2.12l7.78-7.78"/></svg>
             </button>
             <input type="file" id="chat-file-input" multiple accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.docx,.txt,.md,.markdown,.csv,.json,.log,.ndjson" style="display:none" onchange="handleAttachmentFiles(this.files); this.value='';" />
-            <span class="composer-hint">Enter send · Shift+Enter newline</span>
+            <span class="composer-hint" title="PDF/DOCX text extracted server-side · images need vision">Enter send · Shift+Enter newline</span>
             <button type="button" class="composer-send-btn" id="send-btn" onclick="submitQuickInput()" title="Send (Enter)" aria-label="Send prompt">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg><span class="composer-btn-label">Send</span>
             </button>
