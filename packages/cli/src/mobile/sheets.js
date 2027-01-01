@@ -17,16 +17,19 @@ import {
   fmtCost,
   fmtInt,
   fmtTokens,
+  formatShortPath,
   GITHUB_ISSUES_URL,
   GITHUB_RELEASES_URL,
   GITHUB_URL,
   icon,
   markSvg,
   openExternal,
+  openModal,
   prettyToolName,
   promptDialog,
   providerInfo,
   renderMarkdown,
+  slugProjectName,
   state,
   timeAgo,
   toast,
@@ -172,6 +175,28 @@ function renderSheet() {
       if (body) body.innerHTML = workspacesHtml();
       bindWorkspaces();
       break;
+    case 'folder-picker':
+      if (title) title.textContent = state.folderPicker.mode === 'parent' ? 'Choose location' : 'Browse folders';
+      if (body) {
+        body.classList.add('flush');
+        body.innerHTML = folderPickerHtml();
+        bindFolderPicker();
+      }
+      if (actionsEl) {
+        actionsEl.innerHTML = `<button class="icon-btn" type="button" data-sheet-act="fp-new-dir" aria-label="New folder here" title="New folder here">${icon('folderPlus')}</button><button class="icon-btn" type="button" data-sheet-act="fp-refresh" aria-label="Refresh folders">${icon('refresh')}</button>`;
+        actionsEl.querySelector('[data-sheet-act="fp-new-dir"]').addEventListener('click', () => {
+          void createFolderInPicker();
+        });
+        actionsEl.querySelector('[data-sheet-act="fp-refresh"]').addEventListener('click', () => {
+          void loadFolderPicker(state.folderPicker.current);
+        });
+      }
+      break;
+    case 'new-project':
+      if (title) title.textContent = 'New project';
+      if (body) body.innerHTML = newProjectHtml();
+      bindNewProject();
+      break;
     case 'storage':
       if (title) title.textContent = 'Files access';
       if (body) body.innerHTML = storageHtml();
@@ -229,6 +254,20 @@ async function onSheetOpened(name, params, opts = {}) {
       await ensureStorage();
       await ensureWorkspaces();
       if (activeSheet()?.name === 'workspaces') renderSheet();
+    } else if (name === 'folder-picker') {
+      const startPath =
+        (params && params.path) ||
+        state.folderPicker.current ||
+        state.storageBase ||
+        state.workspace ||
+        '';
+      await loadFolderPicker(startPath);
+    } else if (name === 'new-project') {
+      if (!state.newProject.parent) {
+        await ensureStorage();
+        state.newProject.parent = state.storageBase || state.workspacesBase || state.workspace || '';
+      }
+      if (activeSheet()?.name === 'new-project') renderSheet();
     } else if (name === 'storage') {
       await ensureStorage();
       if (activeSheet()?.name === 'storage') renderSheet();
@@ -409,6 +448,11 @@ function menuHtml() {
       ${icon('external', 'list-chevron')}
     </button>
     <div class="list-card mb-12">
+      <button class="list-row" type="button" data-menu="workspaces">
+        <span class="list-icon amber">${icon(state.chatOnly ? 'message' : 'folder')}</span>
+        <span class="list-main"><span class="list-title">${state.chatOnly ? 'No-project chat' : 'Projects & folders'}</span><span class="list-sub">${state.chatOnly ? 'Chat only · tap to open a project' : esc(baseName(state.workspace) || 'Switch or create a project')}</span></span>
+        ${icon('chevronRight', 'list-chevron')}
+      </button>
       <button class="list-row" type="button" data-menu="skills">
         <span class="list-icon purple">${icon('sparkles')}</span>
         <span class="list-main"><span class="list-title">Skill gallery</span><span class="list-sub">Browse, install and manage agent skills</span></span>
@@ -500,8 +544,8 @@ function settingsHtml() {
     <div class="section-label">Workspace & models</div>
     <div class="list-card mb-12">
       <button class="list-row" type="button" data-settings="workspaces">
-        <span class="list-icon amber">${icon('folder')}</span>
-        <span class="list-main"><span class="list-title">Projects & working directory</span><span class="list-sub">${esc(baseName(state.workspace) || 'Current project')} · ${esc(storageSummary())}</span></span>
+        <span class="list-icon amber">${icon(state.chatOnly ? 'message' : 'folder')}</span>
+        <span class="list-main"><span class="list-title">Projects & working directory</span><span class="list-sub">${state.chatOnly ? 'No-project chat mode active' : `${esc(baseName(state.workspace) || 'Current project')} · ${esc(storageSummary())}`}</span></span>
         ${icon('chevronRight', 'list-chevron')}
       </button>
       <button class="list-row" type="button" data-settings="storage">
@@ -2313,46 +2357,69 @@ function workspacesHtml() {
   }
   const current = state.workspacePath || state.workspace;
   const shared = state.storageMode === 'shared';
-  const base = state.storageBase || state.workspacesBase;
+  const shortCurrent = formatShortPath(current) || current || 'Loading…';
   return `
-    <div class="workdir-card">
-      <span class="list-icon amber" style="width:38px;height:38px">${icon('folder')}</span>
+    <div class="workdir-card ${state.chatOnly ? 'chat-mode' : ''}">
+      <span class="list-icon ${state.chatOnly ? 'blue' : 'amber'}" style="width:38px;height:38px">${icon(state.chatOnly ? 'message' : 'folder')}</span>
       <div class="workdir-main">
-        <small>Working directory</small>
-        <code title="${esc(current)}">${esc(current || 'Loading…')}</code>
-        <span class="workdir-meta">${shared ? 'Device storage · All files access' : 'App storage · Limited access'}${state.workspaces.length ? ` · ${state.workspaces.length} project${state.workspaces.length === 1 ? '' : 's'}` : ''}</span>
+        <small>${state.chatOnly ? 'Active mode' : 'Active project'}</small>
+        <code title="${esc(current)}">${state.chatOnly ? 'No project · General chat' : esc(baseName(current) || shortCurrent)}</code>
+        <span class="workdir-meta">${
+          state.chatOnly
+            ? 'Files and project tools stay off'
+            : esc(shortCurrent)
+        }</span>
       </div>
-      <button class="icon-btn" type="button" data-copy-path="${esc(current || '')}" aria-label="Copy working directory">${icon('copy')}</button>
+      ${
+        state.chatOnly
+          ? ''
+          : `<button class="icon-btn" type="button" data-copy-path="${esc(current || '')}" aria-label="Copy working directory">${icon('copy')}</button>`
+      }
     </div>
+
+    <div class="ws-actions-grid">
+      <button class="ws-action-btn primary" type="button" data-ws-new>
+        ${icon('folderPlus')}
+        <span>New project</span>
+      </button>
+      <button class="ws-action-btn" type="button" data-ws-browse>
+        ${icon('search')}
+        <span>Browse folders</span>
+      </button>
+      <button class="ws-action-btn ${state.chatOnly ? 'active' : ''}" type="button" data-ws-chat-mode>
+        ${icon('message')}
+        <span>${state.chatOnly ? 'In chat mode' : 'Chat only'}</span>
+      </button>
+    </div>
+
     <div class="row between mb-8">
-      <span class="section-label" style="margin:0">All projects${base ? ` · ${esc(base)}` : ''}</span>
-      <button class="btn ghost small" type="button" data-ws-storage>${icon('shield')} Files access</button>
+      <span class="section-label" style="margin:0">Recent projects${state.workspaces.length ? ` (${state.workspaces.length})` : ''}</span>
+      <button class="btn ghost small" type="button" data-ws-storage>${icon(shared ? 'shield' : 'lock')} ${shared ? 'Device storage' : 'App storage'}</button>
     </div>
-    ${state.workspaces
-      .map((ws) => {
-        const isCurrent = ws.current || ws.path === current;
-        const initial = (ws.name || '?').replace(/^[^a-zA-Z0-9]+/, '').slice(0, 1) || 'P';
-        return `<div class="ws-card ${isCurrent ? 'current' : ''}">
-          <span class="ws-avatar">${esc(initial)}</span>
-          <button class="ws-main" type="button" data-ws-switch="${esc(ws.path)}" style="text-align:left;background:none;border:0;padding:0;color:inherit">
-            <span class="ws-name">${esc(ws.name)}</span>
-            <span class="ws-meta">${ws.files} file${ws.files === 1 ? '' : 's'}${ws.updatedAt ? ` · ${esc(timeAgo(ws.updatedAt))}` : ''}${isCurrent ? ' · open' : ''}</span>
-            <span class="ws-path mono" title="${esc(ws.path)}">${esc(ws.path)}</span>
-          </button>
-          ${
-            isCurrent
-              ? `<span class="pill accent">Current</span>`
-              : `<button class="icon-btn" type="button" data-ws-delete="${esc(ws.name)}" aria-label="Delete project ${esc(ws.name)}">${icon('trash')}</button>`
-          }
-        </div>`;
-      })
-      .join('')}
-    <div class="section-label">New project</div>
-    <div class="new-workspace">
-      <input id="new-workspace-name" type="text" placeholder="my-project" maxlength="48" autocomplete="off" autocapitalize="off" spellcheck="false" />
-      <button class="btn primary" type="button" data-ws-create>Create</button>
-    </div>
-    <div class="field-hint mt-8">Every project gets its own folder (if the name is taken, Mugil uses <span class="mono">-2</span>, <span class="mono">-3</span>…). Saved in ${shared ? 'device storage (Documents/Mugil)' : 'Mugil’s private app storage'}${base ? `: <span class="mono">${esc(base)}</span>` : ''}. Chat history, files and skills are kept separate for every project.</div>
+
+    ${
+      state.workspaces.length === 0
+        ? `<div class="empty-note" style="padding:18px 12px"><strong>No projects yet</strong><br />Tap <b>New project</b> or <b>Browse folders</b> above to get started.</div>`
+        : state.workspaces
+            .map((ws) => {
+              const isCurrent = !state.chatOnly && (ws.current || ws.path === current);
+              const initial = (ws.name || '?').replace(/^[^a-zA-Z0-9]+/, '').slice(0, 1) || 'P';
+              return `<div class="ws-card ${isCurrent ? 'current' : ''}">
+                <span class="ws-avatar">${esc(initial)}</span>
+                <button class="ws-main" type="button" data-ws-switch="${esc(ws.path)}" style="text-align:left;background:none;border:0;padding:0;color:inherit">
+                  <span class="ws-name">${esc(ws.name)}</span>
+                  <span class="ws-meta">${ws.files} file${ws.files === 1 ? '' : 's'}${ws.updatedAt ? ` · ${esc(timeAgo(ws.updatedAt))}` : ''}${isCurrent ? ' · open' : ''}</span>
+                </button>
+                ${
+                  isCurrent
+                    ? `<span class="pill accent">Open</span>`
+                    : `<button class="icon-btn" type="button" data-ws-more="${esc(ws.name)}" data-ws-path="${esc(ws.path)}" aria-label="Actions for ${esc(ws.name)}">${icon('more')}</button>`
+                }
+              </div>`;
+            })
+            .join('')
+    }
+    <div class="field-hint mt-12">Saved in ${shared ? 'Documents/Mugil on your device' : 'private app storage'}. Chat history, files and skills stay separate per project — and <b>Chat only</b> keeps its own separate thread.</div>
   `;
 }
 
@@ -2362,25 +2429,339 @@ function bindWorkspaces() {
   body.querySelectorAll('[data-copy-path]').forEach((btn) => {
     btn.addEventListener('click', () => copyText(btn.getAttribute('data-copy-path') || '', 'Path copied'));
   });
-  const storageBtn = body.querySelector('[data-ws-storage]');
-  if (storageBtn) storageBtn.addEventListener('click', () => openSheet('storage'));
+  body.querySelector('[data-ws-storage]')?.addEventListener('click', () => openSheet('storage'));
+  body.querySelector('[data-ws-new]')?.addEventListener('click', () => {
+    state.newProject = {
+      name: '',
+      parent: state.storageBase || state.workspacesBase || state.workspace || '',
+      creating: false,
+      error: '',
+    };
+    openSheet('new-project');
+  });
+  body.querySelector('[data-ws-browse]')?.addEventListener('click', () => {
+    state.folderPicker = {
+      ...state.folderPicker,
+      mode: 'open',
+      current: state.workspace || state.storageBase || '',
+    };
+    openSheet('folder-picker', { path: state.folderPicker.current });
+  });
+  body.querySelector('[data-ws-chat-mode]')?.addEventListener('click', () => {
+    void setChatOnlyMode(!state.chatOnly);
+  });
   body.querySelectorAll('[data-ws-switch]').forEach((btn) => {
     btn.addEventListener('click', () => void switchWorkspace(btn.getAttribute('data-ws-switch')));
   });
-  body.querySelectorAll('[data-ws-delete]').forEach((btn) => {
-    btn.addEventListener('click', () => void deleteWorkspace(btn.getAttribute('data-ws-delete')));
-  });
-  const createBtn = body.querySelector('[data-ws-create]');
-  const input = body.querySelector('#new-workspace-name');
-  if (createBtn && input) {
-    const create = () => void createWorkspace(input.value);
-    createBtn.addEventListener('click', create);
-    input.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') {
-        ev.preventDefault();
-        create();
-      }
+  body.querySelectorAll('[data-ws-more]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const name = btn.getAttribute('data-ws-more') || '';
+      const wsPath = btn.getAttribute('data-ws-path') || '';
+      openWorkspaceActions(name, wsPath);
     });
+  });
+}
+
+function openWorkspaceActions(name, wsPath) {
+  openModal(
+    `<h3>${esc(name)}</h3>
+     <p class="mono text-xs" style="word-break:break-all">${esc(formatShortPath(wsPath) || wsPath)}</p>
+     <div class="list-card mb-12">
+       <button class="list-row" type="button" data-wsa="open"><span class="list-icon amber">${icon('folder')}</span><span class="list-main"><span class="list-title">Open project</span></span></button>
+       <button class="list-row" type="button" data-wsa="copy"><span class="list-icon gray">${icon('copy')}</span><span class="list-main"><span class="list-title">Copy full path</span></span></button>
+       <button class="list-row" type="button" data-wsa="delete"><span class="list-icon" style="background:var(--red-soft);color:var(--red)">${icon('trash')}</span><span class="list-main"><span class="list-title" style="color:var(--red)">Delete project</span></span></button>
+     </div>
+     <div class="modal-actions"><button class="btn ghost" type="button" data-wsa="cancel">Cancel</button></div>`,
+    {
+      onMount(card) {
+        card.querySelectorAll('[data-wsa]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const act = btn.getAttribute('data-wsa');
+            closeModal();
+            if (act === 'open') void switchWorkspace(wsPath);
+            else if (act === 'copy') copyText(wsPath, 'Path copied');
+            else if (act === 'delete') void deleteWorkspace(name);
+          });
+        });
+      },
+    },
+  );
+}
+
+// --------------------------------------------------------- in-app folder picker
+
+async function loadFolderPicker(targetPath) {
+  state.folderPicker.loading = true;
+  state.folderPicker.error = '';
+  state.folderPicker.permissionDenied = false;
+  if (activeSheet()?.name === 'folder-picker') renderSheet();
+  try {
+    const query = targetPath ? `?path=${encodeURIComponent(targetPath)}` : '';
+    const res = await fetch(`/api/fs/browse${query}`, {
+      headers: state.authToken ? { 'X-Mugil-Token': state.authToken } : {},
+    });
+    const data = await res.json().catch(() => ({}));
+    state.folderPicker.current = data.current || targetPath || '';
+    state.folderPicker.parent = data.parent || null;
+    state.folderPicker.dirs = Array.isArray(data.dirs) ? data.dirs : [];
+    state.folderPicker.shortcuts = Array.isArray(data.shortcuts) ? data.shortcuts : [];
+    state.folderPicker.permissionDenied = Boolean(data.permissionDenied || res.status === 403);
+    state.folderPicker.error = res.ok ? '' : data.error || 'Could not open folder';
+  } catch {
+    state.folderPicker.error = 'Could not read folders right now';
+  } finally {
+    state.folderPicker.loading = false;
+    if (activeSheet()?.name === 'folder-picker') renderSheet();
+  }
+}
+
+function folderPickerHtml() {
+  const fp = state.folderPicker;
+  const isParent = fp.mode === 'parent';
+  const shortPath = formatShortPath(fp.current) || fp.current || 'Select a folder';
+  const shortcutsHtml = fp.shortcuts.length
+    ? `<div class="fp-shortcuts">${fp.shortcuts
+        .map(
+          (s) =>
+            `<button class="chip ${s.path === fp.current ? 'active' : ''}" type="button" data-fp-nav="${esc(s.path)}">${esc(s.label)}</button>`,
+        )
+        .join('')}</div>`
+    : '';
+  let listHtml = '';
+  if (fp.loading) {
+    listHtml = '<div class="empty-note"><span class="spinner"></span><br />Loading folders…</div>';
+  } else if (fp.permissionDenied) {
+    listHtml = `<div class="empty-note" style="padding:20px 14px">
+      <strong>Access needed</strong><br />
+      <span>Android blocked access to this folder. Enable All files access to browse device folders.</span>
+      <div class="mt-12"><button class="btn primary small" type="button" data-fp-allow>${icon('shield')} Allow access</button></div>
+    </div>`;
+  } else if (fp.error) {
+    listHtml = `<div class="empty-note"><strong>Could not load folder</strong><br /><span>${esc(fp.error)}</span></div>`;
+  } else if (fp.dirs.length === 0) {
+    listHtml = '<div class="empty-note"><strong>No subfolders here</strong><br />You can use this folder directly, or tap <b>+</b> above to create a new subfolder.</div>';
+  } else {
+    listHtml = fp.dirs
+      .map(
+        (d) => `<button class="fp-row" type="button" data-fp-nav="${esc(d.path)}">
+          <span class="list-icon amber">${icon('folder')}</span>
+          <span class="fp-row-name">${esc(d.name)}</span>
+          ${icon('chevronRight', 'list-chevron')}
+        </button>`,
+      )
+      .join('');
+  }
+  return `
+    <div class="fp-shell">
+      <div class="fp-top">
+        ${shortcutsHtml}
+        <div class="fp-pathbar">
+          <button class="icon-btn" type="button" data-fp-up ${fp.parent ? '' : 'disabled'} aria-label="Parent folder">${icon('arrowUp')}</button>
+          <span class="fp-path mono" title="${esc(fp.current)}">${esc(shortPath)}</span>
+        </div>
+      </div>
+      <div class="fp-list">${listHtml}</div>
+      <div class="sheet-sticky-footer">
+        <div class="fp-footer-path">
+          <small>${isParent ? 'Save new project inside' : 'Selected folder'}</small>
+          <span class="mono">${esc(shortPath)}</span>
+        </div>
+        <button class="btn primary" type="button" data-fp-select ${fp.current && !fp.permissionDenied ? '' : 'disabled'}>
+          ${isParent ? 'Use this location' : 'Open folder'}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function bindFolderPicker() {
+  const body = sheetBody();
+  if (!body) return;
+  body.querySelectorAll('[data-fp-nav]').forEach((btn) => {
+    btn.addEventListener('click', () => void loadFolderPicker(btn.getAttribute('data-fp-nav')));
+  });
+  body.querySelector('[data-fp-up]')?.addEventListener('click', () => {
+    if (state.folderPicker.parent) void loadFolderPicker(state.folderPicker.parent);
+  });
+  body.querySelector('[data-fp-allow]')?.addEventListener('click', () => {
+    void requestAllFilesAccess();
+  });
+  body.querySelector('[data-fp-select]')?.addEventListener('click', () => {
+    const chosen = state.folderPicker.current;
+    if (!chosen) return;
+    if (state.folderPicker.mode === 'parent') {
+      state.newProject.parent = chosen;
+      backSheet();
+      if (activeSheet()?.name === 'new-project') renderSheet();
+    } else {
+      void switchWorkspace(chosen);
+    }
+  });
+}
+
+async function createFolderInPicker() {
+  const base = state.folderPicker.current;
+  if (!base) return;
+  const raw = await promptDialog({
+    title: 'New folder',
+    message: `Inside ${formatShortPath(base) || base}`,
+    placeholder: 'my-folder',
+    confirmLabel: 'Create',
+  });
+  const slug = slugProjectName(raw);
+  if (!slug) return;
+  const sep = base.includes('\\') && !base.includes('/') ? '\\' : '/';
+  const target = `${base.replace(/[\\/]+$/, '')}${sep}${slug}`;
+  try {
+    const res = await api('/api/workspace/create', { method: 'POST', body: { path: target } });
+    toast(`Created ${slug}`);
+    await loadFolderPicker(res.root || target);
+  } catch (err) {
+    toast(err.message || 'Could not create folder', 'err');
+  }
+}
+
+// ------------------------------------------------------------- new project sheet
+
+function newProjectHtml() {
+  const np = state.newProject;
+  const parent = np.parent || state.storageBase || state.workspacesBase || state.workspace || '';
+  const slug = slugProjectName(np.name);
+  const shortParent = formatShortPath(parent) || parent || 'App storage';
+  return `
+    <div class="card card-pad mb-12">
+      <label class="section-label" for="np-name-input" style="margin:0 0 6px;display:block">Project name</label>
+      <input id="np-name-input" class="modal-input" style="margin-bottom:6px" type="text" placeholder="my-app" maxlength="48" value="${esc(np.name)}" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      <div id="np-slug-hint" class="field-hint">${slug ? `Folder name: <span class="mono">${esc(slug)}</span>` : 'Letters, numbers, dashes and dots.'}</div>
+    </div>
+
+    <div class="section-label">Save location</div>
+    <div class="list-card mb-12">
+      <div class="list-row" style="align-items:center">
+        <span class="list-icon amber">${icon('folder')}</span>
+        <span class="list-main">
+          <span class="list-title">${esc(shortParent)}</span>
+          <span class="list-sub mono">${esc(parent)}</span>
+        </span>
+        <button class="btn soft small" type="button" data-np-change-parent>Change</button>
+      </div>
+    </div>
+
+    <div class="new-project-preview mb-12">
+      <small>Will create</small>
+      <span id="np-dest-preview" class="mono">${esc(shortParent)}/${esc(slug || 'my-app')}</span>
+    </div>
+
+    ${np.error ? `<div class="info-note mb-12" style="color:var(--red);border-color:var(--red)">${icon('alert')}<span>${esc(np.error)}</span></div>` : ''}
+
+    <button class="btn primary" style="width:100%;height:46px" type="button" data-np-create ${slug && !np.creating ? '' : 'disabled'}>
+      ${np.creating ? 'Creating…' : 'Create & open project'}
+    </button>
+  `;
+}
+
+function bindNewProject() {
+  const body = sheetBody();
+  if (!body) return;
+  const input = body.querySelector('#np-name-input');
+  const slugHint = body.querySelector('#np-slug-hint');
+  const destPreview = body.querySelector('#np-dest-preview');
+  const createBtn = body.querySelector('[data-np-create]');
+  const parent = state.newProject.parent || state.storageBase || state.workspacesBase || state.workspace || '';
+  const shortParent = formatShortPath(parent) || parent || 'App storage';
+
+  const updatePreview = () => {
+    const val = input ? input.value : '';
+    state.newProject.name = val;
+    const slug = slugProjectName(val);
+    if (slugHint) {
+      slugHint.innerHTML = slug
+        ? `Folder name: <span class="mono">${esc(slug)}</span>`
+        : 'Letters, numbers, dashes and dots.';
+    }
+    if (destPreview) destPreview.textContent = `${shortParent}/${slug || 'my-app'}`;
+    if (createBtn) createBtn.disabled = !slug || state.newProject.creating;
+  };
+  input?.addEventListener('input', updatePreview);
+  input?.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      void submitNewProject();
+    }
+  });
+  body.querySelector('[data-np-change-parent]')?.addEventListener('click', () => {
+    state.folderPicker = {
+      ...state.folderPicker,
+      mode: 'parent',
+      current: parent,
+    };
+    openSheet('folder-picker', { path: parent });
+  });
+  createBtn?.addEventListener('click', () => void submitNewProject());
+  setTimeout(() => input?.focus(), 60);
+}
+
+async function submitNewProject() {
+  const slug = slugProjectName(state.newProject.name);
+  if (!slug) {
+    toast('Give your project a name', 'err');
+    return;
+  }
+  const parent = state.newProject.parent || state.storageBase || state.workspacesBase || '';
+  const managedBase = state.storageBase || state.workspacesBase || '';
+  const sameAsManaged =
+    !parent || (managedBase && parent.replace(/\\/g, '/').replace(/\/+$/, '') === managedBase.replace(/\\/g, '/').replace(/\/+$/, ''));
+  state.newProject.creating = true;
+  state.newProject.error = '';
+  if (activeSheet()?.name === 'new-project') renderSheet();
+  try {
+    let res;
+    if (sameAsManaged) {
+      res = await api('/api/workspaces/create', { method: 'POST', body: { name: slug } });
+    } else {
+      const sep = parent.includes('\\') && !parent.includes('/') ? '\\' : '/';
+      const fullPath = `${parent.replace(/[\\/]+$/, '')}${sep}${slug}`;
+      res = await api('/api/workspace', { method: 'POST', body: { path: fullPath, create: true } });
+    }
+    state.chatOnly = false;
+    state.workspace = res.root;
+    state.workspacePath = res.root;
+    state.turns = [];
+    state.live = null;
+    state.diffs = [];
+    state.diffsLoaded = false;
+    state.filesView = { ...state.filesView, folder: '', query: '', file: null };
+    state.panel.view = 'list';
+    state.newProject.creating = false;
+    closeSheet();
+    updateHeader();
+    actions.renderChat?.();
+    await Promise.all([refreshFiles(), refreshDiffs({ silent: true })]);
+    toast(`Created ${res.name || slug}`);
+  } catch (err) {
+    state.newProject.creating = false;
+    state.newProject.error = err.message || 'Could not create project';
+    if (activeSheet()?.name === 'new-project') renderSheet();
+  }
+}
+
+async function setChatOnlyMode(enabled) {
+  const next = Boolean(enabled);
+  try {
+    const res = await api('/api/chat-mode', { method: 'POST', body: { enabled: next } });
+    state.chatOnly = next;
+    state.turns = Array.isArray(res.turns) ? res.turns : [];
+    state.live = null;
+    state.diffs = [];
+    state.diffsLoaded = false;
+    if (next && state.panel.open) actions.closePanel?.();
+    closeSheet();
+    updateHeader();
+    actions.renderChat?.();
+    if (!next) await Promise.all([refreshFiles({ silent: true }), refreshDiffs({ silent: true })]);
+    toast(next ? 'No-project chat mode on' : `Opened ${baseName(state.workspace)}`);
+  } catch (err) {
+    toast(err.message || 'Could not switch chat mode', 'err');
   }
 }
 
@@ -2388,6 +2769,7 @@ async function switchWorkspace(path) {
   if (!path) return;
   try {
     const res = await api('/api/workspace', { method: 'POST', body: { path } });
+    state.chatOnly = false;
     state.workspace = res.root || path;
     state.workspacePath = res.root || path;
     state.turns = [];
@@ -2403,32 +2785,6 @@ async function switchWorkspace(path) {
     toast(`Switched to ${baseName(state.workspace)}`);
   } catch (err) {
     toast(err.message || 'Could not switch project', 'err');
-  }
-}
-
-async function createWorkspace(rawName) {
-  const name = String(rawName || '').trim();
-  if (!name) {
-    toast('Give your project a name', 'err');
-    return;
-  }
-  try {
-    const res = await api('/api/workspaces/create', { method: 'POST', body: { name } });
-    state.workspace = res.root;
-    state.workspacePath = res.root;
-    state.turns = [];
-    state.live = null;
-    state.diffs = [];
-    state.diffsLoaded = false;
-    state.filesView = { ...state.filesView, folder: '', query: '', file: null };
-    state.panel.view = 'list';
-    closeSheet();
-    updateHeader();
-    actions.renderChat?.();
-    await Promise.all([refreshFiles(), refreshDiffs({ silent: true })]);
-    toast(`Created ${res.name || name}`);
-  } catch (err) {
-    toast(err.message || 'Could not create project', 'err');
   }
 }
 

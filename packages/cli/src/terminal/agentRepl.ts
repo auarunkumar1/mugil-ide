@@ -71,6 +71,10 @@ import {
   namedSessionPath,
   loadMode,
   saveMode,
+  GENERAL_CHAT_WORKSPACE_KEY,
+  generalChatSessionFilePath,
+  loadChatOnly,
+  saveChatOnly,
   llamacpp,
   DEFAULT_OPENROUTER_MODELS,
   DEFAULT_OPENAI_MODELS,
@@ -113,6 +117,27 @@ export type AgentLiveEvent =
 /** Tools that need a desktop OS / child processes and are hidden in the mobile profile. */
 export const MOBILE_DISABLED_TOOLS = ['run_command', 'browser', 'lsp'];
 
+/** Tools disabled in no-project chat mode (keeps websearch, webfetch, question, generate_image). */
+export const CHAT_ONLY_DISABLED_TOOLS = [
+  'read_file',
+  'read_symbol',
+  'read_skeleton',
+  'list_files',
+  'search_code',
+  'codegraph',
+  'write_file',
+  'edit_file',
+  'apply_patch',
+  'run_command',
+  'todowrite',
+  'todoread',
+  'skill',
+  'lsp',
+  'read_blob',
+  'task',
+  'browser',
+];
+
 export function isMobileProfile(env: NodeJS.ProcessEnv = process.env): boolean {
   return String(env.MUGIL_IDE_PROFILE || '').toLowerCase() === 'mobile';
 }
@@ -124,6 +149,7 @@ export interface ReplIO {
   onTurnComplete?: (turn: SessionTurn) => void;
   onModelChange?: (model: string, provider?: string) => void;
   onWorkspaceChange?: (workspace: string) => void;
+  onChatModeChange?: (chatOnly: boolean) => void;
   /** Structured live events for clients that do not parse the ANSI terminal stream. */
   onAgentEvent?: (event: AgentLiveEvent) => void;
   /** Live screenshot/state from the agent's browser session, for the Browser pane. */
@@ -215,6 +241,12 @@ const PLAN_MODE_INSTRUCTION =
   'Deliver: (1) the files and symbols you found, with file:line references, (2) a concrete ordered plan of the changes to make, (3) any risks, unknowns or decisions you need the user to make. ' +
   'Be specific enough that the work can be executed mechanically. Do not write placeholder code — describe the changes instead.';
 
+const CHAT_ONLY_INSTRUCTION =
+  'You are a helpful, concise AI assistant in general chat mode with no project folder attached. ' +
+  'Do not claim to inspect, read, or modify local files or run shell commands. ' +
+  'When presenting tabular data, use standard GFM tables (header row, separator row, one row per line) and clean fenced code blocks with language tags for code snippets. ' +
+  'Answer directly and accurately.';
+
 export interface ReplSessionStats {
   promptTokens: number;
   completionTokens: number;
@@ -260,6 +292,7 @@ export class AgentRepl {
   private options: AgentReplOptions;
   private activeModel: string;
   private mode: 'plan' | 'act' = 'act';
+  private chatOnly = false;
   private topology: ExecutionTopology =
     (process.env.MUGIL_IDE_TOPOLOGY as ExecutionTopology) || 'auto';
   /** Abort handle for the turn currently in flight; null when idle. */
@@ -341,12 +374,19 @@ export class AgentRepl {
     if (savedMode === 'plan' || savedMode === 'act') {
       this.mode = savedMode;
     }
-    // Auto-resume the last session for this workspace (no-op when none is
-    // saved) — restores the conversation AND its token/savings stats.
-    const resumed = loadSessionFile();
+    this.chatOnly =
+      process.env.MUGIL_IDE_CHAT_ONLY === '1'
+        ? true
+        : process.env.MUGIL_IDE_CHAT_ONLY === '0'
+          ? false
+          : loadChatOnly();
+    // Auto-resume the last session for this workspace or global chat mode.
+    const resumed = this.chatOnly
+      ? loadSessionFile(generalChatSessionFilePath(), GENERAL_CHAT_WORKSPACE_KEY)
+      : loadSessionFile();
     this.restoreSessionEntries(resumed.entries);
     this.restoreSessionStats(resumed.stats);
-    this.restorePausedWorkflow();
+    if (!this.chatOnly) this.restorePausedWorkflow();
 
     // Non-blocking secret discovery alert banner
     this.secretUnsubscribe = globalSecretVault.onSecretDiscovered((event) => {
@@ -431,6 +471,40 @@ export class AgentRepl {
     this.mode = mode;
   }
 
+  public isChatOnly(): boolean {
+    return this.chatOnly;
+  }
+
+  public setChatOnly(enabled: boolean): void {
+    const next = Boolean(enabled);
+    if (next === this.chatOnly) return;
+    if (this.isTurnActive) {
+      this.io.write(
+        `\r\n  ${yellow('⚠')} Stop the running turn before switching chat mode.\r\n\r\n`,
+      );
+      return;
+    }
+    // Save outgoing conversation in its own isolated store before switching.
+    if (this.messageHistory.length > 0 || this.turns.length > 0) {
+      this.autoSaveSession(process.cwd());
+    }
+    this.chatOnly = next;
+    saveChatOnly(next);
+    this.messageHistory = [];
+    this.turns = [];
+    this.readLedger.invalidateAll();
+    this.repoMapSession.reset();
+    this.stats = AgentRepl.defaultStats();
+    this.backgroundDigest = null;
+    this.lastUsage = undefined;
+    const resumed = next
+      ? loadSessionFile(generalChatSessionFilePath(), GENERAL_CHAT_WORKSPACE_KEY)
+      : loadSessionFile(sessionFilePath(process.env, process.cwd()), process.cwd());
+    this.restoreSessionEntries(resumed.entries);
+    this.restoreSessionStats(resumed.stats);
+    this.io.onChatModeChange?.(next);
+  }
+
   public getTopology(): ExecutionTopology {
     return this.topology;
   }
@@ -485,10 +559,13 @@ export class AgentRepl {
       );
       return;
     }
-    // Auto-save the old workspace under its own tag before changing cwd. The
-    // server may already have chdir'd, so use the explicit previous root.
-    if (this.messageHistory.length > 0) {
+    // Auto-save the old workspace (or global chat) under its own tag before changing cwd.
+    if (this.messageHistory.length > 0 || this.turns.length > 0) {
       this.autoSaveSession(previous);
+    }
+    if (this.chatOnly) {
+      this.chatOnly = false;
+      saveChatOnly(false);
     }
     if (path.resolve(process.cwd()) !== resolved) {
       try {
@@ -1176,6 +1253,17 @@ export class AgentRepl {
 
   public printBanner(): void {
     this.stopLogoAnimation();
+    if (this.chatOnly) {
+      const banner = [
+        '',
+        `  ${c('☁️ MUGIL IDE', ANSI.bold, ANSI.brightGreen)} ${dim('— General Chat (no project attached)')}`,
+        `  ${dim('Model:')} ${bold(cyan(this.getActiveModel()))}  ${dim('Commands:')} ${cyan('/chat off')} ${dim('·')} ${cyan('/models')} ${dim('·')} ${cyan('/reset')} ${dim('·')} ${cyan('/clear')}`,
+        '',
+      ].join('\r\n');
+      this.io.write(banner + '\r\n');
+      this.printPrompt();
+      return;
+    }
     const modeLabel =
       this.mode === 'plan' ? yellow('plan (read-only)') : green('act (asks before writes)');
     const banner = [
@@ -1470,6 +1558,18 @@ export class AgentRepl {
           `\r\n  ${green('⚡ Act mode')} ${dim('— writes, edits and commands ask for your approval.')}\r\n\r\n`,
         );
         break;
+
+      case 'chat': {
+        const sub = argStr.trim().toLowerCase();
+        const next = sub === 'on' ? true : sub === 'off' ? false : !this.chatOnly;
+        this.setChatOnly(next);
+        this.io.write(
+          next
+            ? `\r\n  ${cyan('💬 No-project chat mode: ON')} ${dim('— general chat without workspace files or tools.')}\r\n\r\n`
+            : `\r\n  ${green('📂 Project mode: ON')} ${dim(`— workspace: ${process.cwd()}`)}\r\n\r\n`,
+        );
+        break;
+      }
       case 'turbo': {
         const isCurrent =
           process.env.MUGIL_IDE_TURBO_MODE === '1' || process.env.MUGIL_IDE_TURBO_MODE === 'true';
@@ -1676,8 +1776,8 @@ export class AgentRepl {
         this.stats = AgentRepl.defaultStats();
         // Also clear the auto-saved session file so a later launch doesn't
         // resurrect the reset conversation (or its stats).
-        clearSession();
-        this.clearPausedWorkflow();
+        clearSession(this.chatOnly ? generalChatSessionFilePath() : sessionFilePath());
+        if (!this.chatOnly) this.clearPausedWorkflow();
         this.io.write(
           `\r\n  ${green('✓')} Conversation context reset — the next launch starts fresh.\r\n\r\n`,
         );
@@ -2405,8 +2505,10 @@ export class AgentRepl {
   private async saveCurrentSession(file?: string, workspace = process.cwd()): Promise<string> {
     const entries = this.sessionEntries();
     if (entries.length === 0) return '';
-    const targetFile = file ?? sessionFilePath(process.env, workspace);
-    const saved = saveSession(entries, targetFile, this.statsToSession(), workspace);
+    const isChat = this.chatOnly && !file;
+    const targetFile = file ?? (isChat ? generalChatSessionFilePath() : sessionFilePath(process.env, workspace));
+    const targetWs = isChat ? GENERAL_CHAT_WORKSPACE_KEY : workspace;
+    const saved = saveSession(entries, targetFile, this.statsToSession(), targetWs);
     // saveSession() degrades to '' on a write failure; surface that to
     // explicit callers (/session) while automatic saves just warn once.
     if (!saved) throw new Error(`could not write session file (${targetFile})`);
@@ -2414,8 +2516,11 @@ export class AgentRepl {
   }
   /** Fire-and-forget autosave: a failed write must never escape the turn. */
   private autoSaveSession(workspace = process.cwd()): void {
-    const file = sessionFilePath(process.env, workspace);
-    void this.saveCurrentSession(file, workspace).catch((err: unknown) => {
+    const targetFile = this.chatOnly
+      ? generalChatSessionFilePath()
+      : sessionFilePath(process.env, workspace);
+    const targetWs = this.chatOnly ? GENERAL_CHAT_WORKSPACE_KEY : workspace;
+    void this.saveCurrentSession(targetFile, targetWs).catch((err: unknown) => {
       if (this.autoSaveFailed) return;
       this.autoSaveFailed = true;
       this.io.write(
@@ -2654,15 +2759,27 @@ export class AgentRepl {
       // handoff powers the `task` subagent tool; onQuestion powers the `question` tool;
       // subagents share the same permission gate as the main loop.
       const permission = this.buildPermissionCheck();
-      const ledgerEnabled = process.env.MUGIL_IDE_READ_LEDGER !== '0';
-      this.readLedger.setRoot(process.cwd());
-      this.readLedger.beginTurn();
+      const ledgerEnabled = !this.chatOnly && process.env.MUGIL_IDE_READ_LEDGER !== '0';
+      if (!this.chatOnly) {
+        this.readLedger.setRoot(process.cwd());
+        this.readLedger.beginTurn();
+      }
       const mobile = isMobileProfile();
+      const disabledTools = this.chatOnly
+        ? Array.from(
+            new Set([
+              ...(mobile ? MOBILE_DISABLED_TOOLS : []),
+              ...CHAT_ONLY_DISABLED_TOOLS,
+            ]),
+          )
+        : mobile
+          ? MOBILE_DISABLED_TOOLS
+          : undefined;
       const savedUserEnv = readUserEnv();
       const workspace = createWorkspaceTools(process.cwd(), {
         handoff: this.engine.handoff,
         readLedger: ledgerEnabled ? this.readLedger : undefined,
-        browserManager: mobile ? undefined : this.ensureBrowserManager(),
+        browserManager: mobile || this.chatOnly ? undefined : this.ensureBrowserManager(),
         onQuestion: this.options.onQuestion,
         subagentPermission: permission,
         defaultImageProvider:
@@ -2756,9 +2873,9 @@ export class AgentRepl {
         },
         // Ctrl-C must stop a running subagent, not just the parent turn.
         signal: this.turnAbort.signal,
-        diagnostics: mobile ? false : diagnosticsEnabledFromEnv(),
-        lspEnabled: mobile ? false : undefined,
-        disabledTools: mobile ? MOBILE_DISABLED_TOOLS : undefined,
+        diagnostics: mobile || this.chatOnly ? false : diagnosticsEnabledFromEnv(),
+        lspEnabled: mobile || this.chatOnly ? false : undefined,
+        disabledTools,
         onSubagentTool: (mode, call) => {
           const args = (() => {
             try {
@@ -2773,9 +2890,11 @@ export class AgentRepl {
       });
       // MCP client: merge configured servers' tools into the loop (soft failures).
       // The mobile profile has no child_process, so stdio MCP servers are skipped.
-      const mcp = mobile
-        ? { tools: [], registry: {}, errors: [], servers: [], close: async () => {} }
-        : await this.getMcpTools();
+      // No-project chat mode skips MCP servers to stay lightweight and isolated.
+      const mcp =
+        mobile || this.chatOnly
+          ? { tools: [], registry: {}, errors: [], servers: [], close: async () => {} }
+          : await this.getMcpTools();
       const allTools = [...workspace.tools, ...mcp.tools];
       const allRegistry = { ...workspace.toolRegistry, ...mcp.registry };
 
@@ -2824,7 +2943,11 @@ export class AgentRepl {
         budgetedHistory.push({ role: 'assistant', content: t.response });
       }
 
-      const agentInstruction = this.mode === 'plan' ? PLAN_MODE_INSTRUCTION : ACT_MODE_INSTRUCTION;
+      const agentInstruction = this.chatOnly
+        ? CHAT_ONLY_INSTRUCTION
+        : this.mode === 'plan'
+          ? PLAN_MODE_INSTRUCTION
+          : ACT_MODE_INSTRUCTION;
       const identityBlock = buildRuntimeIdentityPrompt({
         modelId: activeMod,
         provider: this.engine.config.provider,
@@ -2834,15 +2957,16 @@ export class AgentRepl {
       // Cache-aware prompt layering (T1): stable blocks stay byte-identical in
       // the provider's cached prefix; volatile data (date, top-level listing,
       // prompt-triggered skill bodies) travels as a late runtime-context message.
-      const workspaceStableBlock = buildStableEnvironmentContext(process.cwd());
-      const skillsStableBlock = skillsContextBlock(process.cwd());
+      // In no-project chat mode we skip all workspace/repo/skill context blocks.
+      const workspaceStableBlock = this.chatOnly ? '' : buildStableEnvironmentContext(process.cwd());
+      const skillsStableBlock = this.chatOnly ? '' : skillsContextBlock(process.cwd());
       // Repo map (T3): pinned per session/workspace so the cached prefix stays
       // byte-identical across turns and edits; only the code-graph revision is
       // checked each turn (no filesystem scan). Edits produce a compact update
       // note in the volatile runtime context instead of rewriting Layer 1.
       let repoMapBlock = '';
       let repoMapRefreshNote = '';
-      if (process.env.MUGIL_IDE_REPO_MAP !== '0') {
+      if (!this.chatOnly && process.env.MUGIL_IDE_REPO_MAP !== '0') {
         try {
           const root = process.cwd();
           repoMapBlock = this.repoMapSession.getLayerText(root);
@@ -2852,14 +2976,16 @@ export class AgentRepl {
           repoMapRefreshNote = '';
         }
       }
-      const volatileBlocks = [
-        buildVolatileEnvironmentContext(process.cwd()),
-        // A prompt that matches a skill's declared triggers gets that skill's
-        // instructions up front, so the obviously-relevant case costs no tool
-        // call. Everything else still loads lazily through the skill tool.
-        triggeredSkillsBlock(process.cwd(), prompt),
-        repoMapRefreshNote,
-      ].filter((b) => b.trim().length > 0);
+      const volatileBlocks = this.chatOnly
+        ? []
+        : [
+            buildVolatileEnvironmentContext(process.cwd()),
+            // A prompt that matches a skill's declared triggers gets that skill's
+            // instructions up front, so the obviously-relevant case costs no tool
+            // call. Everything else still loads lazily through the skill tool.
+            triggeredSkillsBlock(process.cwd(), prompt),
+            repoMapRefreshNote,
+          ].filter((b) => b.trim().length > 0);
       // Anthropic accepts at most 4 cache breakpoints: the last tool plus at
       // most 3 cacheable system blocks. Emit exactly 3 stable blocks (mode,
       // workspace-stable bundle, runtime identity last so a persona cannot

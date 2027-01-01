@@ -344,13 +344,28 @@ async function runScenario() {
       { timeout: 30000, label: 'page WS + Modern View vendor scripts ready' },
     );
 
-    // 1. Render a canned agent payload through the real streaming entrypoint.
-    //    Wait for the connect banner first, then reset the stream so the payload
-    //    owns a fresh bubble (the heading must start the markdown block).
+    // 1. Verify the CLI banner stays in the Raw Terminal buffer (not dumped
+    //    into Modern View) and default side panes are collapsed for max chat width.
     await cdp.waitFor(
-      `document.getElementById('modern-chat-stream').textContent.includes('Credited Modules')`,
-      { timeout: 30000, label: 'connect banner rendered' },
+      `typeof rawAgentBuffer === 'string' && rawAgentBuffer.includes('Credited Modules')`,
+      { timeout: 30000, label: 'connect banner buffered for Raw Terminal' },
     );
+    const initialChrome = await cdp.evaluate(`(() => {
+      const stream = document.getElementById('modern-chat-stream');
+      const filesPane = document.getElementById('files-pane');
+      const diffPane = document.getElementById('diff-pane');
+      return {
+        bannerInModern: stream.textContent.includes('Credited Modules'),
+        hasEmptyState: document.getElementById('modern-empty-state') !== null,
+        filesCollapsed: filesPane ? filesPane.classList.contains('collapsed') : false,
+        diffCollapsed: diffPane ? diffPane.classList.contains('collapsed') : false,
+      };
+    })()`);
+    assertTrue(!initialChrome.bannerInModern, 'CLI banner suppressed in Modern View', initialChrome);
+    assertTrue(initialChrome.hasEmptyState, 'compact empty state visible on connect', initialChrome);
+    assertTrue(initialChrome.filesCollapsed, 'files pane collapsed by default', initialChrome);
+    assertTrue(initialChrome.diffCollapsed, 'diff pane collapsed by default', initialChrome);
+
     await cdp.evaluate(
       `document.getElementById('modern-chat-stream').innerHTML = ''; currentAssistantBubble = null; true`,
     );
@@ -841,12 +856,14 @@ async function runScenario() {
       renderAttachmentChips();
       resetModernWorkspaceView();
       return {
-        chat: stream.children.length,
+        chat: stream.querySelectorAll('.chat-bubble, .tool-call-card').length,
+        hasEmptyState: document.getElementById('modern-empty-state') !== null,
         chips: document.querySelectorAll('.attachment-chip').length,
         turns: sessionTurns.length,
       };
     })()`);
     assertEq(resetProbe.chat, 0, 'workspace change clears the chat transcript');
+    assertTrue(resetProbe.hasEmptyState, 'workspace change restores compact empty state', resetProbe);
     assertEq(resetProbe.chips, 0, 'workspace change clears pending attachments');
     assertEq(resetProbe.turns, 0, 'workspace change clears turn state');
     console.log('  ✓ Workspace changes clear stale chat and attachments');

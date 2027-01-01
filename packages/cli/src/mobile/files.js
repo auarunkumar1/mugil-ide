@@ -38,6 +38,11 @@ function isHiddenFile(path) {
 // ------------------------------------------------------------------- panels
 
 export function openPanel(tab = 'files') {
+  if (state.chatOnly) {
+    toast('Open a project folder to browse files and changes');
+    actions.openSheet?.('workspaces');
+    return;
+  }
   state.panel.open = tab;
   state.panel.tab = tab;
   if (tab === 'files') {
@@ -269,46 +274,91 @@ async function deleteItem(path, isDir) {
   }
 }
 
-async function createNew(kind) {
+function showNewMenu(defaultKind = 'file') {
   const folder = state.filesView.folder;
-  const value = await promptDialog({
-    title: kind === 'dir' ? 'New folder' : 'New file',
-    message: folder ? `Inside ${folder}/` : 'In the project root',
-    placeholder: kind === 'dir' ? 'assets' : 'notes.md',
-    confirmLabel: 'Create',
-  });
-  if (!value) return;
-  const path = joinPath(folder, value);
-  try {
-    await api('/api/files/create', {
-      method: 'POST',
-      body: { path, type: kind === 'dir' ? 'dir' : 'file', content: '' },
-    });
-    toast(kind === 'dir' ? 'Folder created' : 'File created');
-    await refreshFiles();
-    if (kind === 'file') await openFileInPanel(path);
-  } catch (err) {
-    toast(err.message || 'Could not create', 'err');
-  }
-}
-
-function showNewMenu() {
+  let kind = defaultKind === 'dir' ? 'dir' : 'file';
   openModal(
-    `<h3>Create something</h3>
-     <div class="list-card mb-12">
-       <button class="list-row" type="button" data-new="file"><span class="list-icon">${icon('filePlus')}</span><span class="list-main"><span class="list-title">New file</span><span class="list-sub">Start with an empty file</span></span></button>
-       <button class="list-row" type="button" data-new="dir"><span class="list-icon amber">${icon('folderPlus')}</span><span class="list-main"><span class="list-title">New folder</span><span class="list-sub">Organise your project</span></span></button>
+    `<h3>Create in project</h3>
+     <p class="mono text-xs muted" style="margin-top:-6px">${esc(folder ? `Inside ${folder}/` : 'In project root')}</p>
+     <div class="segmented mb-12" role="group" aria-label="Item type">
+       <button type="button" class="${kind === 'file' ? 'active' : ''}" data-new-kind="file">${icon('filePlus')} File</button>
+       <button type="button" class="${kind === 'dir' ? 'active' : ''}" data-new-kind="dir">${icon('folderPlus')} Folder</button>
      </div>
-     <div class="modal-actions"><button class="btn ghost" type="button" data-new="cancel">Cancel</button></div>`,
+     <input class="modal-input" id="new-item-name" type="text" placeholder="${kind === 'dir' ? 'assets' : 'notes.md'}" autocomplete="off" autocapitalize="off" spellcheck="false" />
+     <div id="new-item-preview" class="field-hint" style="margin-top:-8px"></div>
+     <div id="new-item-error" class="field-hint" style="margin-top:4px;color:var(--red)" hidden></div>
+     <div class="modal-actions">
+       <button class="btn ghost" type="button" data-new-cancel>Cancel</button>
+       <button class="btn primary" type="button" data-new-submit>Create</button>
+     </div>`,
     {
       onMount(card) {
-        card.querySelectorAll('[data-new]').forEach((btn) => {
+        const input = card.querySelector('#new-item-name');
+        const preview = card.querySelector('#new-item-preview');
+        const errEl = card.querySelector('#new-item-error');
+        const submitBtn = card.querySelector('[data-new-submit]');
+        const validate = () => {
+          const val = input.value.trim();
+          if (!val) {
+            errEl.hidden = true;
+            preview.textContent = '';
+            submitBtn.disabled = true;
+            return null;
+          }
+          if (val.includes('..') || val.startsWith('/') || val.includes('\\')) {
+            errEl.textContent = 'Avoid "..", leading slashes, or backslashes.';
+            errEl.hidden = false;
+            preview.textContent = '';
+            submitBtn.disabled = true;
+            return null;
+          }
+          errEl.hidden = true;
+          const target = joinPath(folder, val);
+          preview.textContent = `Will create: ${target}${kind === 'dir' ? '/' : ''}`;
+          submitBtn.disabled = false;
+          return target;
+        };
+        const submit = async () => {
+          const target = validate();
+          if (!target) return;
+          submitBtn.disabled = true;
+          try {
+            await api('/api/files/create', {
+              method: 'POST',
+              body: { path: target, type: kind === 'dir' ? 'dir' : 'file', content: '' },
+            });
+            closeModal(true);
+            toast(kind === 'dir' ? 'Folder created' : 'File created');
+            await refreshFiles();
+            if (kind === 'file') await openFileInPanel(target);
+          } catch (err) {
+            errEl.textContent = err.message || 'Could not create item';
+            errEl.hidden = false;
+            submitBtn.disabled = false;
+          }
+        };
+        card.querySelectorAll('[data-new-kind]').forEach((btn) => {
           btn.addEventListener('click', () => {
-            const kind = btn.getAttribute('data-new');
-            closeModal();
-            if (kind !== 'cancel') void createNew(kind);
+            kind = btn.getAttribute('data-new-kind') === 'dir' ? 'dir' : 'file';
+            card.querySelectorAll('[data-new-kind]').forEach((b) =>
+              b.classList.toggle('active', b === btn),
+            );
+            input.placeholder = kind === 'dir' ? 'assets' : 'notes.md';
+            validate();
+            input.focus();
           });
         });
+        input.addEventListener('input', validate);
+        input.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            void submit();
+          }
+        });
+        card.querySelector('[data-new-cancel]').addEventListener('click', () => closeModal(null));
+        submitBtn.addEventListener('click', () => void submit());
+        validate();
+        setTimeout(() => input.focus(), 60);
       },
     },
   );

@@ -13,6 +13,8 @@ import {
   readUserEnv,
   loadUserEnvIntoProcess,
   saveMode,
+  loadChatOnly,
+  saveChatOnly,
   inputSavingsPercent,
   optimisticSavingsPercent,
   VERSION,
@@ -1833,6 +1835,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
 
         const entries: Array<{ name: string; path: string }> = [];
         const files: Array<{ name: string; path: string; sizeBytes: number; isGguf?: boolean }> = [];
+        let permissionDenied = false;
         try {
           const dirEntries = fs.readdirSync(targetDir, { withFileTypes: true });
           for (const d of dirEntries) {
@@ -1858,25 +1861,55 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           }
           entries.sort((a, b) => a.name.localeCompare(b.name));
           files.sort((a, b) => a.name.localeCompare(b.name));
-        } catch {
-          // ignore permission errors
+        } catch (readErr) {
+          const code = (readErr as NodeJS.ErrnoException)?.code;
+          if (code === 'EACCES' || code === 'EPERM') {
+            permissionDenied = true;
+          }
         }
 
         const parent = path.dirname(targetDir);
         const hasParent = parent !== targetDir;
 
-        // Quick shortcuts
-        const { llamacpp } = await import('@mugil-ide/core');
-        const mugilModels = llamacpp.modelsDir();
-        const shortcuts: Array<{ label: string; path: string }> = [
-          { label: 'Home', path: os.homedir() },
-          { label: 'Downloads', path: path.join(os.homedir(), 'Downloads') },
-          { label: 'Documents', path: path.join(os.homedir(), 'Documents') },
-          { label: 'Desktop', path: path.join(os.homedir(), 'Desktop') },
-          { label: 'Mugil Models', path: mugilModels },
-        ].filter((s) => fs.existsSync(s.path));
+        // Quick shortcuts: mobile-friendly locations on Android, desktop locations elsewhere.
+        let shortcuts: Array<{ label: string; path: string }> = [];
+        if (mobileProfile) {
+          const sharedBase = mobileSharedProjectsDir();
+          const sharedParent = sharedBase ? path.dirname(sharedBase) : '';
+          const storageRoot = sharedParent ? path.dirname(sharedParent) : '';
+          const candidates: Array<{ label: string; path: string }> = [
+            { label: 'Mugil Projects', path: mobileProjectsDir() },
+            ...(sharedBase ? [{ label: 'Documents/Mugil', path: sharedBase }] : []),
+            ...(storageRoot ? [{ label: 'Device Storage', path: storageRoot }] : []),
+            { label: 'App Storage', path: mobilePrivateProjectsDir() },
+            { label: 'Home', path: mobileHomeDir() },
+          ];
+          const seen = new Set<string>();
+          shortcuts = candidates.filter((s) => {
+            if (!s.path) return false;
+            const resolved = path.resolve(s.path);
+            if (seen.has(resolved)) return false;
+            try {
+              if (!fs.existsSync(resolved)) return false;
+              seen.add(resolved);
+              return true;
+            } catch {
+              return false;
+            }
+          });
+        } else {
+          const { llamacpp } = await import('@mugil-ide/core');
+          const mugilModels = llamacpp.modelsDir();
+          shortcuts = [
+            { label: 'Home', path: os.homedir() },
+            { label: 'Downloads', path: path.join(os.homedir(), 'Downloads') },
+            { label: 'Documents', path: path.join(os.homedir(), 'Documents') },
+            { label: 'Desktop', path: path.join(os.homedir(), 'Desktop') },
+            { label: 'Mugil Models', path: mugilModels },
+          ].filter((s) => fs.existsSync(s.path));
+        }
 
-        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.writeHead(permissionDenied ? 403 : 200, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
             current: targetDir,
@@ -1884,6 +1917,10 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
             dirs: entries,
             files,
             shortcuts,
+            permissionDenied,
+            ...(permissionDenied
+              ? { error: 'Permission denied. Enable All files access to browse device folders.' }
+              : {}),
           }),
         );
       } catch (err) {
@@ -1929,6 +1966,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
               return;
             }
             if (activeRepls.size === 0) process.chdir(target);
+            saveChatOnly(false);
             for (const r of activeRepls) {
               try {
                 r.switchWorkspace(target, previousRoot);
@@ -1937,9 +1975,11 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
               }
             }
             rememberMobileWorkspace(process.cwd());
-            broadcastPayload(JSON.stringify({ type: 'workspace_changed', root: process.cwd() }));
+            broadcastPayload(
+              JSON.stringify({ type: 'workspace_changed', root: process.cwd(), chatOnly: false }),
+            );
             res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ ok: true, root: process.cwd(), created }));
+            res.end(JSON.stringify({ ok: true, root: process.cwd(), created, chatOnly: false }));
             return;
           } else {
             res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -1952,6 +1992,46 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       }
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Invalid directory path' }));
+      return;
+    }
+
+    if (url.pathname === '/api/chat-mode' && req.method === 'POST') {
+      try {
+        const json = await readJsonBody(req);
+        const enabled = Boolean(json.enabled);
+        if ([...activeRepls].some((r) => r.isTurnActive)) {
+          res.writeHead(409, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Stop the running turn before switching chat mode' }));
+          return;
+        }
+        saveChatOnly(enabled);
+        for (const r of activeRepls) {
+          try {
+            r.setChatOnly(enabled);
+          } catch {
+            // ignore
+          }
+        }
+        broadcastPayload(
+          JSON.stringify({ type: 'chat_mode_changed', chatOnly: enabled, root: process.cwd() }),
+        );
+        const firstRepl = activeRepls.values().next().value;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            chatOnly: enabled,
+            root: process.cwd(),
+            turns: firstRepl ? firstRepl.turns : [],
+            stats: firstRepl
+              ? { ...firstRepl.stats, filesModified: Array.from(firstRepl.stats.filesModified) }
+              : null,
+          }),
+        );
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      }
       return;
     }
 
@@ -2029,6 +2109,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
         const target = path.join(targetBase, 'default');
         fs.mkdirSync(target, { recursive: true });
         if (activeRepls.size === 0) process.chdir(target);
+        saveChatOnly(false);
         for (const r of activeRepls) {
           try {
             r.switchWorkspace(target, previousRoot);
@@ -2037,7 +2118,9 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           }
         }
         rememberMobileWorkspace(process.cwd());
-        broadcastPayload(JSON.stringify({ type: 'workspace_changed', root: process.cwd() }));
+        broadcastPayload(
+          JSON.stringify({ type: 'workspace_changed', root: process.cwd(), chatOnly: false }),
+        );
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
@@ -2045,6 +2128,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
             mode,
             base: targetBase,
             root: process.cwd(),
+            chatOnly: false,
             workspaces: listMobileWorkspaces(process.cwd()),
           }),
         );
@@ -2107,6 +2191,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
         fs.mkdirSync(target, { recursive: true });
         const previousRoot = process.cwd();
         if (activeRepls.size === 0) process.chdir(target);
+        saveChatOnly(false);
         for (const r of activeRepls) {
           try {
             r.switchWorkspace(target, previousRoot);
@@ -2115,7 +2200,9 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           }
         }
         rememberMobileWorkspace(process.cwd());
-        broadcastPayload(JSON.stringify({ type: 'workspace_changed', root: process.cwd() }));
+        broadcastPayload(
+          JSON.stringify({ type: 'workspace_changed', root: process.cwd(), chatOnly: false }),
+        );
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
@@ -2125,6 +2212,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
             name: folderName,
             requestedName: name,
             unique: folderName !== name,
+            chatOnly: false,
           }),
         );
       } catch (err) {
@@ -2410,6 +2498,15 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
 
     if (url.pathname === '/api/files' && req.method === 'GET') {
       try {
+        const chatOnlyNow =
+          activeRepls.size > 0
+            ? [...activeRepls].every((r) => r.isChatOnly())
+            : loadChatOnly();
+        if (chatOnlyNow) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ root: '', files: [], chatOnly: true }));
+          return;
+        }
         const root = process.cwd();
         const limitParam = Number(url.searchParams.get('limit'));
         const limit =
@@ -3100,6 +3197,15 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
 
     if (url.pathname === '/api/diffs' && req.method === 'GET') {
       try {
+        const chatOnlyNow =
+          activeRepls.size > 0
+            ? [...activeRepls].every((r) => r.isChatOnly())
+            : loadChatOnly();
+        if (chatOnlyNow) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ diffs: [], chatOnly: true }));
+          return;
+        }
         const { getRecordedEdits } = await import('@mugil-ide/core');
         const root = process.cwd();
         const edits = getRecordedEdits(root);
@@ -4510,6 +4616,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       agentThrottleNoticed = false;
     }
     // Send data to frontend and connected devices
+    let emittingBanner = false;
     const sendAgentData = (data: string) => {
       appendToReplay(data);
       if (ws.readyState !== WebSocket.OPEN) return;
@@ -4524,6 +4631,10 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           );
         }
         scheduleDrainCheck();
+        return;
+      }
+      if (emittingBanner) {
+        broadcastPayload(JSON.stringify({ type: 'agent_data', data, channel: 'banner' }));
         return;
       }
       if (process.env.MUGIL_IDE_WS_COALESCE === '0' || looksLikeControlChunk(data)) {
@@ -4576,6 +4687,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           isLocal: repl.isModelLocal(repl.getActiveModel()),
           provider: engine.config.provider,
           mode: repl.getMode(),
+          chatOnly: repl.isChatOnly(),
           topology: repl.getTopology(),
           turboMode,
           stepDebuggerEnabled: globalStepDebugger.isEnabled(),
@@ -4672,7 +4784,15 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           sendStatusNow();
         },
         onWorkspaceChange: (wsRoot) => {
-          broadcastPayload(JSON.stringify({ type: 'workspace_changed', root: wsRoot }));
+          broadcastPayload(
+            JSON.stringify({ type: 'workspace_changed', root: wsRoot, chatOnly: false }),
+          );
+        },
+        onChatModeChange: (chatOnly) => {
+          broadcastPayload(
+            JSON.stringify({ type: 'chat_mode_changed', chatOnly, root: process.cwd() }),
+          );
+          sendStatusNow();
         },
         onWorkflowState: (state) => {
           broadcastPayload(JSON.stringify({ type: 'workflow_state', state }));
@@ -4761,8 +4881,13 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
       return ptyStartPromise;
     }
 
-    // Print welcome banner in Agent terminal
-    repl.printBanner();
+    // Print welcome banner in Agent terminal (tagged so Modern View stays clean)
+    emittingBanner = true;
+    try {
+      repl.printBanner();
+    } finally {
+      emittingBanner = false;
+    }
 
     globalStepDebugger.setOnBreakpoint((bp) => {
       safeSend(
@@ -4784,6 +4909,7 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
         version: VERSION,
         profile: mobileProfile ? 'mobile' : 'desktop',
         workspace: process.cwd(),
+        chatOnly: repl.isChatOnly(),
         turns: repl.turns,
         stats: {
           ...repl.stats,
@@ -4834,6 +4960,22 @@ export async function startIdeServer(options: ServerOptions): Promise<RunningSer
           saveMode(newMode);
           sendAgentData(
             `\r\n\x1b[32m✓\x1b[0m Mode changed to: \x1b[1m\x1b[33m${newMode}\x1b[0m\r\n\r\n`,
+          );
+          repl.printPrompt();
+          sendStatusNow();
+        } else if (msg.type === 'set_chat_mode') {
+          const next = Boolean(msg.enabled);
+          if (repl.isTurnActive) {
+            sendAgentData(
+              `\r\n\x1b[33m⚠\x1b[0m Stop the running turn before switching chat mode.\r\n\r\n`,
+            );
+            return;
+          }
+          repl.setChatOnly(next);
+          sendAgentData(
+            next
+              ? `\r\n\x1b[36m💬 No-project chat mode: ON\x1b[0m\r\n\r\n`
+              : `\r\n\x1b[32m✓\x1b[0m Project mode: ON (${process.cwd()})\r\n\r\n`,
           );
           repl.printPrompt();
           sendStatusNow();

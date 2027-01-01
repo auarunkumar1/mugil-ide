@@ -10,7 +10,7 @@ export function getWebUiHtml(): string {
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192.png" />
-  <title>Mugil IDE v${VERSION} — Two-Paned Autonomous Terminal & IDE</title>
+  <title>Mugil IDE v${VERSION}</title>
   <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
   <script src="/vendor/xterm/xterm.js"></script>
   <script src="/vendor/xterm/addon-fit.js"></script>
@@ -583,13 +583,15 @@ export function getWebUiHtml(): string {
       overflow: hidden;
     }
     header {
-      background: var(--panel-bg);
+      background: color-mix(in srgb, var(--panel-bg) 92%, transparent);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border);
-      padding: 6px 16px 5px 16px;
+      padding: 5px 14px;
       display: flex;
       flex-direction: column;
       gap: 4px;
-      min-height: 48px;
+      min-height: 44px;
       height: auto;
       flex-shrink: 0;
       z-index: 10;
@@ -988,8 +990,8 @@ export function getWebUiHtml(): string {
     }
     /* Left Pane: Files & CodeGraph */
     #files-pane {
-      width: 250px;
-      flex: 0 0 250px;
+      width: 236px;
+      flex: 0 0 236px;
       border-right: 1px solid var(--border);
       background: var(--panel-bg);
     }
@@ -1004,8 +1006,8 @@ export function getWebUiHtml(): string {
     }
     /* Right Pane: Diff & File Viewer */
     #diff-pane {
-      width: 420px;
-      flex: 0 0 420px;
+      width: 380px;
+      flex: 0 0 380px;
       border-left: 1px solid var(--border);
       background: var(--panel-bg);
     }
@@ -1039,25 +1041,27 @@ export function getWebUiHtml(): string {
       font-weight: 600;
     }
 
-    /* Left Pane View Mode Toggle Bar (Modern View vs Raw Terminal) */
-    .view-mode-toggle-bar {
-      display: flex;
-      background: color-mix(in srgb, var(--panel-bg) 80%, transparent);
-      border-bottom: 1px solid var(--border);
-      padding: 3px 8px;
-      gap: 4px;
+    /* Compact segmented Modern/Raw toggle tucked inside pane header */
+    .view-mode-seg {
+      display: inline-flex;
       align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 7px;
+      background: color-mix(in srgb, var(--bg) 75%, transparent);
+      border: 1px solid var(--border);
     }
     .view-toggle-btn {
       background: transparent;
       border: 1px solid transparent;
       color: var(--text-dim);
-      font-size: calc(11px * var(--font-scale));
-      padding: 3px 8px;
-      border-radius: 4px;
+      font-size: calc(10.5px * var(--font-scale));
+      padding: 2px 7px;
+      border-radius: 5px;
       cursor: pointer;
       font-weight: 500;
-      transition: all 0.15s;
+      transition: all 0.15s ease;
+      white-space: nowrap;
     }
     .view-toggle-btn:hover {
       color: var(--text);
@@ -1066,8 +1070,38 @@ export function getWebUiHtml(): string {
     .view-toggle-btn.active {
       background: var(--card-bg);
       color: var(--accent);
-      border-color: var(--border);
+      border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
       font-weight: 600;
+    }
+    .chat-context-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      max-width: 170px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: calc(11px * var(--font-scale));
+      font-weight: 550;
+      color: var(--text-dim);
+      background: color-mix(in srgb, var(--card-bg) 75%, transparent);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+    }
+    .chat-context-chip:hover {
+      color: var(--text);
+      border-color: var(--accent);
+    }
+    .chat-context-chip.chat-only {
+      color: var(--accent);
+      border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+      background: color-mix(in srgb, var(--accent) 10%, transparent);
+    }
+    .pane-toggle-btn.chat-disabled {
+      opacity: 0.48;
     }
 
     /* Modern Stream / Chat & Thinking Container */
@@ -1077,11 +1111,72 @@ export function getWebUiHtml(): string {
       display: flex;
       flex-direction: column;
       overflow-y: auto;
-      padding: 8px 0;
+      padding: 14px 20px 24px;
       background: var(--bg);
     }
     #modern-agent-view.hidden-view {
       display: none !important;
+    }
+    .modern-empty-state {
+      margin: auto;
+      width: 100%;
+      max-width: 560px;
+      padding: 24px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 10px;
+    }
+    .modern-empty-mark {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 20%, transparent), color-mix(in srgb, var(--card-bg) 80%, transparent));
+      border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+    }
+    .modern-empty-mark svg {
+      width: 22px;
+      height: 22px;
+    }
+    .modern-empty-title {
+      margin: 2px 0 0;
+      font-size: calc(20px * var(--font-scale));
+      font-weight: 680;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .modern-empty-sub {
+      margin: 0;
+      font-size: calc(12.5px * var(--font-scale));
+      color: var(--text-dim);
+      max-width: 440px;
+      line-height: 1.45;
+    }
+    .modern-empty-suggestions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 7px;
+      margin-top: 6px;
+    }
+    .modern-suggest-chip {
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--card-bg) 75%, transparent);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      font-size: calc(11.5px * var(--font-scale));
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .modern-suggest-chip:hover {
+      color: var(--text);
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 10%, var(--card-bg));
     }
     .thinking-container {
       margin: 6px 12px;
@@ -1157,36 +1252,45 @@ export function getWebUiHtml(): string {
     #modern-chat-stream {
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      padding: 4px 0;
+      gap: 14px;
+      width: 100%;
+      max-width: min(980px, 100%);
+      margin: 0 auto;
+      padding: 2px 0 8px;
       min-width: 0;
     }
     .chat-bubble {
-      margin: 2px 12px;
+      margin: 0;
       padding: 10px 14px;
-      border-radius: 8px;
-      font-size: calc(13.5px * var(--font-scale));
-      line-height: 1.55;
+      border-radius: 12px;
+      font-size: calc(14px * var(--font-scale));
+      line-height: 1.62;
       min-width: 0;
     }
     .chat-bubble.user {
-      background: color-mix(in srgb, var(--card-bg) 85%, transparent);
-      border: 1px solid var(--border);
+      align-self: flex-end;
+      max-width: min(82%, 720px);
+      background: color-mix(in srgb, var(--card-bg) 95%, transparent);
+      border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border));
       border-left: 3px solid var(--accent);
+      border-radius: 14px 14px 4px 14px;
+      padding: 9px 14px;
     }
     .chat-bubble.assistant {
-      background: color-mix(in srgb, var(--panel-bg) 60%, transparent);
-      border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-      max-width: 1100px;
-      margin-left: auto;
-      margin-right: auto;
+      width: 100%;
+      max-width: 100%;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      padding: 4px 2px;
+      margin: 0;
     }
     @media (min-width: 769px) and (max-width: 990px) {
       .chat-bubble {
         font-size: calc(13.5px * var(--font-scale));
-        padding: 10px 14px;
+        padding: 8px 12px;
       }
-      #modern-chat-stream { gap: 8px; }
+      #modern-chat-stream { gap: 10px; }
     }
     .chat-bubble-header {
       display: flex;
@@ -1702,13 +1806,14 @@ export function getWebUiHtml(): string {
       }
     }
     .pane-header {
-      background: var(--panel-bg);
+      background: color-mix(in srgb, var(--panel-bg) 94%, transparent);
       border-bottom: 1px solid var(--border);
-      padding: 6px 12px;
+      padding: 0 10px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      height: 40px;
+      height: 36px;
+      gap: 8px;
     }
     .pane-tabs {
       display: flex;
@@ -1732,13 +1837,17 @@ export function getWebUiHtml(): string {
       font-weight: 600;
     }
     .turn-chips {
-      display: flex;
+      display: none;
       gap: 6px;
       overflow-x: auto;
-      padding: 5px 10px;
+      padding: 4px 12px;
       background: var(--panel-bg);
       border-bottom: 1px solid var(--border);
-      font-size: calc(11.5px * var(--font-scale));
+      font-size: calc(11px * var(--font-scale));
+      align-items: center;
+    }
+    .turn-chips.visible {
+      display: flex;
     }
     .turn-chip {
       background: var(--card-bg);
@@ -1903,38 +2012,55 @@ export function getWebUiHtml(): string {
       background: var(--panel-bg);
     }
 
-    /* Prompt composer: auto-growing input + single action bar (mobile-safe) */
+    /* Prompt composer: clean floating card aligned with chat measure */
     .quick-input-container {
+      background: color-mix(in srgb, var(--bg) 96%, var(--panel-bg));
+      border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+      padding: 8px 20px max(10px, env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .quick-input-inner {
+      width: 100%;
+      max-width: min(980px, 100%);
       background: var(--panel-bg);
-      border-top: 1px solid var(--border);
-      padding: 8px 12px max(8px, env(safe-area-inset-bottom));
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 10px 7px;
       display: flex;
       flex-direction: column;
       gap: 6px;
-      flex-shrink: 0;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .quick-input-inner:focus-within {
+      border-color: color-mix(in srgb, var(--accent) 65%, var(--border));
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent), 0 6px 22px rgba(0, 0, 0, 0.22);
     }
     .quick-input {
       width: 100%;
       min-width: 0;
-      background: var(--bg);
-      border: 1px solid var(--border);
+      background: transparent;
+      border: none;
       color: var(--text);
-      padding: 9px 12px;
-      border-radius: 8px;
-      font-size: calc(13px * var(--font-scale));
+      padding: 2px 4px;
+      border-radius: 6px;
+      font-size: calc(13.5px * var(--font-scale));
       font-family: inherit;
-      line-height: 1.45;
-      min-height: 44px;
+      line-height: 1.48;
+      min-height: 36px;
       max-height: min(220px, 35dvh);
       resize: none;
       overflow-y: auto;
       outline: none;
       box-sizing: border-box;
-      transition: border-color 0.15s, box-shadow 0.15s;
     }
     .quick-input:focus {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+      outline: none;
+      box-shadow: none;
     }
     .composer-bar {
       display: flex;
@@ -2366,13 +2492,14 @@ export function getWebUiHtml(): string {
     .status-bar {
       background: var(--panel-bg);
       border-top: 1px solid var(--border);
-      padding: 4px 16px;
-      font-size: 11px;
+      padding: 2px 14px;
+      font-size: 10.5px;
       color: var(--text-dim);
       display: flex;
       justify-content: space-between;
       align-items: center;
-      height: 26px;
+      height: 24px;
+      font-variant-numeric: tabular-nums;
     }
     .status-left {
       display: flex;
@@ -2586,11 +2713,10 @@ export function getWebUiHtml(): string {
   <header>
     <div style="display:flex; justify-content:space-between; align-items:center; width:100%; gap:10px;">
       <div class="logo-container" style="min-width:0; flex-shrink:1;">
-        <span style="display:inline-flex; align-items:center; gap:7px;"><svg width="20" height="20" viewBox="0 0 100 100" aria-hidden="true" style="flex-shrink:0; border-radius:5px;"><defs><linearGradient id="hdrTop" x1="16%" y1="26%" x2="84%" y2="38%"><stop offset="0%" stop-color="#2DD4BF"/><stop offset="45%" stop-color="#86F7E8"/><stop offset="100%" stop-color="#5EEAD4"/></linearGradient><linearGradient id="hdrMid" x1="15%" y1="50%" x2="85%" y2="54%"><stop offset="0%" stop-color="#5EEAD4"/><stop offset="55%" stop-color="#2DD4BF"/><stop offset="100%" stop-color="#14B8A6"/></linearGradient><linearGradient id="hdrBot" x1="15%" y1="68%" x2="85%" y2="72%"><stop offset="0%" stop-color="#14B8A6"/><stop offset="55%" stop-color="#0E8FA3"/><stop offset="100%" stop-color="#0B637A"/></linearGradient></defs><rect width="100" height="100" rx="23" fill="#0A0E14"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="8"><path d="M 21 36 C 32 36, 38 23, 51 23 C 64 23, 66 36, 78 33" stroke="url(#hdrTop)"/><path d="M 18 52 C 29 43, 39 43, 50 51.5 C 61 60, 71 59.5, 82 50" stroke="url(#hdrMid)"/><path d="M 18 68 C 29 59, 39 59, 50 67.5 C 61 76, 71 75.5, 82 66" stroke="url(#hdrBot)"/></g></svg><span class="shimmer-logo">MUGIL IDE</span></span>
-        <span class="logo-badge" style="flex-shrink:0;">TOKEN EFFICIENT</span>
+        <span aria-label="MUGIL IDE" style="display:inline-flex; align-items:center; gap:7px;"><svg width="19" height="19" viewBox="0 0 100 100" aria-hidden="true" style="flex-shrink:0; border-radius:5px;"><defs><linearGradient id="hdrTop" x1="16%" y1="26%" x2="84%" y2="38%"><stop offset="0%" stop-color="#2DD4BF"/><stop offset="45%" stop-color="#86F7E8"/><stop offset="100%" stop-color="#5EEAD4"/></linearGradient><linearGradient id="hdrMid" x1="15%" y1="50%" x2="85%" y2="54%"><stop offset="0%" stop-color="#5EEAD4"/><stop offset="55%" stop-color="#2DD4BF"/><stop offset="100%" stop-color="#14B8A6"/></linearGradient><linearGradient id="hdrBot" x1="15%" y1="68%" x2="85%" y2="72%"><stop offset="0%" stop-color="#14B8A6"/><stop offset="55%" stop-color="#0E8FA3"/><stop offset="100%" stop-color="#0B637A"/></linearGradient></defs><rect width="100" height="100" rx="23" fill="#0A0E14"/><g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="8"><path d="M 21 36 C 32 36, 38 23, 51 23 C 64 23, 66 36, 78 33" stroke="url(#hdrTop)"/><path d="M 18 52 C 29 43, 39 43, 50 51.5 C 61 60, 71 59.5, 82 50" stroke="url(#hdrMid)"/><path d="M 18 68 C 29 59, 39 59, 50 67.5 C 61 76, 71 75.5, 82 66" stroke="url(#hdrBot)"/></g></svg><span class="shimmer-logo">MUGIL</span></span>
         <a class="version-badge" id="app-version" href="https://github.com/auarunkumar1/mugil-ide/releases/tag/v${VERSION}" target="_blank" rel="noopener noreferrer" title="Mugil IDE version ${VERSION} — view release notes" style="flex-shrink:0;">v${VERSION}</a>
         <a class="update-badge" id="version-update" href="#" target="_blank" rel="noopener noreferrer" title="" aria-label="Update available">⬆ update</a>
-        <span id="logo-model-sub" style="font-size:11px; color:var(--text-dim); font-weight:normal; margin-left:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:200px;" title="Active model">Active: <b id="sub-active-model" style="color:var(--accent);">Detecting...</b></span>
+        <span id="logo-model-sub" style="font-size:11px; color:var(--text-dim); font-weight:normal; margin-left:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:200px;" title="Active model"><b id="sub-active-model" style="color:var(--accent); font-weight:600;">Detecting...</b></span>
       </div>
 
     <div class="controls">
@@ -2600,7 +2726,7 @@ export function getWebUiHtml(): string {
           <span id="token-savings">Savings: ~0%</span>
           <span class="metric-sep">·</span>
           <span id="session-spent" style="color:var(--green);">Est. Spent: $0.0000</span>
-          <span class="metric-sep">·</span>
+          <span class="metric-sep" id="session-ledger-sep" style="display:none;">·</span>
           <span id="session-ledger" style="display:none;" title="Last turn token and billing ledger"></span>
         </span>
         <div id="savings-popover" style="display:none; position:absolute; top:calc(100% + 6px); right:0; width:300px; background:var(--card-bg, #161b22); border:1px solid var(--border, #30363d); border-radius:6px; padding:10px 12px; box-shadow:0 8px 24px rgba(0,0,0,0.5); z-index:1000; font-size:11px; line-height:1.5;">
@@ -2842,6 +2968,9 @@ export function getWebUiHtml(): string {
           <button class="menu-item-btn" onclick="closeMenuDropdown(); openWorkspaceModal();">
             <span>📂 Switch Project Folder</span>
           </button>
+          <button class="menu-item-btn" id="menu-chat-mode-btn" onclick="closeMenuDropdown(); toggleChatOnlyMode();">
+            <span id="menu-chat-mode-label">💬 No-Project Chat Mode: Off</span>
+          </button>
           <button class="menu-item-btn" onclick="closeMenuDropdown(); openModulesModal();">
             <span>⚡ Token Modules & Rules</span>
           </button>
@@ -2873,8 +3002,8 @@ export function getWebUiHtml(): string {
   </header>
 
   <div id="workspace">
-    <!-- PANE 1: File Explorer & CodeGraph (Collapsible Left Pane) -->
-    <div id="files-pane" class="pane mobile-hidden">
+    <!-- PANE 1: File Explorer & CodeGraph (Collapsible Left Pane — collapsed by default) -->
+    <div id="files-pane" class="pane collapsed mobile-hidden">
       <div class="pane-header">
         <div class="pane-tabs">
           <button id="tab-files" class="tab-btn active" onclick="switchRightTab('files')">📁 Files</button>
@@ -2919,38 +3048,34 @@ export function getWebUiHtml(): string {
       </div>
     </div>
 
-    <div id="resizer-files" class="pane-resizer" title="Drag to resize File panel"></div>
+    <div id="resizer-files" class="pane-resizer" style="display:none;" title="Drag to resize File panel"></div>
 
     <!-- PANE 2: Chat, Conversations & Terminal (Center Main Pane) -->
     <div id="chat-pane" class="pane">
       <div class="pane-header">
         <div class="pane-tabs">
-          <button id="tab-agent" class="tab-btn active" onclick="switchLeftTab('agent')">🤖 AI Assistant & Tools</button>
-          <button id="tab-pty" class="tab-btn" onclick="switchLeftTab('pty')">💻 Shell Terminal</button>
-          <button id="tab-browser" class="tab-btn" onclick="switchLeftTab('browser')">🌐 Browser</button>
+          <button id="tab-agent" class="tab-btn active" onclick="switchLeftTab('agent')">Assistant</button>
+          <button id="tab-pty" class="tab-btn" onclick="switchLeftTab('pty')">Terminal</button>
+          <button id="tab-browser" class="tab-btn" onclick="switchLeftTab('browser')">Browser</button>
         </div>
         <div class="mobile-chat-title" style="display:none; font-weight:600; font-size:12.5px; color:var(--text);">
-          <span>🤖 AI Assistant & Thinking Stream</span>
+          <span>Mugil AI</span>
         </div>
-        <div style="display:flex; gap:6px; align-items:center;">
-          <button class="btn pane-toggle-btn active" id="toggle-files-btn" onclick="toggleFilesPane()" title="Toggle Files Panel">📁 Files</button>
-          <button class="btn pane-toggle-btn active" id="toggle-diff-btn" onclick="toggleDiffPane()" title="Toggle Diff Viewer">🔍 Diff (<span id="diff-count">0</span>)</button>
-          <button class="btn" style="padding:2px 6px; font-size:10px;" onclick="openModelModal()"><span class="desktop-label">Switch Model ▾</span><span class="mobile-label" style="display:none;">🧠 Model</span></button>
-          <button class="btn" style="padding:2px 6px; font-size:10px;" onclick="openSessionSetupModal()" title="Choose single-model chat or Coder + Critic, models and review cycles">🧭 <span class="desktop-label">Workflow</span></button>
-          <button class="btn" style="padding:2px 6px; font-size:10px;" onclick="sendAgentCmd('/reset')"><span class="desktop-label">Reset Context</span><span class="mobile-label" style="display:none;">↺ Clear</span></button>
+        <div style="display:flex; gap:5px; align-items:center; min-width:0;">
+          <button class="chat-context-chip" id="chat-context-chip" onclick="openWorkspaceModal()" title="Switch project folder or toggle no-project chat">📁 <span id="chat-context-label">Project</span></button>
+          <div class="view-mode-seg" role="group" aria-label="View mode">
+            <button id="view-toggle-modern" class="view-toggle-btn active" onclick="switchAgentViewMode('modern')" title="Modern chat view">Modern</button>
+            <button id="view-toggle-terminal" class="view-toggle-btn" onclick="switchAgentViewMode('terminal')" title="Raw terminal view">Raw</button>
+          </div>
+          <button class="btn pane-toggle-btn" id="toggle-files-btn" onclick="onPaneToggleClick('files')" title="Toggle Files Panel">Files</button>
+          <button class="btn pane-toggle-btn" id="toggle-diff-btn" onclick="onPaneToggleClick('diff')" title="Toggle Diff Viewer">Diff (<span id="diff-count">0</span>)</button>
+          <button class="btn" style="padding:2px 7px; font-size:11px;" onclick="openSessionSetupModal()" title="Choose single-model chat or Coder + Critic, models and review cycles">🧭 <span class="desktop-label">Workflow</span></button>
+          <button class="btn" style="padding:2px 7px; font-size:11px;" onclick="sendAgentCmd('/reset')" title="Start a fresh chat"><span class="desktop-label">New chat</span><span class="mobile-label" style="display:none;">↺ Clear</span></button>
+          <span id="modern-renderer-badge" title="Modern View renderer build" style="display:none;">marked 18</span>
         </div>
       </div>
 
-      <div class="turn-chips" id="turn-chips">
-        <span style="color:var(--text-dim);">Turns:</span>
-        <span class="turn-chip" onclick="sendAgentCmd('/history')">#1 (Session Start)</span>
-      </div>
-
-      <div class="view-mode-toggle-bar">
-        <button id="view-toggle-modern" class="view-toggle-btn active" onclick="switchAgentViewMode('modern')">✨ Modern View</button>
-        <button id="view-toggle-terminal" class="view-toggle-btn" onclick="switchAgentViewMode('terminal')">💻 Raw Terminal</button>
-        <span id="modern-renderer-badge" title="Modern View renderer build" style="margin-left:auto; padding:0 6px; font-size:9.5px; color:var(--text-dim); font-family:ui-monospace,monospace;">marked 18</span>
-      </div>
+      <div class="turn-chips" id="turn-chips"></div>
 
       <!-- Prominent agent activity indicator: pinned above the single conversation stream -->
       <div id="agent-activity-bar" class="agent-activity-bar" data-state="idle" data-role="single" role="status" aria-live="polite" aria-atomic="true">
@@ -2979,12 +3104,13 @@ export function getWebUiHtml(): string {
             <div class="thinking-body" id="thinking-body"></div>
           </div>
           <div id="modern-chat-stream">
-            <div class="chat-bubble assistant">
-              <div class="chat-bubble-header">
-                <span>🤖 Mugil AI Assistant</span>
-                <span style="font-size:10px; color:var(--text-dim);">Ready</span>
+            <div class="modern-empty-state" id="modern-empty-state">
+              <div class="modern-empty-mark" aria-hidden="true">
+                <svg viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="8"><path d="M 21 36 C 32 36, 38 23, 51 23 C 64 23, 66 36, 78 33" stroke="#5EEAD4"/><path d="M 18 52 C 29 43, 39 43, 50 51.5 C 61 60, 71 59.5, 82 50" stroke="#2DD4BF"/><path d="M 18 68 C 29 59, 39 59, 50 67.5 C 61 76, 71 75.5, 82 66" stroke="#0E8FA3"/></svg>
               </div>
-              <div class="chat-bubble-content">Welcome to Mugil IDE. Type a prompt or command below to start building.</div>
+              <h2 class="modern-empty-title" id="modern-empty-title">Ready to build</h2>
+              <p class="modern-empty-sub" id="modern-empty-sub">Ask a question, inspect code, or make edits right from here.</p>
+              <div class="modern-empty-suggestions" id="modern-empty-suggestions"></div>
             </div>
           </div>
           <div class="scroll-bottom-pill" id="scroll-bottom-pill" onclick="scrollModernToBottom()">↓ New Output</div>
@@ -3037,30 +3163,32 @@ export function getWebUiHtml(): string {
         <div class="decision-hint">Continuing grants another coder revision and critic review. Accepting finishes without another model call and keeps unresolved objections listed in the transcript.</div>
       </div>
 
-      <!-- Prompt composer: auto-growing field + single action bar (mobile-safe) -->
+      <!-- Prompt composer: floating rounded card aligned with chat measure -->
       <div class="quick-input-container" id="quick-input-container">
-        <div class="attachment-chips" id="attachment-chips" aria-live="polite"></div>
-        <textarea class="quick-input" id="chat-input" rows="1" enterkeyhint="send" aria-label="Prompt" placeholder="Ask Mugil…  (/ for commands, @ for files)" onkeydown="handleQuickInput(event)" oninput="autoGrowComposer(this)"></textarea>
-        <div class="composer-bar">
-          <button type="button" class="composer-icon-btn" id="attach-btn" onclick="document.getElementById('chat-file-input').click()" title="Attach images or text documents" aria-label="Attach files">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-8.49 8.49a5.5 5.5 0 0 1-7.78-7.78l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.49a1.5 1.5 0 0 1-2.12-2.12l7.78-7.78"/></svg>
-          </button>
-          <input type="file" id="chat-file-input" multiple accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.docx,.txt,.md,.markdown,.csv,.json,.log,.ndjson" style="display:none" onchange="handleAttachmentFiles(this.files); this.value='';" />
-          <span class="composer-hint">Enter to send · Shift+Enter new line · PDF/DOCX text extracted server-side · images need vision</span>
-          <button type="button" class="composer-send-btn" id="send-btn" onclick="submitQuickInput()" title="Send (Enter)" aria-label="Send prompt">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg><span class="composer-btn-label">Send</span>
-          </button>
-          <button type="button" class="composer-send-btn composer-stop-btn" id="stop-btn" onclick="stopAgentTurn()" title="Stop the running turn (Esc)" style="display:none;" aria-label="Stop the running turn">
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span class="composer-btn-label">Stop</span>
-          </button>
+        <div class="quick-input-inner">
+          <div class="attachment-chips" id="attachment-chips" aria-live="polite"></div>
+          <textarea class="quick-input" id="chat-input" rows="1" enterkeyhint="send" aria-label="Prompt" placeholder="Ask Mugil…  (/ for commands, @ for files)" onkeydown="handleQuickInput(event)" oninput="autoGrowComposer(this)"></textarea>
+          <div class="composer-bar">
+            <button type="button" class="composer-icon-btn" id="attach-btn" onclick="document.getElementById('chat-file-input').click()" title="Attach images or text documents" aria-label="Attach files">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-8.49 8.49a5.5 5.5 0 0 1-7.78-7.78l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.49a1.5 1.5 0 0 1-2.12-2.12l7.78-7.78"/></svg>
+            </button>
+            <input type="file" id="chat-file-input" multiple accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.docx,.txt,.md,.markdown,.csv,.json,.log,.ndjson" style="display:none" onchange="handleAttachmentFiles(this.files); this.value='';" />
+            <span class="composer-hint">Enter send · Shift+Enter newline</span>
+            <button type="button" class="composer-send-btn" id="send-btn" onclick="submitQuickInput()" title="Send (Enter)" aria-label="Send prompt">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg><span class="composer-btn-label">Send</span>
+            </button>
+            <button type="button" class="composer-send-btn composer-stop-btn" id="stop-btn" onclick="stopAgentTurn()" title="Stop the running turn (Esc)" style="display:none;" aria-label="Stop the running turn">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span class="composer-btn-label">Stop</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
 
-    <div id="resizer-diff" class="pane-resizer" title="Drag to resize Diff/Viewer panel"></div>
+    <div id="resizer-diff" class="pane-resizer" style="display:none;" title="Drag to resize Diff/Viewer panel"></div>
 
-    <!-- PANE 3: File Viewer & Diff Viewer (Collapsible Right Pane) -->
-    <div id="diff-pane" class="pane mobile-hidden">
+    <!-- PANE 3: File Viewer & Diff Viewer (Collapsible Right Pane — collapsed by default) -->
+    <div id="diff-pane" class="pane collapsed mobile-hidden">
       <div class="pane-header">
         <div class="pane-tabs">
           <button id="tab-viewer" class="tab-btn" onclick="switchRightTab('viewer')">📄 File Viewer</button>
@@ -4056,9 +4184,10 @@ export function getWebUiHtml(): string {
           <div id="current-workspace-display" style="font-size:12px; font-family:monospace; color:var(--accent); background:#0d1117; padding:8px 10px; border-radius:6px; border:1px solid var(--border); word-break:break-all;">Loading...</div>
         </div>
 
-        <div style="display:flex; gap:8px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" class="btn btn-primary" id="modal-ws-tab-existing" onclick="switchModalWorkspaceTab('existing')" style="font-size:11.5px; padding:4px 12px;">Open Existing Folder</button>
           <button type="button" class="btn" id="modal-ws-tab-create" onclick="switchModalWorkspaceTab('create')" style="font-size:11.5px; padding:4px 12px;">✨ Create New Project</button>
+          <button type="button" class="btn" id="modal-ws-tab-chat" onclick="switchModalWorkspaceTab('chat')" style="font-size:11.5px; padding:4px 12px;">💬 No-Project Chat</button>
         </div>
 
         <div id="modal-ws-existing-pane">
@@ -4077,6 +4206,11 @@ export function getWebUiHtml(): string {
             <button type="button" class="btn" onclick="openDirPicker('workspace-create-input')" style="font-size:11.5px; padding:6px 12px; white-space:nowrap;">📁 Browse Parent...</button>
           </div>
           <div style="font-size:10.5px; color:#58a6ff; margin-top:4px;">Creates the folder recursively if it does not exist and immediately opens it as your workspace.</div>
+        </div>
+
+        <div id="modal-ws-chat-pane" style="display:none; background:color-mix(in srgb, var(--accent) 7%, var(--card-bg)); border:1px solid color-mix(in srgb, var(--accent) 30%, var(--border)); border-radius:8px; padding:12px 14px;">
+          <div style="font-size:12.5px; font-weight:600; color:var(--text); margin-bottom:4px;">💬 General Chat (No Project Folder)</div>
+          <div style="font-size:11.5px; color:var(--text-dim); line-height:1.5;">Chat without attaching a workspace. File, shell, repo-map, and MCP tools stay disabled — web search, fetch, and image generation remain available. History is saved separately from your projects.</div>
         </div>
 
         <div id="workspace-error-msg" style="display:none; color:var(--red); font-size:11.5px;"></div>
@@ -4778,6 +4912,167 @@ export function getWebUiHtml(): string {
       renderAttachmentChips();
     }
 
+    let isChatOnly = false;
+    const PANE_STATE_KEY = 'mugil-pane-state-v2';
+
+    function loadPaneState() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(PANE_STATE_KEY) || '{}');
+        return {
+          filesOpen: raw.filesOpen === true,
+          diffOpen: raw.diffOpen === true,
+        };
+      } catch (e) {
+        return { filesOpen: false, diffOpen: false };
+      }
+    }
+
+    function savePaneState() {
+      try {
+        const f = document.getElementById('files-pane');
+        const d = document.getElementById('diff-pane');
+        localStorage.setItem(PANE_STATE_KEY, JSON.stringify({
+          filesOpen: Boolean(f && !f.classList.contains('collapsed')),
+          diffOpen: Boolean(d && !d.classList.contains('collapsed')),
+        }));
+      } catch (e) { /* ignore */ }
+    }
+
+    function onPaneToggleClick(which) {
+      if (isChatOnly) {
+        openWorkspaceModal();
+        return;
+      }
+      if (which === 'files') toggleFilesPane();
+      else toggleDiffPane();
+    }
+
+    function renderModernEmptyState() {
+      const stream = document.getElementById('modern-chat-stream');
+      if (!stream) return;
+      const existing = document.getElementById('modern-empty-state');
+      if (existing) existing.remove();
+      const wrap = document.createElement('div');
+      wrap.className = 'modern-empty-state';
+      wrap.id = 'modern-empty-state';
+      const title = isChatOnly ? 'Ask anything' : 'Ready to build';
+      const sub = isChatOnly
+        ? 'General chat mode — no project folder attached. Your conversation is saved separately.'
+        : 'Ask a question, inspect code, or make edits right from here.';
+      const prompts = isChatOnly
+        ? [
+            'Explain a tricky concept simply',
+            'Help me draft a clean technical spec',
+            'Review a snippet I paste next',
+            'Brainstorm architecture trade-offs',
+          ]
+        : [
+            'Give me a quick tour of this project',
+            'Find and fix the top bug here',
+            'Summarize recent changes and risks',
+            'Help plan my next feature',
+          ];
+      wrap.innerHTML =
+        '<div class="modern-empty-mark" aria-hidden="true">' +
+        '<svg viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="8">' +
+        '<path d="M 21 36 C 32 36, 38 23, 51 23 C 64 23, 66 36, 78 33" stroke="#5EEAD4"/>' +
+        '<path d="M 18 52 C 29 43, 39 43, 50 51.5 C 61 60, 71 59.5, 82 50" stroke="#2DD4BF"/>' +
+        '<path d="M 18 68 C 29 59, 39 59, 50 67.5 C 61 76, 71 75.5, 82 66" stroke="#0E8FA3"/>' +
+        '</svg></div>' +
+        '<h2 class="modern-empty-title" id="modern-empty-title">' + escapeHtml(title) + '</h2>' +
+        '<p class="modern-empty-sub" id="modern-empty-sub">' + escapeHtml(sub) + '</p>' +
+        '<div class="modern-empty-suggestions" id="modern-empty-suggestions"></div>';
+      const sug = wrap.querySelector('#modern-empty-suggestions');
+      prompts.forEach(function (text) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'modern-suggest-chip';
+        b.textContent = text;
+        b.onclick = function () {
+          const inp = document.getElementById('chat-input');
+          if (!inp) return;
+          inp.value = text;
+          autoGrowComposer(inp);
+          inp.focus();
+        };
+        sug.appendChild(b);
+      });
+      stream.appendChild(wrap);
+    }
+
+    function hideModernEmptyState() {
+      const el = document.getElementById('modern-empty-state');
+      if (el) el.remove();
+    }
+
+    function applyChatOnlyUi(enabled) {
+      isChatOnly = Boolean(enabled);
+      const chip = document.getElementById('chat-context-chip');
+      const label = document.getElementById('chat-context-label');
+      const menuLabel = document.getElementById('menu-chat-mode-label');
+      const input = document.getElementById('chat-input');
+      const statusWs = document.getElementById('status-workspace');
+      const filesBtn = document.getElementById('toggle-files-btn');
+      const diffBtn = document.getElementById('toggle-diff-btn');
+      if (chip) chip.classList.toggle('chat-only', isChatOnly);
+      if (isChatOnly) {
+        if (chip && chip.firstChild) chip.firstChild.nodeValue = '💬 ';
+        if (label) label.textContent = 'No project';
+        if (menuLabel) menuLabel.textContent = '💬 No-Project Chat Mode: On';
+        if (input) input.placeholder = 'Ask Mugil anything… (no project attached)';
+        if (statusWs) {
+          statusWs.textContent = 'Mode: Chat (no project)';
+          statusWs.title = 'Click to open a project folder';
+        }
+        if (filesBtn) filesBtn.classList.add('chat-disabled');
+        if (diffBtn) diffBtn.classList.add('chat-disabled');
+        toggleFilesPane(false, true);
+        toggleDiffPane(false, true);
+      } else {
+        const parts = (currentWorkspaceRoot || '').split(/[\\\\/]/).filter(Boolean);
+        const base = parts[parts.length - 1] || 'Project';
+        if (chip && chip.firstChild) chip.firstChild.nodeValue = '📁 ';
+        if (label) label.textContent = base;
+        if (menuLabel) menuLabel.textContent = '💬 No-Project Chat Mode: Off';
+        if (input) input.placeholder = 'Ask Mugil…  (/ for commands, @ for files)';
+        if (statusWs) {
+          statusWs.textContent = 'Workspace: ' + base;
+          statusWs.title = currentWorkspaceRoot || 'Click to view or switch workspace directory';
+        }
+        if (filesBtn) filesBtn.classList.remove('chat-disabled');
+        if (diffBtn) diffBtn.classList.remove('chat-disabled');
+      }
+      if (document.getElementById('modern-empty-state')) {
+        renderModernEmptyState();
+      }
+    }
+
+    async function setChatOnlyMode(enabled) {
+      const next = Boolean(enabled);
+      try {
+        const res = await fetch('/api/chat-mode', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: next }),
+        });
+        const data = await res.json().catch(function () { return {}; });
+        if (!res.ok) {
+          alert(data.error || 'Could not switch chat mode');
+          return false;
+        }
+        applyChatOnlyUi(next);
+        resetModernWorkspaceView();
+        if (!next) refreshFiles();
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function toggleChatOnlyMode() {
+      void setChatOnlyMode(!isChatOnly);
+    }
+
     function resetModernWorkspaceView() {
       const stream = document.getElementById('modern-chat-stream');
       if (stream) stream.innerHTML = '';
@@ -4799,15 +5094,12 @@ export function getWebUiHtml(): string {
       const chips = document.getElementById('turn-chips');
       if (chips) {
         chips.innerHTML = '';
-        const startChip = document.createElement('span');
-        startChip.className = 'turn-chip';
-        startChip.textContent = '#1 (Session Start)';
-        startChip.onclick = function () { sendAgentCmd('/history'); };
-        chips.appendChild(startChip);
+        chips.classList.remove('visible');
       }
       clearPendingAttachments();
       rawAgentBuffer = '';
       if (typeof agentTerm !== 'undefined' && agentTerm) agentTerm.clear();
+      renderModernEmptyState();
       scrollModernToBottom();
     }
 
@@ -5083,6 +5375,7 @@ export function getWebUiHtml(): string {
     function appendAssistantText(text) {
       const modernChat = document.getElementById('modern-chat-stream');
       if (!modernChat) return;
+      hideModernEmptyState();
 
       if (!currentAssistantBubble) {
         const role = currentRoleMeta();
@@ -5177,6 +5470,7 @@ export function getWebUiHtml(): string {
     function renderToolCall(tool) {
       const modernChat = document.getElementById('modern-chat-stream');
       if (!modernChat) return;
+      hideModernEmptyState();
       const stick = isModernNearBottom();
       currentAssistantBubble = null;
 
@@ -5319,6 +5613,7 @@ export function getWebUiHtml(): string {
 
       // Check if user input echo
       if (clean.startsWith('👤') || clean.startsWith('User:') || clean.startsWith('> ') || (clean.includes('Turn #') && clean.includes('User'))) {
+        hideModernEmptyState();
         const bubble = document.createElement('div');
         bubble.className = 'chat-bubble user';
         bubble.innerHTML = '<div class="chat-bubble-header"><span class="role-badge">👤 You</span></div><div class="chat-bubble-content">' + escapeHtml(clean) + '</div>';
@@ -5506,7 +5801,7 @@ export function getWebUiHtml(): string {
     }
 
     // Toggle Panes on Desktop/Tablet
-    function toggleFilesPane(forceOpen) {
+    function toggleFilesPane(forceOpen, skipPersist) {
       const pane = document.getElementById('files-pane');
       const resizer = document.getElementById('resizer-files');
       const btn = document.getElementById('toggle-files-btn');
@@ -5515,10 +5810,11 @@ export function getWebUiHtml(): string {
       pane.classList.toggle('collapsed', willCollapse);
       if (resizer) resizer.style.display = willCollapse ? 'none' : '';
       if (btn) btn.classList.toggle('active', !willCollapse);
+      if (!skipPersist) savePaneState();
       notifyResize();
     }
 
-    function toggleDiffPane(forceOpen) {
+    function toggleDiffPane(forceOpen, skipPersist) {
       const pane = document.getElementById('diff-pane');
       const resizer = document.getElementById('resizer-diff');
       const btn = document.getElementById('toggle-diff-btn');
@@ -5527,6 +5823,7 @@ export function getWebUiHtml(): string {
       pane.classList.toggle('collapsed', willCollapse);
       if (resizer) resizer.style.display = willCollapse ? 'none' : '';
       if (btn) btn.classList.toggle('active', !willCollapse);
+      if (!skipPersist) savePaneState();
       notifyResize();
     }
 
@@ -6999,7 +7296,9 @@ export function getWebUiHtml(): string {
             } else {
               bufferRawAgentData(msg.data);
             }
-            renderModernStreamChunk(msg.data);
+            if (msg.channel !== 'banner') {
+              renderModernStreamChunk(msg.data);
+            }
           } else if (msg.type === 'agent_event') {
             // Structured live events: the abort that arrives after the engine
             // unwinds confirms Stop completed normally (no socket recycle).
@@ -7007,10 +7306,15 @@ export function getWebUiHtml(): string {
               clearStopSettle();
               setAgentBusy(false);
             }
+          } else if (msg.type === 'chat_mode_changed') {
+            applyChatOnlyUi(Boolean(msg.chatOnly));
+            resetModernWorkspaceView();
+            if (!msg.chatOnly) refreshFiles();
           } else if (msg.type === 'workspace_changed') {
             if (msg.root) {
               resetModernWorkspaceView();
               currentWorkspaceRoot = msg.root;
+              if (msg.chatOnly === false) applyChatOnlyUi(false);
               const wsBadge = document.getElementById('setup-workspace-current-badge');
               if (wsBadge) wsBadge.textContent = msg.root;
               const curDisplay = document.getElementById('current-workspace-display');
@@ -7140,6 +7444,9 @@ export function getWebUiHtml(): string {
           } else if (msg.type === 'status') {
             if (msg.efficiency) renderEfficiencyPanel(msg.efficiency);
             if (msg.busy !== undefined) setAgentBusy(msg.busy);
+            if (typeof msg.chatOnly === 'boolean' && msg.chatOnly !== isChatOnly) {
+              applyChatOnlyUi(msg.chatOnly);
+            }
             if (msg.topology) {
               updateTopologyUi(msg.topology);
             }
@@ -7208,11 +7515,15 @@ export function getWebUiHtml(): string {
                   ledgerEl.textContent = ledgerText;
                   ledgerEl.style.display = '';
                 }
+                const ledgerSep = document.getElementById('session-ledger-sep');
+                if (ledgerSep) ledgerSep.style.display = '';
                 const popoverLedger = document.getElementById('popover-ledger');
                 if (popoverLedger) popoverLedger.textContent = ledgerText;
                 if (statusLedger) statusLedger.textContent = ledgerText;
               } else {
                 if (ledgerEl) ledgerEl.style.display = 'none';
+                const ledgerSep = document.getElementById('session-ledger-sep');
+                if (ledgerSep) ledgerSep.style.display = 'none';
                 const popoverLedger = document.getElementById('popover-ledger');
                 if (popoverLedger) popoverLedger.textContent = '—';
                 if (statusLedger) statusLedger.textContent = '';
@@ -7496,6 +7807,7 @@ export function getWebUiHtml(): string {
         document.getElementById('diff-content').textContent = \`Prompt: \${turn.prompt}\n\nExecution Engine: \${isLoc ? '💻 Local Offline' : '☁️ Online Cloud'} (\${turn.provider || 'default'})\nModel: \${turn.model}\nTopology: \${turn.topology || 'auto'}\nTokens: \${turn.tokens.total} (saved: \${turn.tokens.saved})\nTools Called: \${turn.toolsCalled.length}\nModified Files: \${turn.filesModified.join(', ') || 'none'}\n\nResponse:\n\${turn.response}\`;
       };
       container.appendChild(chip);
+      if (sessionTurns.length >= 2) container.classList.add('visible');
     }
 
     async function refreshRightPane() {
@@ -7965,24 +8277,31 @@ export function getWebUiHtml(): string {
       currentWorkspaceModalTab = tab;
       const btnEx = document.getElementById('modal-ws-tab-existing');
       const btnCr = document.getElementById('modal-ws-tab-create');
+      const btnCh = document.getElementById('modal-ws-tab-chat');
       const paneEx = document.getElementById('modal-ws-existing-pane');
       const paneCr = document.getElementById('modal-ws-create-pane');
+      const paneCh = document.getElementById('modal-ws-chat-pane');
       const btnSubmit = document.getElementById('btn-submit-workspace');
       const err = document.getElementById('workspace-error-msg');
       if (err) { err.style.display = 'none'; err.textContent = ''; }
 
+      [btnEx, btnCr, btnCh].forEach(b => b && b.classList.remove('btn-primary'));
+      if (paneEx) paneEx.style.display = 'none';
+      if (paneCr) paneCr.style.display = 'none';
+      if (paneCh) paneCh.style.display = 'none';
+
       if (tab === 'existing') {
         if (btnEx) btnEx.classList.add('btn-primary');
-        if (btnCr) btnCr.classList.remove('btn-primary');
         if (paneEx) paneEx.style.display = 'block';
-        if (paneCr) paneCr.style.display = 'none';
         if (btnSubmit) btnSubmit.textContent = '✓ Switch Project';
         const inp = document.getElementById('workspace-path-input');
         if (inp) setTimeout(() => inp.focus(), 50);
+      } else if (tab === 'chat') {
+        if (btnCh) btnCh.classList.add('btn-primary');
+        if (paneCh) paneCh.style.display = 'block';
+        if (btnSubmit) btnSubmit.textContent = '💬 Start Chat Without Project';
       } else {
-        if (btnEx) btnEx.classList.remove('btn-primary');
         if (btnCr) btnCr.classList.add('btn-primary');
-        if (paneEx) paneEx.style.display = 'none';
         if (paneCr) paneCr.style.display = 'block';
         if (btnSubmit) btnSubmit.textContent = '✨ Create & Open Project';
         const inp = document.getElementById('workspace-create-input');
@@ -8036,6 +8355,11 @@ export function getWebUiHtml(): string {
     }
 
     async function submitChangeWorkspace() {
+      if (currentWorkspaceModalTab === 'chat') {
+        const ok = await setChatOnlyMode(true);
+        if (ok) closeWorkspaceModal();
+        return;
+      }
       const isCreate = currentWorkspaceModalTab === 'create';
       const inp = isCreate
         ? document.getElementById('workspace-create-input')
@@ -8058,6 +8382,7 @@ export function getWebUiHtml(): string {
         const data = await res.json();
         if (res.ok && data.root) {
           currentWorkspaceRoot = data.root;
+          applyChatOnlyUi(false);
           closeWorkspaceModal();
           await refreshFiles();
           if (activeRightTab === 'graph') loadGraph();
@@ -8085,9 +8410,13 @@ export function getWebUiHtml(): string {
               rootLabel.title = data.root;
             }
             const statusWs = document.getElementById('status-workspace');
-            if (statusWs) {
+            if (statusWs && !isChatOnly) {
               statusWs.textContent = 'Workspace: ' + base;
               statusWs.title = data.root;
+            }
+            if (!isChatOnly) {
+              const ctxLabel = document.getElementById('chat-context-label');
+              if (ctxLabel) ctxLabel.textContent = base;
             }
           }
           renderFileTree(workspaceFiles);
@@ -10765,6 +11094,10 @@ export function getWebUiHtml(): string {
       if (modernScroll) modernScroll.addEventListener('scroll', updateScrollBottomPill, { passive: true });
       setTheme(currentTheme);
       initResizer();
+      const panePrefs = loadPaneState();
+      toggleFilesPane(panePrefs.filesOpen, true);
+      toggleDiffPane(panePrefs.diffOpen, true);
+      renderModernEmptyState();
       initExecutionTopology();
       void loadLlamaHardwareInfo();
       switchAgentViewMode(agentViewMode);

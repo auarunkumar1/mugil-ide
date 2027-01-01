@@ -7,6 +7,23 @@ export const state = {
   version: '',
   workspace: '',
   workspacePath: '',
+  chatOnly: false,
+  folderPicker: {
+    mode: 'open',
+    current: '',
+    parent: null,
+    dirs: [],
+    shortcuts: [],
+    loading: false,
+    error: '',
+    permissionDenied: false,
+  },
+  newProject: {
+    name: '',
+    parent: '',
+    creating: false,
+    error: '',
+  },
   model: '',
   provider: '',
   isLocal: false,
@@ -335,6 +352,41 @@ export function joinPath(...parts) {
     .join('/')
     .replace(/\/+/g, '/')
     .replace(/^\/+/, '');
+}
+
+/** Human-readable shortened path for Android/desktop storage roots. */
+export function formatShortPath(fullPath) {
+  const raw = String(fullPath || '').replace(/\\/g, '/').replace(/\/+$/, '');
+  if (!raw) return '';
+  if (state.storageSharedBase) {
+    const shared = String(state.storageSharedBase).replace(/\\/g, '/').replace(/\/+$/, '');
+    if (raw === shared) return 'Documents/Mugil';
+    if (raw.startsWith(`${shared}/`)) return `Documents/Mugil/${raw.slice(shared.length + 1)}`;
+    const storageRoot = shared.replace(/\/Documents\/Mugil$/i, '');
+    if (storageRoot && raw === storageRoot) return 'Device storage';
+    if (storageRoot && raw.startsWith(`${storageRoot}/`)) return raw.slice(storageRoot.length + 1);
+  }
+  if (state.storagePrivateBase) {
+    const priv = String(state.storagePrivateBase).replace(/\\/g, '/').replace(/\/+$/, '');
+    if (raw === priv) return 'App storage';
+    if (raw.startsWith(`${priv}/`)) return `App storage/${raw.slice(priv.length + 1)}`;
+  }
+  const emu = /^\/storage\/emulated\/\d+(?:\/(.*))?$/i.exec(raw);
+  if (emu) return emu[1] || 'Device storage';
+  const parts = raw.split('/').filter(Boolean);
+  if (parts.length > 3) return `…/${parts.slice(-3).join('/')}`;
+  return raw;
+}
+
+/** Client-side preview matching the server's sanitizeWorkspaceName(). */
+export function slugProjectName(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9._ -]+/g, '-')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^[-.\s]+|[-.\s]+$/g, '')
+    .slice(0, 48);
 }
 
 export function compactModelName(id) {

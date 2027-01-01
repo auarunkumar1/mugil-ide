@@ -6,10 +6,10 @@
 
 **Cut repeated context waste by up to 40–70% on compressible work. Run 100% offline or across any OpenAI-compatible provider. Own your runtime, keys, and code — on Windows, macOS, Linux, and Android.**
 
-[![GitHub Release](https://img.shields.io/github/v/release/auarunkumar1/mugil-ide?label=release&color=1f6feb&style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.3)
+[![GitHub Release](https://img.shields.io/github/v/release/auarunkumar1/mugil-ide?label=release&color=1f6feb&style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.4)
 [![CI](https://img.shields.io/github/actions/workflow/status/auarunkumar1/mugil-ide/ci.yml?branch=master&style=flat-square&label=CI)](https://github.com/auarunkumar1/mugil-ide/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
-[![Platforms: Windows · macOS · Linux · Android](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-brightgreen.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.3)
+[![Platforms: Windows · macOS · Linux · Android](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-brightgreen.svg?style=flat-square)](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.4)
 [![Local AI](https://img.shields.io/badge/local%20AI-llama.cpp%20%7C%20Ollama%20%7C%20LM%20Studio-8957e5.svg?style=flat-square)](#local-first-execution--hybrid-routing)
 [![Security: Post-Quantum](https://img.shields.io/badge/crypto-ML--KEM--768%20%7C%20ML--DSA--65-2dd4bf.svg?style=flat-square)](#security-privacy--post-quantum-hardening)
 [![MCP](https://img.shields.io/badge/MCP-client%20%26%20server-blueviolet.svg?style=flat-square)](#model-context-protocol-mcp)
@@ -25,7 +25,7 @@
 
 <br />
 
-[Download v0.11.3](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.3) &nbsp;·&nbsp; [Quick Start](#quick-start) &nbsp;·&nbsp; [Token Efficiency](#token-efficient-context-engine) &nbsp;·&nbsp; [Android App](#standalone-android-app) &nbsp;·&nbsp; [Security & PQ Crypto](#security-privacy--post-quantum-hardening) &nbsp;·&nbsp; [Tools](#autonomous-tool-suite-21-built-in-tools) &nbsp;·&nbsp; [Skill Gallery](#curated-skill-gallery-19-skills--4-originals)
+[Download v0.11.4](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.4) &nbsp;·&nbsp; [Quick Start](#quick-start) &nbsp;·&nbsp; [Token Efficiency](#token-efficient-context-engine) &nbsp;·&nbsp; [Android App](#standalone-android-app) &nbsp;·&nbsp; [Security & PQ Crypto](#security-privacy--post-quantum-hardening) &nbsp;·&nbsp; [Tools](#autonomous-tool-suite-21-built-in-tools) &nbsp;·&nbsp; [Skill Gallery](#curated-skill-gallery-19-skills--4-originals)
 
 </div>
 
@@ -109,9 +109,27 @@ Mugil IDE treats local models as primary runtimes, not second-class fallbacks:
     <td align="center" width="33%"><img src="docs/assets/android-tokens.png" alt="Mugil for Android Token usage sheet" width="210" /><br /><sub><b>Token ledger</b> — cache hits &amp; savings</sub></td>
     <td align="center" width="33%"><img src="docs/assets/android-providers.png" alt="Mugil for Android API keys and Custom provider" width="210" /><br /><sub><b>Providers</b> — Custom Base URL &amp; BYOK</sub></td>
   </tr>
+  <tr>
+    <td align="center" width="33%"><img src="docs/assets/android-projects.png" alt="Mugil for Android redesigned Projects sheet" width="210" /><br /><sub><b>Projects sheet</b> — quick actions &amp; short paths</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/android-folders.png" alt="Mugil for Android in-app Folder Browser" width="210" /><br /><sub><b>Folder browser</b> — shortcuts &amp; in-place mkdir</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/android-chat-only.png" alt="Mugil for Android no-project chat mode" width="210" /><br /><sub><b>Chat-only mode</b> — no project attached</sub></td>
+  </tr>
 </table>
 
-<sub><a href="https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.3">Download v0.11.3 APK (arm64-v8a / armeabi-v7a) →</a> &nbsp;·&nbsp; <a href="mobile/README.md">Android Architecture &amp; Permissions →</a> &nbsp;·&nbsp; <a href="docs/android-release-v0.11.2.md">v0.11.2 Android Release Notes →</a></sub>
+<sub><a href="https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.4">Download v0.11.4 APK (arm64-v8a / armeabi-v7a) →</a> &nbsp;·&nbsp; <a href="mobile/README.md">Android Architecture &amp; Permissions →</a> &nbsp;·&nbsp; <a href="docs/android-release-v0.11.2.md">v0.11.2 Android Release Notes →</a></sub>
+
+</div>
+
+## Desktop Web App (v0.11.4)
+
+<div align="center">
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/assets/desktop-chat.png" alt="Mugil IDE desktop full-width empty chat canvas" width="100%" /><br /><sub><b>Full-width chat canvas</b> — collapsed side panes &amp; compact empty state</sub></td>
+    <td align="center" width="50%"><img src="docs/assets/desktop-chat-active.png" alt="Mugil IDE desktop wide editorial markdown chat" width="100%" /><br /><sub><b>Modern View</b> — clean markdown, tables &amp; floating composer</sub></td>
+  </tr>
+</table>
 
 </div>
 
@@ -248,7 +266,7 @@ ollama serve
 
 ### 3. Standalone Android App
 
-Download `mugil-ide-v0.11.3-android-arm64-v8a.apk` (~52.5 MB) or `mugil-ide-v0.11.3-android-armeabi-v7a.apk` (~51.3 MB) from **[v0.11.3 Releases](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.3)**, or build from source:
+Download `mugil-ide-v0.11.4-android-arm64-v8a.apk` (~52.5 MB) or `mugil-ide-v0.11.4-android-armeabi-v7a.apk` (~51.3 MB) from **[v0.11.4 Releases](https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.4)**, or build from source:
 
 ```bash
 npm install && npm install --prefix mobile
@@ -312,24 +330,24 @@ See the provider setup UI, `mobile/README.md`, and `CONTRIBUTING.md` for all pro
 
 ---
 
-## Platforms & Release Artifacts (v0.11.3)
+## Platforms & Release Artifacts (v0.11.4)
 
 | Platform | Artifact |
 | --- | --- |
-| Windows x64 | `mugil-ide-v0.11.3-windows-x64.exe` |
-| Linux x64 | `mugil-ide-v0.11.3-linux-x64.tar.gz` |
-| Linux arm64 | `mugil-ide-v0.11.3-linux-arm64.tar.gz` |
-| Debian / Ubuntu x64 | `mugil-ide-v0.11.3-linux-amd64.deb` |
-| macOS Apple Silicon | `mugil-ide-v0.11.3-darwin-arm64.tar.gz` |
-| macOS Intel | `mugil-ide-v0.11.3-darwin-x64.tar.gz` |
-| Android 64-bit | `mugil-ide-v0.11.3-android-arm64-v8a.apk` |
-| Android 32-bit | `mugil-ide-v0.11.3-android-armeabi-v7a.apk` |
+| Windows x64 | `mugil-ide-v0.11.4-windows-x64.exe` |
+| Linux x64 | `mugil-ide-v0.11.4-linux-x64.tar.gz` |
+| Linux arm64 | `mugil-ide-v0.11.4-linux-arm64.tar.gz` |
+| Debian / Ubuntu x64 | `mugil-ide-v0.11.4-linux-amd64.deb` |
+| macOS Apple Silicon | `mugil-ide-v0.11.4-darwin-arm64.tar.gz` |
+| macOS Intel | `mugil-ide-v0.11.4-darwin-x64.tar.gz` |
+| Android 64-bit | `mugil-ide-v0.11.4-android-arm64-v8a.apk` |
+| Android 32-bit | `mugil-ide-v0.11.4-android-armeabi-v7a.apk` |
 
 ---
 
 ## Documentation & Release History
 
-- [CHANGELOG.md](CHANGELOG.md) — full release history (`v0.11.3`, `v0.11.2`, `v0.11.1`, `v0.11.0`, `v0.9.x`, and earlier)
+- [CHANGELOG.md](CHANGELOG.md) — full release history (`v0.11.4`, `v0.11.3`, `v0.11.2`, `v0.11.1`, `v0.11.0`, `v0.9.x`, and earlier)
 - [mobile/README.md](mobile/README.md) — Mugil for Android architecture, storage modes, permissions, and build guide
 - [docs/android-release-v0.11.2.md](docs/android-release-v0.11.2.md) — Android release deep dive and screenshots
 - [SECURITY.md](SECURITY.md) & [docs/security/architecture.md](docs/security/architecture.md) — threat model, secret vault, and post-quantum crypto architecture

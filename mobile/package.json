@@ -1,6 +1,6 @@
 {
   "name": "mugil-mobile",
-  "version": "0.11.3",
+  "version": "0.11.4",
   "private": true,
   "description": "Mugil for Android — Capacitor 9 shell + embedded Node runtime",
   "license": "MIT",

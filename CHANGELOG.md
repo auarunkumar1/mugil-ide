@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.4] - 2027-01-01
+
+### Added
+
+- **No-Project Chat Mode (Desktop & Android):** Chat without attaching a project folder (`POST /api/chat-mode`, WebSocket `set_chat_mode`, `/chat [on|off]`). Disables workspace, filesystem, shell, repo-map, LSP, browser, and stdio MCP tools while keeping general tools (`websearch`, `webfetch`, `question`, `generate_image`). Conversation history and `chatOnly` preference persist separately in `session-general-chat.json` / `chat-only.json` outside every project's `.mugil/` directory.
+- **Mobile In-App Folder Browser & New Project Flow (`packages/cli/src/mobile/`):** Added a dedicated **Browse folders** sheet (`folder-picker`) backed by `GET /api/fs/browse` with mobile-aware quick-location pills, short readable paths, in-place **+ New folder** creation, 48px touch rows, a sticky footer CTA, and 1-tap All files access recovery on `403`. Added a dedicated **New project** sheet with live slug preview, parent location chooser, and live destination preview, plus a unified **File / Folder** creation modal with inline validation in the Files pane.
+
+### Changed
+
+- **Desktop Web App UI Polish & Expanded Chat Canvas (`packages/cli/src/server/html.ts`):** Collapsed both side panes (`#files-pane` and `#diff-pane`) by default for full-width chat with persisted toggle state (`mugil-pane-state-v2`). Slimmed the header (with backdrop blur, hidden trailing metric separator when ledger is empty, and `aria-label="MUGIL IDE"`), folded the `Modern / Raw` toggle into `#chat-pane .pane-header`, hid `#turn-chips` until 2+ turns, suppressed the CLI banner dump from Modern View via `channel: 'banner'` (preserving it in Raw Terminal), replaced the oversized initial bubble with a compact centered empty state + prompt chips, widened editorial chat/composer measure (`max-width: min(980px, 100%)`), and upgraded the composer to a rounded floating card.
+- **Redesigned Mobile Projects Sheet:** Replaced raw POSIX path walls and the buried bottom input with a compact active-context card, a top 3-action grid (**New project**, **Browse folders**, **Chat only**), and clean 2-line project rows with overflow action menus.
+
 ## [0.11.3] - 2026-12-31
 
 ### Added
@@ -975,3 +987,5 @@ a browser-based autonomous AI IDE (there is no TUI / terminal CLI).
 [0.11.2]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.2
 
 [0.11.3]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.3
+
+[0.11.4]: https://github.com/auarunkumar1/mugil-ide/releases/tag/v0.11.4

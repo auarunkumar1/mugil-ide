@@ -12,6 +12,7 @@ import {
   fileToBase64,
   fmtInt,
   fmtTokens,
+  formatShortPath,
   GITHUB_URL,
   icon,
   markSvg,
@@ -62,13 +63,38 @@ export function updateTokenUI() {
 }
 
 export function updateHeader() {
+  const wsLabel = $('#workspace-label');
   const wsName = $('#workspace-name');
-  if (wsName) wsName.textContent = baseName(state.workspace) || 'workspace';
   const wsBtn = $('#workspace-btn');
-  if (wsBtn) {
-    const fullPath = state.workspace || 'Loading working directory';
-    wsBtn.title = `Working directory: ${fullPath}`;
-    wsBtn.setAttribute('aria-label', `Working directory: ${fullPath}. Tap to switch or create a project.`);
+  if (state.chatOnly) {
+    if (wsLabel) wsLabel.textContent = 'Chat mode';
+    if (wsName) wsName.textContent = 'No project';
+    if (wsBtn) {
+      wsBtn.classList.add('chat-mode');
+      wsBtn.title = 'No-project chat mode — tap to open a project';
+      wsBtn.setAttribute('aria-label', 'No-project chat mode. Tap to open a project folder.');
+    }
+  } else {
+    if (wsLabel) wsLabel.textContent = 'Project';
+    if (wsName) wsName.textContent = baseName(state.workspace) || 'workspace';
+    if (wsBtn) {
+      wsBtn.classList.remove('chat-mode');
+      const fullPath = state.workspace || 'Loading working directory';
+      wsBtn.title = `Working directory: ${fullPath}`;
+      wsBtn.setAttribute('aria-label', `Working directory: ${fullPath}. Tap to switch or create a project.`);
+    }
+  }
+  const railFiles = $('#rail-files');
+  const railDiff = $('#rail-diff');
+  const railOpenProject = $('#rail-open-project');
+  if (railFiles) railFiles.hidden = Boolean(state.chatOnly);
+  if (railDiff) railDiff.hidden = Boolean(state.chatOnly);
+  if (railOpenProject) railOpenProject.hidden = !state.chatOnly;
+  const input = $('#composer-input');
+  if (input) {
+    input.placeholder = state.chatOnly
+      ? 'Ask Mugil anything…'
+      : 'Ask Mugil to build, fix, or explain…';
   }
   const modelEl = $('#model-name');
   if (modelEl) modelEl.textContent = state.model ? compactModelName(state.model) : 'Choose a model';
@@ -192,17 +218,41 @@ function emptyStateEl() {
     ? 'Bring your own API key. It stays in this app’s private storage on your phone.'
     : !hasModel
       ? 'Your key is saved. Now pick a model for this session.'
-      : 'Chat with a coding agent that can read, edit, and organise the project on your phone.';
+      : state.chatOnly
+        ? 'No project folder attached. Ask anything — history stays separate from your projects.'
+        : 'Chat with a coding agent that can read, edit, and organise the project on your phone.';
+
+  const heading = !ready
+    ? 'Build from your pocket.'
+    : state.chatOnly
+      ? 'What’s on your mind?'
+      : 'What are we building?';
+
+  const contextPill = state.chatOnly
+    ? `<button class="empty-workdir chat-mode" type="button" data-open-workspaces>${icon('message')}<span>No project · Chat only</span>${icon('chevronRight')}</button>`
+    : state.workspace
+      ? `<button class="empty-workdir" type="button" data-open-workspaces title="${esc(state.workspace)}">${icon('folder')}<span class="mono">${esc(formatShortPath(state.workspace) || state.workspace)}</span>${icon('chevronRight')}</button>`
+      : '';
+
+  const suggestionsHtml = state.chatOnly
+    ? `<div class="suggestions">
+        <button class="suggestion" type="button" data-suggest="Explain a tricky concept in plain English.">Explain a concept</button>
+        <button class="suggestion" type="button" data-suggest="Help me brainstorm ideas and trade-offs for a new app.">Brainstorm ideas</button>
+        <button class="suggestion" type="button" data-suggest="Draft a clean checklist or spec from my notes.">Draft a plan</button>
+        <button class="suggestion" type="button" data-suggest="Review a code snippet I paste next and suggest improvements.">Review a snippet</button>
+      </div>`
+    : `<div class="suggestions">
+        <button class="suggestion" type="button" data-suggest="Give me a tour of this project and suggest the first improvement.">Explain this project</button>
+        <button class="suggestion" type="button" data-suggest="Create a README.md that explains what this project does and how to use it.">Write a README</button>
+        <button class="suggestion" type="button" data-suggest="Review the project for bugs and fix the most important one.">Find and fix a bug</button>
+        <button class="suggestion" type="button" data-suggest="Create a small starter app in this project with clean, modern code.">Scaffold an app</button>
+      </div>`;
 
   root.innerHTML = `
     <div class="empty-mark">${markSvg()}</div>
-    <h1>${ready ? 'What are we building?' : 'Build from your pocket.'}</h1>
+    <h1>${heading}</h1>
     <p>${esc(subtitle)}</p>
-    ${
-      state.workspace
-        ? `<button class="empty-workdir" type="button" data-open-workspaces title="${esc(state.workspace)}">${icon('folder')}<span class="mono">${esc(state.workspace)}</span>${icon('chevronRight')}</button>`
-        : ''
-    }
+    ${contextPill}
     ${
       ready
         ? ''
@@ -223,16 +273,7 @@ function emptyStateEl() {
             </div>
           </div>`
     }
-    ${
-      ready
-        ? `<div class="suggestions">
-            <button class="suggestion" type="button" data-suggest="Give me a tour of this project and suggest the first improvement.">Explain this project</button>
-            <button class="suggestion" type="button" data-suggest="Create a README.md that explains what this project does and how to use it.">Write a README</button>
-            <button class="suggestion" type="button" data-suggest="Review the project for bugs and fix the most important one.">Find and fix a bug</button>
-            <button class="suggestion" type="button" data-suggest="Create a small starter app in this project with clean, modern code.">Scaffold an app</button>
-          </div>`
-        : ''
-    }
+    ${ready ? suggestionsHtml : ''}
     <button class="gh-link" type="button" data-open-github>${icon('github')} Open source on GitHub ${icon('external')}</button>
   `;
   root.querySelectorAll('[data-setup]').forEach((btn) => {

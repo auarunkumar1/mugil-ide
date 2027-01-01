@@ -324,6 +324,41 @@ describe('mobile profile + Android UI server support', () => {
     expect(fs.existsSync(path.join(sharedBase, 'shared-proj'))).toBe(true);
   });
 
+  test('chat-only mode isolates files/diffs and mobile fs browse returns mobile shortcuts', async () => {
+    const enabled = await json('/api/chat-mode', {
+      method: 'POST',
+      body: JSON.stringify({ enabled: true }),
+    });
+    expect(enabled.res.status).toBe(200);
+    expect(enabled.body.chatOnly).toBe(true);
+
+    const files = await json('/api/files');
+    expect(files.res.status).toBe(200);
+    expect(files.body.chatOnly).toBe(true);
+    expect(files.body.files).toEqual([]);
+
+    const diffs = await json('/api/diffs');
+    expect(diffs.res.status).toBe(200);
+    expect(diffs.body.chatOnly).toBe(true);
+    expect(diffs.body.diffs).toEqual([]);
+
+    const browse = await json(`/api/fs/browse?path=${encodeURIComponent(projects)}`);
+    expect(browse.res.status).toBe(200);
+    expect(Array.isArray(browse.body.shortcuts)).toBe(true);
+    expect(browse.body.shortcuts.some((s: { label: string }) => s.label === 'Mugil Projects')).toBe(true);
+
+    const restored = await json('/api/workspace', {
+      method: 'POST',
+      body: JSON.stringify({ path: workspace }),
+    });
+    expect(restored.res.status).toBe(200);
+    expect(restored.body.chatOnly).toBe(false);
+
+    const filesAfter = await json('/api/files');
+    expect(filesAfter.res.status).toBe(200);
+    expect(filesAfter.body.chatOnly).toBeUndefined();
+  });
+
   test('custom provider: Base URL + optional key + model ID; base URL overrides for built-ins', async () => {
     // Custom provider without a Base URL is rejected.
     const missing = await json('/api/keys', {

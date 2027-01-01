@@ -361,6 +361,11 @@ export {
   modeFilePath,
   loadMode,
   saveMode,
+  GENERAL_CHAT_WORKSPACE_KEY,
+  generalChatSessionFilePath,
+  chatModeFilePath,
+  loadChatOnly,
+  saveChatOnly,
 } from './modules/sessions.js';
 export type { SessionEntry, SessionFile, SessionInfo, SessionStats } from './modules/sessions.js';
 

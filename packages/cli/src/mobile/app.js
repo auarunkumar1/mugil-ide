@@ -199,7 +199,9 @@ async function loadInitialData() {
       openSheet('keys');
     }
   }
-  void refreshFiles({ silent: true });
+  if (!state.chatOnly) {
+    void refreshFiles({ silent: true });
+  }
 }
 
 function handleFrame(msg) {
@@ -208,6 +210,7 @@ function handleFrame(msg) {
       state.booted = true;
       if (msg.version) state.version = msg.version;
       if (msg.profile) state.profile = msg.profile;
+      if (typeof msg.chatOnly === 'boolean') state.chatOnly = msg.chatOnly;
       if (msg.workspace) {
         state.workspace = msg.workspace;
         state.workspacePath = msg.workspace;
@@ -242,6 +245,7 @@ function handleFrame(msg) {
       if (msg.provider) state.provider = msg.provider;
       if (typeof msg.isLocal === 'boolean') state.isLocal = msg.isLocal;
       if (msg.mode) state.mode = msg.mode;
+      if (typeof msg.chatOnly === 'boolean') state.chatOnly = msg.chatOnly;
       if (typeof msg.turboMode === 'boolean') state.turbo = msg.turboMode;
       if (msg.efficiency) state.efficiency = msg.efficiency;
       if (msg.stats) state.stats = normalizeStats(msg.stats);
@@ -288,8 +292,27 @@ function handleFrame(msg) {
     case 'turn_complete':
       handleTurnComplete(msg.turn);
       break;
+    case 'chat_mode_changed': {
+      const next = Boolean(msg.chatOnly);
+      if (next !== state.chatOnly) {
+        state.chatOnly = next;
+        state.turns = [];
+        state.live = null;
+        state.diffs = [];
+        state.diffsLoaded = false;
+        if (next && state.panel.open) closePanel();
+        updateHeader();
+        renderChat({ stick: true });
+        if (!next) {
+          void refreshFiles();
+          void refreshDiffs({ silent: true });
+        }
+      }
+      break;
+    }
     case 'workspace_changed': {
       const root = msg.root || msg.workspace;
+      if (msg.chatOnly === false) state.chatOnly = false;
       if (root && root !== state.workspace) {
         state.workspace = root;
         state.workspacePath = root;
@@ -348,6 +371,7 @@ function bindGlobalUi() {
   $('#model-btn')?.addEventListener('click', () => openSheet('models'));
   $('#token-btn')?.addEventListener('click', () => openSheet('tokens'));
   $('#new-chat-btn')?.addEventListener('click', () => newChat());
+  $('#rail-open-project')?.addEventListener('click', () => openSheet('workspaces'));
   $('#rail-skills')?.addEventListener('click', () => openSheet('skills'));
 
   document.addEventListener('keydown', (ev) => {

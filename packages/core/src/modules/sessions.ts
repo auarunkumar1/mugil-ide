@@ -396,3 +396,42 @@ export function saveMode(
     return false;
   }
 }
+
+/** Sentinel workspace identifier stored inside global no-project chat sessions. */
+export const GENERAL_CHAT_WORKSPACE_KEY = '__mugil_general_chat__';
+
+/** Dedicated session file for no-project chat mode (outside every project .mugil/). */
+export function generalChatSessionFilePath(env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(sessionDir(env), 'session-general-chat.json');
+}
+
+/** Path storing whether the user left Mugil in no-project chat mode. */
+export function chatModeFilePath(env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(sessionDir(env), 'chat-only.json');
+}
+
+/** Reads whether no-project chat mode is enabled; defaults to false. */
+export function loadChatOnly(env: NodeJS.ProcessEnv = process.env): boolean {
+  try {
+    const raw = JSON.parse(fs.readFileSync(chatModeFilePath(env), 'utf8')) as {
+      chatOnly?: boolean;
+    };
+    return raw.chatOnly === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Persists the no-project chat mode preference. Best-effort: never throws. */
+export function saveChatOnly(enabled: boolean, env: NodeJS.ProcessEnv = process.env): boolean {
+  try {
+    const file = chatModeFilePath(env);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ chatOnly: enabled, savedAt: Date.now() }), {
+      mode: 0o600,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}

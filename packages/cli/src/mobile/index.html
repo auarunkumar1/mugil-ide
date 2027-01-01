@@ -32,7 +32,7 @@
         </button>
         <div class="context-stack">
           <button class="context-btn" id="workspace-btn" type="button" title="Working directory">
-            <span class="context-label">Working dir</span>
+            <span class="context-label" id="workspace-label">Working dir</span>
             <span class="context-value" id="workspace-name">Loading…</span>
           </button>
           <button class="context-btn model-btn" id="model-btn" type="button">
@@ -89,6 +89,10 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v18M16 3v18M3 8h5M3 16h5M16 12h5M16 16h5"/></svg>
             <span>Changes</span>
             <span class="badge" id="rail-diff-count" hidden>0</span>
+          </button>
+          <button class="rail-btn" id="rail-open-project" type="button" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <span>Open project</span>
           </button>
           <span class="rail-spacer"></span>
           <button class="rail-btn icon-only" id="rail-skills" type="button" aria-label="Skills" data-open-sheet="skills">
